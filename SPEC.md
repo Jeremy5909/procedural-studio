@@ -3039,7 +3039,7 @@ tape:()=>EB({kb:{type:'keyboard',p:{oct:4}},pn:{type:'T:piano'},m:{type:'mouse'}
 - #3 `pstart` {"count":16000} pair #4
 - #4 `pend` {"size":0.006,"max":2} pair #3
 - #5 `pfollow` “Back to where it spawned” {"str":2,"speed":0.9,"ease":0.05}
-- #6 `pfollow` “Away from the mouse” {"speed":-1.6,"str":2.5,"reach":0.16,"swirl":0.5}
+- #6 `pfollow` “Away from the mouse” {"speed":-1.6,"str":0.7,"reach":0.16,"swirl":0.5}
 - #7 `pwander` {"str":0.05}
 - #8 `math` {"op":"multiply","b":0.5}
 - #9 `math` {"op":"add","b":0.5}
