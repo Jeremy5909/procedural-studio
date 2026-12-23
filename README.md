@@ -4,7 +4,7 @@ Procedural Studio is a node editor for sound and images that runs in the browser
 
 **[Open Procedural Studio](https://jeremy5909.github.io/procedural-studio/)** (nothing to install)
 
-**Documentation:** [Guide](docs/guide.md) · [All 80 nodes](docs/nodes/README.md) · [Examples](docs/examples.md)
+**Documentation:** [Wiki](https://github.com/Jeremy5909/procedural-studio/wiki) · [Guide](https://github.com/Jeremy5909/procedural-studio/wiki/Guide) · [All 80 nodes](https://github.com/Jeremy5909/procedural-studio/wiki/All-nodes) · [Examples](https://github.com/Jeremy5909/procedural-studio/wiki/Examples)
 
 ![Stripes warped by a noise texture, drawn behind the nodes that make them](docs/marble.jpg)
 
@@ -71,7 +71,7 @@ Your work is saved in the browser as you go. You can also save it as a project f
 
 ## Examples
 
-Open the menu at the top right to load any of these. The [examples page](docs/examples.md) has a picture of each one and explains how it works.
+Open the menu at the top right to load any of these. The [examples page](https://github.com/Jeremy5909/procedural-studio/wiki/Examples) has a picture of each one and explains how it works.
 
 **Sound**
 
@@ -111,7 +111,7 @@ Open the menu at the top right to load any of these. The [examples page](docs/ex
 
 ## Shortcuts
 
-On Windows, use Ctrl for ⌘ and Alt for Option. Press **?** in the app or see the [guide](docs/guide.md#all-shortcuts) for the full list.
+On Windows, use Ctrl for ⌘ and Alt for Option. Press **?** in the app or see the [guide](https://github.com/Jeremy5909/procedural-studio/wiki/Guide#all-shortcuts) for the full list.
 
 | Action | Shortcut |
 |---|---|
