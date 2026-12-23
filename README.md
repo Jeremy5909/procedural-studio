@@ -2,7 +2,7 @@
 
 **A node editor in your browser where sound and pictures are made of the same stuff.**
 
-Wire nodes together and hear or see the result live. Everything is generated from scratch: no samples, no stock images, no AI models. It takes its cues from TouchDesigner, Houdini and Blender, and the whole app is one HTML file with no build step and no libraries.
+Wire nodes together and hear or see the result live. Instruments, textures and creatures are generated from scratch: no stock samples, no stock images, no AI models. You can bring in your own pictures and sounds. It takes its cues from TouchDesigner, Houdini and Blender, and the whole app is one HTML file with no build step and no libraries.
 
 ### [▶ Open it in your browser](https://jeremy5909.github.io/procedural-studio/)
 
@@ -48,7 +48,8 @@ Tie the dots together with **Springs** and they turn into cloth, rope or a swimm
 ### Zones: loops you can see
 
 - **Feedback Zone** feeds each step into the next. Blur and Sharpen in a loop grow maze-like patterns out of your camera picture.
-- **Repeat Zone** runs its nodes many times over. The Julia fractal example is built from plain Math nodes this way.
+- **Repeat Zone** runs its nodes many times over. The Julia fractal example is built from plain Math nodes this way. It works on sound too: build something for one note, and the zone makes 31 of them.
+- **Wires can carry many values.** Wire a Keyboard into an Oscillator, hold a chord, and it plays every note. Each node does its job once per value. These sockets are drawn as diamonds. Click one to make it a circle that carries a single value, and click again to bring them all back.
 - **Curve Zone** draws a line from equations made of nodes.
 
 | | |
@@ -59,6 +60,10 @@ Tie the dots together with **Springs** and they turn into cloth, rope or a swimm
 ### Instruments built from physics
 
 The **Piano** and **Acoustic Guitar** are simulated strings, struck by a hammer or plucked. Hit the piano harder and it gets brighter, as a real one does. Hold the pedal and the notes ring on.
+
+### A piano that talks
+
+The **Talking Piano** example speaks a line from a 1961 speech with nothing but piano notes. There is no speech node in it. Open the **Sound to Notes** group to see how it works: a Repeat Zone goes through the piano's keys, finds the pitches that stand out in the voice, and strikes a key again only when its loudness changes. The notes run through a Keyboard named Visualize, which is only there so you can watch the keys being played. It is all ordinary nodes, so you can build it yourself. Read the words on the screen as you listen, since that makes them much easier to hear.
 
 ### Look inside almost anything
 
@@ -97,8 +102,8 @@ Press **?** in the app for the rest.
 
 ## What's inside
 
-- 84 nodes and node groups, for sound, images, math, particles and learning
-- 18 examples to take apart
+- 85 nodes and node groups, for sound, images, math, particles and learning
+- 19 examples to take apart
 - Sound runs on Web Audio, and images run on your graphics card through WebGL
 - Your work saves itself in the browser, or to a project file you can keep
 
@@ -107,3 +112,5 @@ Press **?** in the app for the rest.
 ## Credits
 
 The node workflow is inspired by [Blender](https://www.blender.org), [Houdini](https://www.sidefx.com) and [TouchDesigner](https://derivative.ca). The learning nodes started from ideas in Neuro by THIX.
+
+The voice in Talking Piano is John F. Kennedy's inaugural address, 20 January 1961, in the public domain, from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:JFK_inaugural_address.ogg).

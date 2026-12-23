@@ -25,6 +25,9 @@ Everything is one self-contained `index.html` (HTML + CSS + JS, about 380 KB). N
 
 - **Audio:** one `AudioContext`. Everything goes `master gain → DynamicsCompressor limiter (threshold −4 dB, knee 0, ratio 20, attack 2 ms, release 120 ms) → destination`.
 - **AudioWorklets** are loaded from an inline source string (`MATHSRC`, Appendix E) via a Blob URL, with a data-URL fallback and a 3 s timeout:
+  - `ps-maths`: the Math of every repeat of a Repeat Zone at once (7.3).
+  - `ps-sample`: plays a Sound File.
+  - `ps-keys`: a Keyboard with notes wired in.
   - `ps-math`: per-sample binary math on params `a` and `b`; the op is chosen by `port.postMessage(opName)`.
   - `ps-env`: an ADSR driven by a `gate` param.
   - `ps-quant`: a scale quantizer that outputs frequency and MIDI note.
@@ -54,12 +57,14 @@ Node = {
   label?,                // custom title (rename)
   base?,                 // group nodes: the name it came with; clearing the title goes back to it
   mem?,                  // improv only: the moments it has learned
+  one?,                  // sockets set to carry one value: 'i' or 'o' + socket id (7.3c)
   mute?:1, col?:1, hid?:1, // muted, collapsed, unused sockets hidden (col and hid exclude each other)
   pair?,                 // zone partner: rstart<->rend, fstart<->fend, pstart<->pend
   items?,                // dynamic list: rstart/fstart values, menusw/idxsw items
   io?,                   // group nodes only: {ins:[IO], outs:[IO]}
   vw?,                   // group nodes only: remembered view inside the group
   stops?,                // ramp only: [{p: 0..1, c:'#rrggbb'}], 1 to 32 of them, always in order of p
+  snd?,                  // sfile only: the name of its sound file. The file itself is kept once, outside the nodes (see Sound files)
   txt?,                  // text only: the words, lines separated by \n
   img?,                  // imgtex only: 768x768 JPEG data URL (0.86 quality, cover-cropped)
   fw?, fh?,              // frame only: size
@@ -90,7 +95,7 @@ Link = { id, from:{n:nodeId, s:socketId}, to:{n:nodeId, s:socketId} }
 | `col` | color (vec3 in shaders) | `#e5c33a` circle | solid |
 | `trig` | event (note on/off); supported by the engine but no current node uses it | `#f2b04c` diamond (rotated square) | dashed 7 5 |
 | `vec` | motion: a push across and up, only between particle nodes | `#a58bff` circle | solid |
-| `menu` | menu choice (string) | `#9aa3ad` small diamond | dotted 3 4 |
+| `menu` | menu choice (string) | `#9aa3ad` small square | dotted 3 4 |
 | `any` | reroute / virtual "add" socket | `#9aa1ab`; virtual is a dashed ring | — |
 
 Sockets are 13 px circles centered on the node edge (outputs on the right of their row, inputs on the left).
@@ -304,6 +309,30 @@ fl(e) = {e,k:'flt'}, co(e) = {e,k:'col'}
 - The **zone body** (drawn as a dashed rounded rectangle around the nodes between start and end, 18 px padding) is every node that depends on the start and feeds the end.
 - Adding a value: drag a wire onto the dashed virtual socket of either node. Items can be renamed (double-click the socket label) and removed (×).
 
+**On sound.** A shader loop cannot run sound nodes, so the zone is unrolled: every node in the body gets one audio instance per repeat. The user still sees and edits one node.
+
+- **When:** a zone is unrolled (`soundZones`) if something that can be heard, or that needs audio values, reads its end, and either a node in the body or a wire into it carries sound, or Result is All. Otherwise nothing is copied and the zone stays a shader loop, also when a picture and a sound both read plain numbers from it.
+- **Instances:** the node's normal instance is repeat 0, and `CPS` maps the node id to the instances of repeats 1 and up. A setting changed on the node (`setP`) goes to all of them. Only what the end needs is built, starting from its inputs and working backward (`zoneBuild`). Something outside the body is shared. Zones inside zones multiply. A Feedback Zone inside a repeat keeps its own memory per repeat.
+- **Carrying:** repeat k reads item values from what repeat k−1 sent to the end. Repeat 0 reads the start's own inputs. **Iteration** is the constant k.
+- **Result** (menu on Repeat End): **Last** gives what the last repeat sent. **All** gives every repeat's result at once: sounds are mixed, and numbers become a chord in the Keyboard's channel form (32 channels: 1–31 are one repeat each, 0 is the last). Wired into the Frequency, Gate and Velocity of one String or Piano, that is up to 31 keys played independently. That is why Iterations stops at 31 for All.
+- **Math** would cost one worklet per node per repeat. Instead, constants are worked out while building (`numOf`), and the rest goes to `ps-maths`: one processor that runs a list of steps for all repeats, `{op, a, b, t, f, o}`, where an operand (A, B or the factor f) is a plain number `{n}`, an input `{i}` or an earlier step `{s}`. Steps are put into stages: a Math that has to wait for another node (Math → Filter → Math) goes into the next processor, or the wires would form a circle, which Web Audio delays or silences. Only a real loop is copied like any other node: Math whose value is worked out from itself in the repeat before (a running sum), and Math inside a Feedback Zone. Just looking at a value from the repeat before (the key below) is not a loop and stays in `ps-maths` (`uses`, `loops`). In the Talking Piano this is 92 % against 34 % of one core.
+- **Rebuilding:** wiring, muting, undo and loading rebuild the unrolled zones once, on the next tick (`zoneSoon`, `zoneSync`, only if `zoneSig` changed). Turning a setting does not rebuild.
+
+### 7.3c Several values in one wire
+
+**The rule:** a node given several values does its job once for each of them, and Speakers mixes the result. An Oscillator given a chord plays the whole chord, and a Math, Envelope or Filter after it still treats each note on its own.
+
+- **Where they start:** Keyboard and Improvise (Frequency, Gate, and Velocity of wired-in notes), and Repeat End with Result set to All (numbers).
+- **Format:** one signal with more than 2 channels. Channels 1 and up are one value each, channel 0 is the newest. 1 or 2 channels keep meaning mono or stereo sound.
+- **How many (`widths`):** worked out on every `refresh` and on loading, before nodes are built. `WD` holds the count for each output, 0 for a single value. It follows wires through dots, groups, switches, Number and Feedback Zones until nothing changes. An output of a node that works once per value carries as many as its widest input.
+- **Once per value (`EACH`):** Oscillator, Noise, Filter, Delay, Envelope, Math, Quantize, Sound File, Index Switch. Math, Envelope and Sound File have a `many` build, one worklet that handles all channels. Filter and Delay work on all channels natively unless one of their settings carries several values. Everything else goes through `eachInst`: one instance per channel, split from the inputs and merged at the output. Panner runs once per Pan value and mixes to stereo. String reads all of its settings but Release and Pedal per note.
+- **Everything else** gets one value (`via`): a sound arrives as all channels but 0 mixed together (`mixOut`), a number as channel 0 (`oneOut`). Speakers, Reverb, Oscilloscope and Sound to Spectrogram take the mix. So do the groups Level, Distortion and Echo, whose Audio input has `mix:1`, because they should hear a chord as one sound.
+- **One sound added to many:** when Math adds, subtracts or mixes a single sound with several, the several are mixed first, or the single one would be heard once for each of them.
+- **Rebuilding:** each instance keeps `wsig` (`manySig`), a signature of what its wires carry. `refresh` rebuilds nodes whose signature changed, and reconnects wires whose `via` changed. Patches without several values are built exactly as before.
+- **Nodes copied by a Repeat Zone** take one value per input; the repeats are what makes them many.
+- **Look:** a socket that carries several values is a diamond (class `many`), on the output and on every input that uses all of them. All others are circles. Menu sockets are small squares.
+- **Click to switch:** clicking a diamond without dragging turns it into a circle, and that socket carries one value: the newest number, or the sounds mixed together. Clicking again brings all of them back. This is saved as `n.one`, a list like `["ifreq","oout"]` (side, then socket id), and can be undone. Dragging more than 5 px pulls a wire as usual. Sockets that only ever have one value do not react to a click.
+
 ### 7.3a Curve Zone (`cstart` … `cend`)
 
 A curve given by X and Y as functions of T. The two nodes are created together, 520 px apart and not wired; until X or Y is wired, nothing is drawn (Fac 0, Distance 1).
@@ -383,6 +412,30 @@ Sound can be drawn as a picture, changed by any image node, and played again.
 - **Delay:** about 0.1 s at Position 1. A lower Position adds (1 − Position) × Length: 0.95 with a 4 s Length adds 0.2 s.
 - **Limits:** mono, nothing above 16 kHz, and low notes less than about 25 Hz apart blur into each other.
 - **Checks:** a 440 Hz tone comes back at 440 Hz within 0.2 dB. For white noise, the spread of bin loudness (standard deviation ÷ mean) is 0.52 to 0.56 at every window length; true noise gives 0.52.
+
+**Talking Piano (example):** Sound File → Filter (High shelf, 1.5 kHz, +24 dB, since the overtones that carry consonants are quiet) → **Sound to Notes** → Keyboard → Piano (Hardness 1, Release 60 ms, Knock 0, Soundboard 0.15, Room 0) → Speakers. Sound to Notes is a group of ordinary nodes (template `notes`, only in this example, not in the Add menu). As code it would be:
+
+```
+for i in 0..30:                                  # Repeat Zone, Result All
+  this, next = lowest * 2^(i/6), this * 1.0595   # Key Pitch: two piano keys per repeat, 62 keys, 110 Hz to 3.7 kHz
+  thisKey = loudness(audio, this)                # Key Loudness: band pass, Level, times Sensitivity, square root
+  nextKey = loudness(audio, next)
+  loud = max(oneBelow, thisKey)                  # Pick Key: a key plays only if it is louder than its neighbors
+  frequency = thisKey > oneBelow ? this : this / 1.0595
+  plays = loud > max(twoBelow, nextKey, threshold)
+  steady = |loud - loud 30 ms ago| < loud / 4    # Strike > Steady: hold the note until its loudness changes
+  pulse  = fract(time * repeat + 0.618 * frequency) < 0.7        # Strike > Pulse: keys strike at different moments
+  gate   = plays * max(steady, pulse)
+  velocity = loud
+  twoBelow, oneBelow = thisKey, nextKey          # carried to the next repeat
+```
+
+- The group is made to be read: inside are only five boxes between Repeat Start and Repeat End (Key Pitch, Key Loudness twice, Pick Key, Strike), and all Math is inside the box it belongs to. Settings only one box needs (Sensitivity, Repeat) stay on that box.
+- The notes go through a **Keyboard** named “Visualize” (Octave 2, Octaves 6) on their way to the Piano. It is only there to show the keys being played and does not change the notes.
+- Holding a note until its loudness has really changed matters most for the sound: about 200 strikes a second over all keys. Striking every loud key 75 times a second is just as understandable to a speech recognizer but buzzes and no longer sounds like a piano.
+- Picking only keys that stand out keeps the real pitches of the voice, so the notes ring clearly.
+- A Text node shows the words in an Image Output, because people understand a speaking piano far better when they know the text.
+- The recording (`SNDS` name `asknot`) is 7.7 s of John F. Kennedy's inaugural address, 20 January 1961: "Ask not what your country can do for you. Ask what you can do for your country." It is in the public domain, from Wikimedia Commons (File:JFK inaugural address.ogg), with noise removed, loudness evened out and pauses shortened. The app holds it as a 24 kHz mono MP3 of about 31 KB. It is not printed in this document; any clear recording of a voice works.
 
 ### 7.5 Perception (CPU analysis of rendered pictures)
 
@@ -483,9 +536,9 @@ Many menu entries are **groups built from basic nodes** rather than code (Append
 - **Strings** menu: Piano wire, or Steel / Nylon guitar strings (`GTR`). A guitar note is played on the highest open string at or below it, in E A D G B E tuning; its vibrating length, mass and stiffness follow from the fret. Stiffness comes from string thickness, length and pull: `B = π³·E·d⁴ / (64·T·L²)`. Guitar strings use up to 100 modes, lose more at high pitches, and fade faster near the body's strong resonances (103 and 196 Hz), where the body takes their energy.
 - **Pluck:** the string is pulled aside with a set force at Position by something 1–15 mm wide (Hardness: narrow is bright), then let go. Mode n starts at `2h·sin(nπβ) / (n²π²β(1−β))`, smoothed by that width. The steady pull is subtracted with an 8 ms fade, so the note starts from silence instead of a click.
 - **Two-stage fade:** after contact, each of the first 20 modes splits in two. Most of it fades at the full rate; 12–32 % of it, slightly out of tune (Unison detune), fades at 0.28 of that rate.
-- The output is the force on the bridge. Up to 16 strikes ring at once. A strike happens when a Gate rises; that Gate falling damps it over Release, unless Pedal is up (0.5 or more).
+- The output is the force on the bridge. Up to 16 strikes ring at once, or 64 when more than 12 channels arrive. **Velocity** can be wired per note: its channels go with those of Frequency and Gate, and a single channel counts for every note. While something is wired into a setting the setting itself is 0, so the worklet uses the node's own slider whenever that is not 0. A strike happens when a Gate rises; that Gate falling damps it over Release, unless Pedal is up (0.5 or more).
 
-**Piano** (Instruments) is String + `knock`, then a Reverb of type Soundboard (0.5 s, 75 %), then a small Room (1.6 s, 12 %). The Soundboard type builds its response from decaying resonances from 55 Hz to 7 kHz, the high ones fading sooner, slightly different in each ear.
+**Piano** (Instruments) is String + `knock`, then a Reverb of type Soundboard (0.5 s, 75 %), then a small Room (1.6 s, 12 %). The Soundboard and Room inputs set those two amounts. The Soundboard type builds its response from decaying resonances from 55 Hz to 7 kHz, the high ones fading sooner, slightly different in each ear.
 
 **Acoustic Guitar** (Instruments) is String (Pluck, Steel or Nylon) + `pick` (a 12 ms click around 3.2 kHz), then a Reverb of type Guitar body (0.5 s, 80 %), then a small Room (1.2 s, 10 %). The Guitar body type rings at the resonances measured on a Gibson Hummingbird (59, 103, 188, 202, 223, 231, 262, 315, 385, 481 and 749 Hz; D. Russell), with a crowd of short ones from 560 Hz to 9 kHz above them.
 
@@ -588,7 +641,7 @@ Many menu entries are **groups built from basic nodes** rather than code (Append
 - **Making room (`makeRoom`):** like Blender, the inserted node then moves right until it is 50 px clear of the node before it, and the node after it, with everything downstream of that at this level, moves right until it is 50 px clear of the inserted node. Nothing moves if there is already room, or if the wire ran backwards. A frame moves along when all its nodes do, and otherwise gets wider. The nodes glide there in 180 ms (`slide`). It is part of the same undo step as the drop.
 
 **Wiring:**
-- Drag from any socket. A temporary wire follows the pointer.
+- Drag from any socket. A temporary wire follows the pointer. Clicking a diamond switches it between several values and one (7.3c).
 - Dropping on a compatible socket links it.
 - Dropping on a node body picks that node's first free compatible socket, or its first compatible one.
 - Dragging from a wired input detaches that link and lets you re-drop it.
@@ -693,15 +746,20 @@ On a Mac, Cmd works wherever Ctrl is listed, except Cmd H. Shortcuts are ignored
     - open falls back to `<input type=file>`.
   - Dropping a `.pstudio` file on the editor opens it.
   - Loading an example or a new patch forgets the current file.
-- **Images:** dropping an image file on the editor creates an Image Texture node at that spot.
+- **Images and sounds:** dropping an image file on the editor creates an Image Texture node at that spot; dropping a sound file creates a Sound File node.
+- **Sound files:** `SNDS` maps a name (a hash of the file) to the file as a data URL, and `SBUF` maps it to the decoded sound. Nodes, undo steps and the in-app clipboard hold only the name, so a long song does not slow anything down. Autosave, project files, saved groups and copied text add `sounds: {name: dataURL}` for the names they use, and loading or pasting puts those back into `SNDS`.
 
 ## 14. Sensors and inputs
 
 - **Mouse:** x and y in 0…1 over a square region centered in the editor (y up), plus button (0/1). Available to shaders as `uMouse`.
-- **Keyboard node:** clickable on-screen keys plus the computer keyboard while focused. Outputs Frequency, Gate (0/1; it drops for 5 ms when a new note is played while one is held) and Note (MIDI number). Params are Octave and Glide (wireable). Z/X change the octave.
-- **Chords:** the Keyboard's Frequency and Gate are 11-channel signals. Channel 0 is the newest held key. Channels 1–10 are one held key each, taking the channel that has been free the longest. String reads channels 1–10 when both wires have more than 2 channels, and starts and damps each key on its own. Every other node reads its input as mono, which for 11 channels means channel 0 only, so it follows the newest key. The channels pass through reroutes, groups and mute because those are plain GainNodes; Math and other processing keeps channel 0 only.
+- **Keyboard node:** clickable on-screen keys plus the computer keyboard while focused. Outputs Frequency, Gate (0/1; it drops for 5 ms when a new note is played while one is held), Velocity and Note (MIDI number). Params are Velocity (how hard your own keys are struck, 0.7 like the Piano's default; wireable), Octave, Octaves (how many are shown, 1–8) and Glide (wireable). Z/X change the octave.
+- **Notes into the Keyboard:** it also takes Frequency, Gate and Velocity, one note or many (channels as in Chords, up to 31). Each sounding note lights its key, stronger the louder it is (`--v` = √velocity mixes orange into the key's color), and fades over about 60 ms so fast notes stay visible. The notes are passed on to the outputs, so a Keyboard can sit between anything that makes notes and an instrument. You can play along: your key takes a channel that is silent just then (from 31 down; if none is, the highest one) and is the newest note while held. A wired Frequency without a Gate counts as on. This part is the `ps-keys` worklet; a Keyboard with nothing wired into Frequency or Gate keeps its native 11 channels. `ksig` rebuilds the node when that changes.
+- **Chords:** with nothing wired in, the Keyboard's Frequency and Gate are 11-channel signals. Channel 0 is the newest held key. Channels 1–10 are one held key each, taking the channel that has been free the longest. See **Several values in one wire** (7.3c) for what other nodes do with them. While nothing is wired to its Gate, a key that is let go gets a negative frequency, which an Oscillator plays as silence; the last key stays, so a patch with only Frequency wired keeps sounding as with one note.
 - **Camera:** a "Start camera" button. Uses `getUserMedia({video})`; each frame the video is drawn mirrored and cover-cropped into a 512×512 canvas and uploaded as a texture. Before it starts, or if access is refused, the node shows a message and outputs black. Camera and microphone stop as soon as their node is gone.
 - **Microphone:** a "Start microphone" button. Uses `getUserMedia` with echo cancellation, noise suppression and auto gain all off → MediaStreamSource → Signal output.
+- **Sound File:** an "Open sound" button and the sound's outline, filled up to where it is playing. Any format the browser can decode; an unreadable file leaves the node as it was and shows a toast. `ps-sample` plays it (1 or 2 channels, smooth interpolation between samples).
+  - **Play: Repeat** loops while Gate is above 0.5 and stops when it falls. **Once** starts from the beginning whenever Gate rises and plays to the end. Starts, stops and restarts fade over 128 samples so they never click.
+  - **Speed** changes speed and pitch together, like a tape.
 - **Motion:** tilt X/Y (−1…1) from `deviceorientation` and Shake (0…1) from `devicemotion`. Phones only.
 - **Image Texture:** an "Open image" button. The file is cover-cropped to 768², stored in the node as a JPEG data URL, and sampled with linear filtering. With no image, a colorful default checker is shown.
 
@@ -743,8 +801,9 @@ In this order: Input, Signal, Texture, Color, Math, Convert, Analyze, Utilities,
 - Kaleidoscope, Transform, Mirror and Mandelbrot produce stable images.
 - An LFO wired into a Number shows a moving value.
 - The Mouse into a Number shows 0.5 at the center.
-- All examples load with no console errors. Node counts after loading, dots and group insides included: synth 87, gen 132, julia 66, marble 27, tape 63, duet 40, swarm 23, curve 18, words 11, cloth 27, pet 90, spot 280, learn 111, mpaint 178.
+- All examples load with no console errors. Node counts after loading, dots and group insides included: synth 93, talk 122, gen 131, julia 64, marble 27, tape 63, duet 40, swarm 23, curve 18, words 11, cloth 27, pet 90, spot 280, learn 111, mpaint 178.
 - In every example and group: no overlapping nodes, no wire running right to left.
+- A Repeat Zone of 4 with Oscillator (220 · (Iteration + 1)) × 0.1 added onto a carried value plays 220, 440, 660 and 880 Hz at 0.1 each; Iterations 2 leaves the first two. In the Talking Piano, a speech recognizer hears "what your country can do for you".
 - Opening all examples twice does not raise the number of zone textures held.
 - Count reaches 5 after 5 gate pulses in both sound and images; every Math operation gives the same result in both.
 - Two sounds panned hard left and right into Math on Mix at 50% come out at half level, each still on its own side.
@@ -770,11 +829,12 @@ Categories in order, with header colors: Input `#b4553e`, Signal `#2b8790`, Text
 - **Color** — node `icolor`. "A constant color from a picker." _(search words: rgb constant picker swatch)_
 - **Time** — node `time`. "Seconds since start." _(search words: animate seconds clock frame)_
 - **Coordinates** — node `coords`. "Where each pixel is: X, Y, distance to the center and angle around it." _(search words: uv texture coordinate position xy angle polar)_
-- **Keyboard** — node `keyboard`. "Notes from an on-screen piano or your computer keyboard: Frequency, Gate and Note number. Instruments hear every held key, other nodes the newest one." _(search words: keyboard piano keys midi notes play gate pitch instrument)_
+- **Keyboard** — node `keyboard`. "An on-screen piano you play with the mouse or your computer keyboard. Notes wired in light up their keys and are passed on. It can play several notes at once." _(search words: keyboard piano keys midi notes play gate pitch instrument)_
 - **Camera** — node `camera`. "The live camera picture." _(search words: camera webcam video vision sight eye live)_
 - **Microphone** — node `mic`. "The live sound from the microphone." _(search words: microphone mic audio input hearing ear voice record live)_
 - **Motion** — node `motion`. "How the device is tilted, and how hard it is shaken." _(search words: motion tilt accelerometer gyroscope orientation shake phone vestibular)_
 - **Mouse** — node `mouse`. "Where the pointer is on screen, from 0 to 1, and whether a button is held." _(search words: mouse pointer cursor position xy click touch interactive)_
+- **Sound File** — node `sfile`. "A sound loaded from a file. It plays while Gate is on, or with Once, one time through whenever Gate turns on." _(search words: sound audio file sample music song voice recording wav mp3 upload load play clip loop)_
 
 ### Signal
 - **Oscillator** — node `osc`. "A repeating wave at audio rate: sine, square, saw or triangle." _(search words: osc sine sin wave square saw sawtooth triangle tri tone audio)_
@@ -956,7 +1016,10 @@ build(n,R){const d=R.add(ctx.createDelay(5));return{ins:{in:d},ap:{time:d.delayT
 - Menu description: Shapes a sound: lowpass, highpass, bandpass, notch and more.
 - Audio build source:
 ```js
-build(n,R){const f=R.add(ctx.createBiquadFilter()),qc=R.cs(0.707),sc=R.gain(1/32),ws=R.add(ctx.createWaveShaper()),c=new Float32Array(4097);
+build(n,R){const f=R.add(ctx.createBiquadFilter());
+    if(R.copy&&!isDriven(n.id,'q')){let q=0.707;const db=()=>f.type==='lowpass'||f.type==='highpass'?20*Math.log10(Math.max(q,1e-3)):q;f.type=n.p.type||'lowpass';
+      return{ap:{cutoff:f.frequency,q:{set value(v){q=v;f.Q.value=db()},cancelScheduledValues(){},setTargetAtTime(v){q=v;smooth(f.Q,db())}},gain:f.gain},ins:{in:f},outs:{out:f},set(id,v){if(id==='type'){f.type=v;f.Q.value=db()}}}}
+    const qc=R.cs(0.707),sc=R.gain(1/32),ws=R.add(ctx.createWaveShaper()),c=new Float32Array(4097);
     for(let i=0;i<c.length;i++)c[i]=20*Math.log10(Math.max((i/4096*2-1)*32,1e-3));ws.curve=c;f.Q.value=0;qc.connect(sc);sc.connect(ws);let db=null;
     const route=t=>{const d=t==='lowpass'||t==='highpass';if(d===db)return;if(db!==null)try{(db?ws:qc).disconnect(f.Q)}catch(e){}(d?ws:qc).connect(f.Q);db=d};route(n.p.type||'lowpass');
     return{ap:{cutoff:f.frequency,q:qc.offset,gain:f.gain},ins:{in:f},outs:{out:f},set(id,v){if(id==='type'){f.type=v;route(v)}}}}
@@ -1020,7 +1083,7 @@ build(n,R){const i=R.gain(1),v=R.gain(0.5),an=R.add(ctx.createAnalyser());an.fft
 - Audio build source:
 ```js
 build(n,R){const ks=['freq','gate','vel','hard','pos','decay','stiff','det','release','pedal'],ap={};
-    if(MATHOK){const w=R.add(new AudioWorkletNode(ctx,'ps-string',{numberOfInputs:2,numberOfOutputs:1,outputChannelCount:[1]}));const fi=R.gain(1),gi=R.gain(1);fi.connect(w,0,0);gi.connect(w,0,1);ks.forEach(k=>ap[k]=w.parameters.get(k));return{ap,ins:{freq:fi,gate:gi},outs:{out:w},set(id,v){if(id==='how'||id==='wire')w.port.postMessage({[id]:v})},kill(){w.port.postMessage('__stop')}}}
+    if(MATHOK){const w=R.add(new AudioWorkletNode(ctx,'ps-string',{numberOfInputs:8,numberOfOutputs:1,outputChannelCount:[1]}));const ins={};ks.slice(0,8).forEach((k,i)=>{(ins[k]=R.gain(1)).connect(w,0,i)});ks.forEach(k=>ap[k]=w.parameters.get(k));return{ap,ins,outs:{out:w},set(id,v){if(id==='how'||id==='wire')w.port.postMessage({[id]:v})},kill(){w.port.postMessage('__stop')}}}
     if(!ctx.createScriptProcessor)return{};
     const core=stringCore(ctx.sampleRate),mg=R.add(ctx.createChannelMerger(ks.length)),sp=R.add(ctx.createScriptProcessor(512,ks.length,1)),z=R.gain(0);ks.forEach((k,i)=>{const c=R.cs(0);c.connect(mg,0,i);ap[k]=c.offset});mg.connect(sp);sp.connect(z);z.connect(ctx.destination);
     sp.onaudioprocess=e=>core.render(e.outputBuffer.getChannelData(0),Object.fromEntries(ks.map((k,i)=>[k,e.inputBuffer.getChannelData(i)])),n.p.how,n.p.wire);return{ap,outs:{out:sp},kill(){sp.onaudioprocess=null}}}
@@ -1053,7 +1116,7 @@ c=>({value:{e:c.in('value','flt'),k:'flt'}})
 ```
 - Audio build source:
 ```js
-build(n,R){const c=R.cs(0);return{ap:{value:c.offset},outs:{value:c}}}
+build(n,R){const c=R.cs(0),g=R.gain(1);c.connect(g);return{ap:{value:c.offset},ins:{value:g},outs:{value:g}}}
 ```
 - Perception source:
 ```js
@@ -1092,7 +1155,7 @@ build(n,R){const io=itemsOf(n),I={ins:{},ap:{},outs:{}};
 - Dynamic sockets source:
 ```js
 (io,n)=>({ins:io.ins.filter(i=>i.k==='sig'||i.k==='vec').map(i=>['i'+i.id,i.name,i.k]),
-    params:io.ins.filter(i=>i.k!=='sig'&&i.k!=='vec').map(i=>Object.assign(i.k==='menu'?S('i'+i.id,i.name,menuOpts(n,i.id,i.v),i.v):i.k==='col'&&!i.any?C('i'+i.id,i.name,i.v||'#808080'):F('i'+i.id,i.name,i.min??-10,i.max??10,i.v??0,{k:i.k==='col'?'col':'flt',...(i.min!=null?{int:i.int,log:i.log,u:i.u,sym:i.sym,curve:i.curve}:{sym:1,curve:2})}),i.when?{when:v=>i.when[1].includes(v('i'+i.when[0]))}:{})),
+    params:io.ins.filter(i=>i.k!=='sig'&&i.k!=='vec').map(i=>Object.assign(i.k==='menu'?S('i'+i.id,i.name,menuOpts(n,i.id,i.v),i.v):i.k==='col'&&!i.any?C('i'+i.id,i.name,i.v||'#808080'):F('i'+i.id,i.name,i.min??-10,i.max??10,i.v??0,{k:i.k==='col'?'col':'flt',...(i.min!=null?{int:i.int,log:i.log,u:i.u,sym:i.sym,curve:i.curve}:{sym:1,curve:2}),...(secOf(i,n)?{sec:secOf(i,n)}:{})}),i.when?{when:v=>i.when[1].includes(v('i'+i.when[0]))}:{})),
     outs:io.outs.map(o=>['o'+o.id,o.name,o.k])})
 ```
 
@@ -1292,33 +1355,37 @@ math:{name:'Math',cat:'Math',outs:[],params:[],rr:'type',dyn:(_,n)=>mathIO(n),
     const re=op=>{[ca,cb,neg].forEach(x=>{try{x.disconnect()}catch(e){}});
       if(op==='add'){ca.connect(out);cb.connect(out)}else if(op==='subtract'){ca.connect(out);cb.connect(neg);neg.connect(out)}else if(op==='multiply'){ca.connect(mul);cb.connect(mul.gain)}};
     return{ap:{a:ca.offset,b:cb.offset},outs:{value:out},set(id,v){if(id==='op')re(v)}}},
-  glsl(c){const col=c.p.type==='color',k=col?'col':'flt',A=c.v(k,c.in('a',k)).e,B=c.v(k,c.in('b',k)).e,t=facOn(c.n)?c.v('flt',c.in('fac','flt')).e:null,f=x=>{const e=`(${MATH[c.p.op].replace(/A/g,A+x).replace(/B/g,B+x)})`;return t?`mix(${A+x},${e},${t})`:e};return{value:col?co(`vec3(${['.x','.y','.z'].map(f).join()})`):fl(f(''))}}},
+  many(n,R,W){if(!MATHOK)return null;const w=R.add(new AudioWorkletNode(ctx,'ps-math',{numberOfInputs:3,numberOfOutputs:1,outputChannelCount:[W+1]})),ins={},ap={};['a','b','fac'].forEach((k,i)=>{(ins[k]=R.gain(1)).connect(w,0,i);ap[k]=w.parameters.get(k)});let was='';
+    const I={snd:isSound(n.id,'value'),ins,ap,outs:{value:w},set(id){if(id==='op')I.sync()},sync(){const m={op:n.p.op,fac:facOn(n)},k=m.op+m.fac;if(k!==was){was=k;w.port.postMessage(m)}},kill(){w.port.postMessage('__stop')}};return I},
+  glsl(c){const col=c.p.type==='color',k=col?'col':'flt',A=c.v(k,c.in('a',k)).e,B=c.v(k,c.in('b',k)).e,t=facOn(c.n)?c.v('flt',c.in('fac','flt')).e:null,f=x=>{const e=`(${MATH[c.p.op].replace(/A/g,A+x).replace(/B/g,B+x)})`;return t?`mix(${A+x},${e},${t})`:e};return{value:col?co(`vec3(${['.x','.y','.z'].map(f).join()})`):fl(f(''))}}}
 ```
 
 ### `rstart` — Repeat Start  (category: Utilities, width 210px)
 - Flags: GLSL; virtual socket: 1; dynamic sockets
 - Outputs: `i` Iteration (flt)
 - Params:
-  - `iters` Iterations: 1 … 256, default 32 [integer], wireable (flt)
+  - `iters` Iterations: 1 … 256 (31 while Result is All), default 32 [integer], wireable (flt)
 - Menu description: Runs the nodes between Repeat Start and Repeat End many times, carrying values around the loop.
 - GLSL source:
 ```js
-c=>{const o={i:fl('0.')};itemsOf(c.n).forEach(it=>{const k=KK(it.k);o['v'+it.id]={e:c.in('i'+it.id,k),k}});return o}
+c=>{const o={i:fl(zoned(c.n)?c.rep():'0.')};itemsOf(c.n).forEach(it=>{const k=KK(it.k);o['v'+it.id]={e:c.in('i'+it.id,k),k}});return o}
 ```
 - Dynamic sockets source:
 ```js
-its=>({params:[F('iters','Iterations',1,256,32,{int:1,u:'int'}),...its.map(it=>itemP('i',it))],outs:[...its.map(it=>['v'+it.id,it.name,it.k||'flt']),['i','Iteration','flt']]})
+(its,n)=>({params:[F('iters','Iterations',1,node(n?.pair)?.p?.out==='all'?31:256,32,{int:1,u:'int'}),...its.map(it=>itemP('i',it))],outs:[...its.map(it=>['v'+it.id,it.name,it.k||'flt']),['i','Iteration','flt']]})
 ```
 
 ### `rend` — Repeat End  (category: Utilities, width 210px)
 - Flags: GLSL; virtual socket: 1; dynamic sockets
+- Params:
+  - `out` Result: menu: last / all (default last), shown only when the zone works on sound or Result is All
 - GLSL source:
 ```js
 ()=>null
 ```
 - Dynamic sockets source:
 ```js
-its=>({params:its.map(it=>itemP('n',it)),outs:its.map(it=>['v'+it.id,it.name,it.k||'flt'])})
+its=>({params:[{...S('out','Result',['last','all'],'last'),when:(v,w,n)=>v('out')==='all'||ZSEE.has(n.id)},...its.map(it=>itemP('n',it))],outs:its.map(it=>['v'+it.id,it.name,it.k||'flt'])})
 ```
 
 ### `fstart` — Feedback Start  (category: Utilities, width 220px)
@@ -1334,11 +1401,11 @@ its=>({params:its.map(it=>itemP('n',it)),outs:its.map(it=>['v'+it.id,it.name,it.
 - Audio build source:
 ```js
 build(n,R){const dc=R.cs(128/ctx.sampleRate),ports=[],I={ap:{},outs:{dt:dc},loop:{},kill(){for(const p of ports)p.postMessage(0)}},gates=[],mutes=[];
-    for(const it of itemsOf(n)){const lg=R.gain(1),pg=R.gain(1),o=R.gain(1),ig=R.gain(0),c0=R.cs(0);
-      if(MATHOK){const key=++loopKey,mk=write=>R.add(new AudioWorkletNode(ctx,'ps-loop',{numberOfInputs:write?1:0,numberOfOutputs:1,outputChannelCount:[write?1:2],processorOptions:{key,write}})),w=mk(true),r=mk(false);lg.connect(w);w.connect(quiet);r.connect(pg);ports.push(w.port,r.port)}
+    for(const it of itemsOf(n)){const W=R.copy?0:wdAll(n.id,'v'+it.id),lg=R.gain(1),pg=R.gain(1),o=R.gain(1),ig=R.gain(0),c0=R.cs(0);
+      if(MATHOK){const key=++loopKey,mk=write=>R.add(new AudioWorkletNode(ctx,'ps-loop',{numberOfInputs:write?1:0,numberOfOutputs:1,outputChannelCount:[write?1:W?W+1:2],processorOptions:{key,write,many:W&&W+1}})),w=mk(true),r=mk(false);lg.connect(w);w.connect(quiet);r.connect(pg);ports.push(w.port,r.port)}
       else{const d=R.add(ctx.createDelay(1));d.delayTime.value=128/ctx.sampleRate;lg.connect(d);d.connect(pg)}
-      pg.connect(o);c0.connect(ig);ig.connect(o);I.ap['i'+it.id]=c0.offset;I.outs['v'+it.id]=o;I.loop[it.id]=lg;gates.push(ig);mutes.push(lg,pg)}
-    const E=inst.get(n.pair);if(E?.fz)for(const id in E.fz)if(I.loop[id])E.fz[id].connect(I.loop[id]);
+      pg.connect(o);c0.connect(ig);ig.connect(o);I.ap['i'+it.id]=c0.offset;if(W)(I.ins??={})['i'+it.id]=ig;I.outs['v'+it.id]=o;I.loop[it.id]=lg;gates.push(ig);mutes.push(lg,pg)}
+    const E=peer(n);if(E?.fz)for(const id in E.fz)if(I.loop[id])E.fz[id].connect(I.loop[id]);
     const span=()=>0.05;
     const kick=mute=>{const t=now(),d=span();gates.forEach(g=>{g.gain.cancelScheduledValues(t);g.gain.setValueAtTime(1,t);g.gain.setValueAtTime(0,t+d)});
       if(mute)mutes.forEach(g=>{g.gain.cancelScheduledValues(t);g.gain.setValueAtTime(0,t);g.gain.setValueAtTime(1,t+d)})};
@@ -1357,8 +1424,8 @@ its=>({params:[P('steps','Steps per frame',1,32,1,{int:1,u:'int'}),...its.map(it
 ```
 - Audio build source:
 ```js
-build(n,R){const I={ap:{},outs:{},fz:{}};for(const it of itemsOf(n)){const g=R.gain(1),c=R.cs(0);c.connect(g);I.ap['n'+it.id]=c.offset;I.outs['v'+it.id]=g;I.fz[it.id]=g}
-    const S=inst.get(n.pair);if(S?.loop)for(const id in I.fz)if(S.loop[id])I.fz[id].connect(S.loop[id]);return I}
+build(n,R){const I={ap:{},outs:{},fz:{}};for(const it of itemsOf(n)){const g=R.gain(1),c=R.cs(0);c.connect(g);I.ap['n'+it.id]=c.offset;if(!R.copy&&wdAll(n.id,'v'+it.id))(I.ins??={})['n'+it.id]=g;I.outs['v'+it.id]=g;I.fz[it.id]=g}
+    const S=peer(n);if(S?.loop)for(const id in I.fz)if(S.loop[id])I.fz[id].connect(S.loop[id]);return I}
 ```
 - Dynamic sockets source:
 ```js
@@ -1367,25 +1434,64 @@ its=>({params:its.map(it=>itemP('n',it)),outs:its.map(it=>['v'+it.id,it.name,it.
 
 ### `keyboard` — Keyboard  (category: Input, width 260px)
 - Flags: audio build; custom UI
-- Outputs: `freq` Frequency (flt), `gate` Gate (flt), `note` Note (flt)
+- Inputs: `freq` Frequency (flt), `gate` Gate (flt)
+- Outputs: `freq` Frequency (flt), `gate` Gate (flt), `vel` Velocity (flt), `note` Note (flt)
 - Params:
+  - `vel` Velocity: 0 … 1, default 0.7, wireable (flt)
   - `oct` Octave: 0 … 8, default 4 [integer]
+  - `span` Octaves: 1 … 8, default 2 [integer]
   - `glide` Glide: 0 … 1, default 0 s [curve 2], wireable (flt)
-- Menu description: Notes from an on-screen piano or your computer keyboard: Frequency, Gate and Note number. Instruments hear every held key, other nodes the newest one.
+- Menu description: An on-screen piano you play with the mouse or your computer keyboard. Notes wired in light up their keys and are passed on. It can play several notes at once.
 - Audio build source:
 ```js
-build(n,R){const gd=probe(R,n.p.glide),f=R.cs(mtof(60)),g=R.cs(0),nt=R.cs(60),held=[],NV=10,mf=R.add(ctx.createChannelMerger(NV+1)),mg=R.add(ctx.createChannelMerger(NV+1));let el=null,turn=0;f.connect(mf,0,0);g.connect(mg,0,0);
-    const vo=Array.from({length:NV},(_,i)=>{const a=R.cs(0),b=R.cs(0);a.connect(mf,0,i+1);b.connect(mg,0,i+1);return{f:a.offset,g:b.offset,k:null,t:0}});
-    const press=k=>{const free=vo.filter(v=>v.k===null),v=(free.length?free:vo).reduce((a,b)=>b.t<a.t?b:a),t=now(),busy=v.k!==null;v.k=k;v.t=++turn;v.g.cancelScheduledValues(t);if(busy)v.g.setValueAtTime(0,t);v.f.cancelScheduledValues(t);v.f.setValueAtTime(mtof(12*(+n.p.oct+1)+k),t);v.g.setValueAtTime(1,t+0.005)};
-    const lift=k=>{const t=now();for(const v of vo)if(k==null||v.k===k){v.k=null;v.t=++turn;v.g.cancelScheduledValues(t);v.g.setValueAtTime(0,t)}};
+build(n,R){const sig=kbSig(n),hush=sig.includes('!'),slide=sig.includes('~');if(MATHOK&&/freq|gate/.test(sig))return kbThru(n,R,sig);
+    const vc=R.cs(+n.p.vel),vg=R.gain(1);vc.connect(vg);const gd=probe(R,n.p.glide),f=R.cs(mtof(60)),g=R.cs(0),nt=R.cs(60),held=[],NV=10,mf=R.add(ctx.createChannelMerger(NV+1)),mg=R.add(ctx.createChannelMerger(NV+1));let el=null,turn=0;f.connect(mf,0,0);g.connect(mg,0,0);
+    const vo=Array.from({length:NV},(_,i)=>{const hz=hush&&!i?mtof(60):0,a=R.cs(hz),b=R.cs(0);a.connect(mf,0,i+1);b.connect(mg,0,i+1);return{f:a.offset,g:b.offset,k:null,t:0,hz,on:!!hz}});let last=vo[0],heard=mtof(60);
+    /* without Gate, only held keys sound, and the last one stays */
+    const still=()=>{if(!hush)return;const t=now(),any=vo.some(v=>v.k!==null);for(const v of vo){const on=any?v.k!==null:v===last;if(on!==v.on){v.on=on;v.f.cancelScheduledValues(t);v.f.setValueAtTime(on?v.hz:-v.hz,t)}}};
+    const press=k=>{const free=vo.filter(v=>v.k===null),v=(free.length?free:vo).reduce((a,b)=>b.t<a.t?b:a),t=now(),busy=v.k!==null;v.k=k;v.t=++turn;v.g.cancelScheduledValues(t);if(busy)v.g.setValueAtTime(0,t);const hz=mtof(kbLow(n)+k),gt=!slide?0:isDriven(n.id,'glide')?gd.val():+n.p.glide;v.f.cancelScheduledValues(t);v.f.setValueAtTime(gt>0.001?heard:hz,t);if(gt>0.001)v.f.setTargetAtTime(hz,t,gt/3);v.hz=heard=hz;v.on=true;last=v;v.g.setValueAtTime(1,t+0.005);still()};
+    const lift=k=>{const t=now();for(const v of vo)if(k==null||v.k===k){v.k=null;v.t=++turn;v.g.cancelScheduledValues(t);v.g.setValueAtTime(0,t)}still()};
     const paint=()=>el?.querySelectorAll('[data-k]').forEach(k=>k.classList.toggle('on',held.includes(+k.dataset.k)));
-    const play=(k,retrig)=>{const m=12*(+n.p.oct+1)+k,t=now(),gt=isDriven(n.id,'glide')?gd.val():+n.p.glide;f.offset.cancelScheduledValues(t);if(gt>0.001)f.offset.setTargetAtTime(mtof(m),t,gt/3);else f.offset.setValueAtTime(mtof(m),t);
+    const play=(k,retrig)=>{const m=kbLow(n)+k,t=now(),gt=isDriven(n.id,'glide')?gd.val():+n.p.glide;f.offset.cancelScheduledValues(t);if(gt>0.001)f.offset.setTargetAtTime(mtof(m),t,gt/3);else f.offset.setValueAtTime(mtof(m),t);
       nt.offset.cancelScheduledValues(t);nt.offset.setValueAtTime(m,t);g.offset.cancelScheduledValues(t);if(retrig){g.offset.setValueAtTime(0,t);g.offset.setValueAtTime(1,t+0.005)}else g.offset.setValueAtTime(1,t)};
     const stop=()=>{const t=now();g.offset.cancelScheduledValues(t);g.offset.setValueAtTime(0,t)};
-    return{ap:{glide:gd.p},outs:{freq:mf,gate:mg,note:nt},bind(e){el=e;paint()},
+    return{ksig:sig,ins:{vel:vg},ap:{glide:gd.p,vel:vc.offset},outs:{freq:mf,gate:mg,vel:vg,note:nt},bind(e){el=e;paint()},set(id,v,init){if(id==='span'&&!init&&el){this.all();el.innerHTML=kbKeys(n)}},
       on(k){if(held.includes(k))return;const was=held.length>0;held.push(k);press(k);play(k,was);paint()},
       off(k){const i=held.indexOf(k);if(i<0)return;held.splice(i,1);lift(k);if(!held.length)stop();else if(i===held.length)play(held[held.length-1],false);paint()},
       all(){if(!held.length)return;held.length=0;lift();stop();paint()}}}
+```
+- Keys, notes passed through, and pointer/keyboard handling:
+```js
+const kbKeys=n=>{const O=clamp(Math.round(+n.p.span||2),1,8),W=[0,2,4,5,7,9,11],BK=[[1,0],[3,1],[6,3],[8,4],[10,5]],N=O*7+1;let h='';
+    for(let o=0;o<O;o++)for(const sm of W)h+=`<i class="kw" data-k="${o*12+sm}"></i>`;h+=`<i class="kw" data-k="${O*12}"></i>`;
+    for(let o=0;o<O;o++)for(const[sm,wi]of BK)h+=`<i class="kbk" data-k="${o*12+sm}" style="left:${((o*7+wi+.5+.185)/N*100).toFixed(2)}%;width:${(63/N).toFixed(2)}%"></i>`;return h};
+/* the note number of the leftmost key */
+const kbLow=n=>12*(Math.min(+n.p.oct,10-(+n.p.span||2))+1);
+/* which of a Keyboard's note inputs have a wire */
+const kbSig=n=>['freq','gate','vel'].filter(k=>isDriven(n.id,k)).join()+(quietly(n)?'!':'')+(reaches(n.id,'freq','string')?'':'~');
+/* does nobody listen to this node's Gate? */
+const quietly=n=>!G.links.some(l=>l.from.n===n.id&&l.from.s==='gate');
+/* does this output lead to a node of some type, through groups and anything in between? */
+function reaches(id,s,type){const seen=new Set(),q=[[id,s]];while(q.length){const[a,b]=q.pop();for(const l of G.links){if(l.from.n!==a||b!=null&&l.from.s!==b)continue;const n=node(l.to.n),k=n&&n.id+'.'+l.to.s;if(!n||seen.has(k))continue;seen.add(k);if(n.type===type)return true;
+    if(n.type==='group'){const i=G.nodes.find(x=>x.type==='gin'&&x.g===n.id);if(i)q.push([i.id,l.to.s])}else if(n.type==='gout')q.push([n.g,l.to.s]);else q.push([n.id,null])}}return false}
+function kbThru(n,R,sig){const w=R.add(new AudioWorkletNode(ctx,'ps-keys',{numberOfInputs:3,numberOfOutputs:4,outputChannelCount:[32,32,32,1],processorOptions:{wired:{freq:/freq/.test(sig),gate:/gate/.test(sig),vel:/vel/.test(sig)},hush:sig.includes('!'),slide:sig.includes('~'),vel:+n.p.vel}})),ins={},outs={},held=new Map(),lv=new Float32Array(128),to=new Float32Array(128),was=new Float32Array(128).fill(-1);let el=null,keys=[],t0=0;
+  ['freq','gate','vel'].forEach((k,i)=>{const g=ins[k]=R.gain(1);g.connect(w,0,i)});['freq','gate','vel','note'].forEach((k,i)=>{const g=outs[k]=R.gain(1);w.connect(g,i)});const z=R.gain(0);w.connect(z,3);z.connect(ctx.destination);
+  w.port.onmessage=e=>{to.fill(0);for(let i=0;i<e.data.length;i+=2)to[e.data[i]]=e.data[i+1]};const find=()=>{keys=el?[...el.querySelectorAll('[data-k]')].map(k=>[k,+k.dataset.k]):[];was.fill(-1)};
+  return{ksig:sig,ins,outs,ap:{glide:w.parameters.get('glide')},bind(e){el=e;find()},
+    set(id,v,init){if(id==='vel')w.port.postMessage({vel:+v});else if(id==='span'&&!init&&el){this.all();el.innerHTML=kbKeys(n);find()}else if(id==='oct')was.fill(-1)},
+    on(k){if(held.has(k))return;const m=kbLow(n)+k;held.set(k,m);w.port.postMessage({on:m})},off(k){if(!held.has(k))return;w.port.postMessage({off:held.get(k)});held.delete(k)},all(){if(held.size)w.port.postMessage({off:'all'});held.clear()},
+    draw(){if(!el)return;const t=performance.now(),f=Math.exp((t0-t)/60),lo=kbLow(n);t0=t;for(let m=0;m<128;m++){lv[m]=Math.max(to[m],lv[m]*f);if(lv[m]<.01)lv[m]=0}for(const[k,i]of keys){const m=lo+i,v=m<128?lv[m]:0;if(Math.abs(v-was[m])>.004||!v&&was[m]){was[m]=v;k.style.setProperty('--v',Math.sqrt(Math.min(1,v)).toFixed(3))}}},
+    kill(){w.port.postMessage('__stop')}}}
+const KBUI={html:n=>`<div class="kb" tabindex="0" role="group" aria-label="Piano keys">${kbKeys(n)}</div>`,
+  mount(el,n){const kb=el.querySelector('.kb'),I=()=>inst.get(n.id);I()?.bind?.(kb);
+    kb.addEventListener('pointerdown',e=>{const k=e.target.closest('[data-k]');if(!k)return;kb.focus();const v=+k.dataset.k;I()?.on(v);
+      const up=()=>{I()?.off(v);removeEventListener('pointerup',up,true);removeEventListener('pointercancel',up,true)};addEventListener('pointerup',up,true);addEventListener('pointercancel',up,true)});
+    kb.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;const k=e.key.toLowerCase();
+      if(k in KEYMAP){e.preventDefault();e.stopPropagation();if(!e.repeat)I()?.on(KEYMAP[k]);return}
+      if(k==='z'||k==='x'){e.preventDefault();e.stopPropagation();if(e.repeat)return;const p=paramsOf(n).find(p=>p.id==='oct');I()?.all();setP(n,I(),p,clamp(+n.p.oct+(k==='x'?1:-1),0,8));showP(n,p);commit();return}
+      if(k==='escape'){e.stopPropagation();kb.blur()}});
+    kb.addEventListener('keyup',e=>{const k=e.key.toLowerCase();if(k in KEYMAP){e.stopPropagation();I()?.off(KEYMAP[k])}});
+    kb.addEventListener('blur',()=>I()?.all())}};
 ```
 
 ### `mouse` — Mouse  (category: Input, width 200px)
@@ -1623,7 +1729,7 @@ glsl(c){const M=c.in('m','col');if(c.dot==null)return{m:co(M)};const L=c.v('flt'
 - Menu description: Listens to notes, remembers them with their chords and rhythm, and when they stop carries on in the same style.
 - Audio build source:
 ```js
-build(n,R){if(!MATHOK)return{outs:{freq:R.cs(0),gate:R.cs(0),playing:R.cs(0)}};const w=R.add(new AudioWorkletNode(ctx,'ps-improv',{numberOfInputs:2,numberOfOutputs:3,outputChannelCount:[11,11,1]})),fi=R.gain(1),gi=R.gain(1),of=R.gain(1),og=R.gain(1),op=R.gain(1),I={at:-1,ap:{},ins:{freq:fi,gate:gi},outs:{freq:of,gate:og,playing:op},learn(m){w.port.postMessage({mem:m})},kill(){w.port.postMessage('__stop')}};
+build(n,R){if(!MATHOK)return{outs:{freq:R.cs(0),gate:R.cs(0),playing:R.cs(0)}};const w=R.add(new AudioWorkletNode(ctx,'ps-improv',{numberOfInputs:2,numberOfOutputs:3,outputChannelCount:[11,11,1]})),fi=R.gain(1),gi=R.gain(1),of=R.gain(1),og=R.gain(1),op=R.gain(1),I={at:-1,ap:{},ins:{freq:fi,gate:gi},outs:{freq:of,gate:og,playing:op},learn(m){w.port.postMessage({mem:m})},sync(){w.port.postMessage({hush:quietly(n)})},kill(){w.port.postMessage('__stop')}};
     fi.connect(w,0,0);gi.connect(w,0,1);w.connect(of,0);w.connect(og,1);w.connect(op,2);for(const k of['vary','wait','length','speed'])I.ap[k]=w.parameters.get(k);
     w.port.onmessage=e=>{if(inst.get(n.id)!==I)return;if(e.data.mem){n.mem=e.data.mem;commit()}if(e.data.at!=null)I.at=e.data.at};if(n.mem)I.learn(n.mem);return I}
 ```
@@ -1755,6 +1861,7 @@ glsl(c){const S=c.t(c.n.id),q=c.p.ext==='repeat'?'fract(uv)':'clamp(uv,0.,1.)',v
 - Menu description: Rises when Gate turns on, settles to Sustain, and falls when Gate turns off.
 - Audio build source:
 ```js
+many(n,R,W){if(!MATHOK||['attack','decay','sustain','release'].some(k=>wdIn(n.id,k)))return null;const w=R.add(new AudioWorkletNode(ctx,'ps-env',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[W+1]})),g=R.gain(1),ap={};g.connect(w);['attack','decay','sustain','release'].forEach(k=>ap[k]=w.parameters.get(k));return{ap,ins:{gate:g},outs:{value:w},kill(){w.port.postMessage('__stop')}}},
 build(n,R){const ks=['gate','attack','decay','sustain','release'];
     if(MATHOK){const w=R.add(new AudioWorkletNode(ctx,'ps-env',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[1]})),ap={};ks.forEach(k=>ap[k]=w.parameters.get(k));return{ap,outs:{value:w},kill(){w.port.postMessage('__stop')}}}
     if(ctx.createScriptProcessor){const cs=ks.map(()=>R.cs(0)),mg=R.add(ctx.createChannelMerger(5)),sp=R.add(ctx.createScriptProcessor(256,5,1)),z=R.gain(0),st={v:0,s:0,g:false},ap={};
@@ -1874,6 +1981,23 @@ glsl(c){const v=`vec3(${c.in('r','flt')},${c.in('g','flt')},${c.in('b','flt')})`
 - GLSL source:
 ```js
 ()=>({})
+```
+
+### `sfile` — Sound File  (category: Input, width 240px)
+- Flags: audio build; custom UI
+- Outputs: `out` Signal (sig)
+- Params:
+  - `gate` Gate: 0 … 1, default 1, wireable (flt)
+  - `speed` Speed: 0.1 … 4, default 1 x [log], wireable (flt)
+  - `play` Play: menu: repeat / once (default repeat)
+- Menu description: A sound loaded from a file. It plays while Gate is on, or with Once, one time through whenever Gate turns on.
+- Audio build source:
+```js
+many(n,R,W){return this.build(n,R,W)},
+build(n,R,W)},
+  build(n,R,W){const B=SBUF.get(n.snd);if(n.snd&&!B)readSnd(n.snd).then(b=>{const m=node(n.id);if(b&&m?.snd===n.snd)rebuildNode(m)});if(!MATHOK)return{};
+    const w=R.add(new AudioWorkletNode(ctx,'ps-sample',{numberOfInputs:W?2:0,numberOfOutputs:1,outputChannelCount:[W?W+1:Math.min(2,B?.numberOfChannels||1)]})),ins={};if(W)['gate','speed'].forEach((k,i)=>{(ins[k]=R.gain(1)).connect(w,0,i)});const I={at:-1,ins,ap:{gate:w.parameters.get('gate'),speed:w.parameters.get('speed')},outs:{out:w},set(id,v){if(id==='play')w.port.postMessage({loop:v!=='once'})},kill(){w.port.postMessage('__stop')}};
+    if(B)w.port.postMessage({d:Array.from({length:Math.min(2,B.numberOfChannels)},(_,c)=>B.getChannelData(c))});w.port.onmessage=e=>{I.at=e.data};return I}
 ```
 
 ## C. Group templates (`TPL`)
@@ -1997,7 +2121,7 @@ Each is a group node with its Group Input (IN) and Group Output (OUT) and the no
 - Links: #4.out→#5.in, IN.i1→#6.gate, #6.value→#7.a, #9.out→#7.b, #5.out→#8.a, #7.value→#8.b, #8.value→OUT.o3, IN.i2→#9.in
 
 ### `piano` — Piano
-- Inputs: i1 `flt` Frequency = 261.63 (16…8000, log, Hz); i2 `flt` Gate = 0 (0…1); i3 `flt` Velocity = 0.7 (0…1); i4 `flt` Hardness = 0.5 (0…1); i5 `flt` Decay = 1 (0.05…5, log, x); i6 `flt` Release = 3 (0.01…5, curve 2, s); i7 `flt` Pedal = 0 (0…1); i8 `flt` Knock = 0.3 (0…1)
+- Inputs: i1 `flt` Frequency = 261.63 (16…8000, log, Hz); i2 `flt` Gate = 0 (0…1); i3 `flt` Velocity = 0.7 (0…1); i4 `flt` Hardness = 0.5 (0…1); i5 `flt` Decay = 1 (0.05…5, log, x); i6 `flt` Release = 3 (0.01…5, curve 2, s); i7 `flt` Pedal = 0 (0…1); i8 `flt` Knock = 0.3 (0…1); i11 `flt` Soundboard = 0.75 (0…1); i10 `flt` Room = 0.12 (0…1)
 - Outputs: o9 `sig` Signal
 - #4 `string` {"how":"hammer"}
 - #5 `math` {"op":"multiply"}
@@ -2006,7 +2130,10 @@ Each is a group node with its Group Input (IN) and Group Output (OUT) and the no
 - #8 `reverb` “Soundboard” {"type":"soundboard","size":0.5,"mix":0.75}
 - #9 `reverb` “Room” {"type":"room","size":1.6,"mix":0.12}
 - #20 `reroute`
-- Links: IN.i1→#4.freq, IN.i2→#4.gate, IN.i3→#4.vel, IN.i4→#4.hard, IN.i5→#4.decay, IN.i6→#4.release, IN.i7→#4.pedal, IN.i3→#5.a, IN.i8→#5.b, #20.out→#6.i1, #5.value→#6.i2, #4.out→#7.a, #6.o3→#7.b, #7.value→#8.in, #8.out→#9.in, #9.out→OUT.o9, IN.i2→#20.in
+- #21 `reroute`
+- #22 `reroute`
+- #23 `reroute`
+- Links: IN.i1→#4.freq, IN.i2→#4.gate, IN.i3→#4.vel, IN.i4→#4.hard, IN.i5→#4.decay, IN.i6→#4.release, IN.i7→#4.pedal, IN.i3→#5.a, IN.i8→#5.b, #20.out→#6.i1, #5.value→#6.i2, #21.out→#7.a, #6.o3→#7.b, #7.value→#8.in, #8.out→#9.in, #22.out→#8.mix, #23.out→#9.mix, #9.out→OUT.o9, IN.i2→#20.in, #4.out→#21.in, IN.i11→#22.in, IN.i10→#23.in
 
 ### `pick` — Pick click
 - Inputs: i1 `flt` Gate = 0 (0…1); i2 `flt` Level = 0.5 (0…1)
@@ -2517,7 +2644,7 @@ Each is a group node with its Group Input (IN) and Group Output (OUT) and the no
 
 ### `level` — Level
 - Inputs: i1 `sig` Audio; i2 `flt` Smoothing = 0.08 (0.005…2, log, s)
-- Outputs: o3 `flt` Level
+- Outputs: o3 `flt` Level (`num`: always a number, never sound)
 - #4 `math` “Square” {"op":"power","b":2}
 - #5 `math` “Smoothing → Hz” {"op":"divide","a":0.159}
 - #6 `filter` “Average (lowpass)” {"type":"lowpass","q":0.5}
@@ -2807,6 +2934,102 @@ warpsnd:()=>TB('Warp',{ins:[{id:1,name:'Input',k:'sig',snd:1},si(2,'Warp by'),fr
 - #89 `reroute`
 - #90 `reroute`
 - Links: IN.i1→#4.i1, IN.i2→#4.i2, IN.i3→#4.i3, IN.i6→#5.iters, #80.out→#17.b, #5.v1→#6.a, #5.v2→#7.a, #6.value→#8.a, #7.value→#8.b, #8.value→#9.a, #82.out→#9.b, #5.v1→#10.a, #5.v2→#10.b, #10.value→#11.a, #11.value→#12.a, #84.out→#12.b, #6.value→#13.a, #7.value→#13.b, #13.value→#14.a, #87.out→#15.a, #14.value→#15.b, #9.value→#16.n1, #12.value→#16.n2, #15.value→#16.n3, #16.v3→#17.a, #17.value→#18.a, #18.value→#19.fac, #19.color→#20.i5, #21.o5→#20.i1, #17.value→#22.a, #20.o6→#23.a, #90.out→#23.fac, #23.value→OUT.o4, #88.out→OUT.o5, IN.i6→#79.in, #79.out→#80.in, #4.o4→#81.in, #81.out→#82.in, #4.o5→#83.in, #83.out→#84.in, #5.v3→#85.in, #85.out→#86.in, #86.out→#87.in, #18.value→#88.in, #22.value→#89.in, #89.out→#90.in
+
+### `keypitch` — Key Pitch
+- Inputs: i1 `flt` Lowest note = 110 (20…1000, log, Hz); i2 `flt` Iteration = 0 (0…31)
+- Outputs: o3 `flt` This key; o4 `flt` Next key
+- #4 `math` {"op":"divide","b":6}
+- #5 `math` {"op":"power","a":2}
+- #6 `math` {"op":"multiply"}
+- #7 `math` {"op":"multiply","b":1.0595}
+- #8 `reroute`
+- #9 `reroute`
+- #10 `reroute`
+- Links: IN.i2→#4.a, #4.value→#5.b, #5.value→#6.a, #9.out→#6.b, #6.value→#7.a, #10.out→OUT.o3, #7.value→OUT.o4, IN.i1→#8.in, #8.out→#9.in, #6.value→#10.in
+
+### `keyvol` — Key Loudness
+- Inputs: i1 `sig` Audio; i2 `flt` Frequency = 440 (20…20000, log, Hz); i4 `flt` Sensitivity = 1.4 (0…10, curve 2)
+- Outputs: o3 `flt` Loudness
+- #4 `filter` {"type":"bandpass","q":25}
+- #5 `group` = template `level` {"i2":0.006}
+- #6 `math` {"op":"multiply"}
+- #7 `math` {"op":"square root"}
+- #8 `reroute`
+- Links: IN.i1→#4.in, IN.i2→#4.cutoff, #4.out→#5.i1, #5.o3→#6.a, #8.out→#6.b, #6.value→#7.a, #7.value→OUT.o3, IN.i4→#8.in
+
+### `pickkey` — Pick Key
+- Inputs: i1 `flt` Frequency = 440 (20…20000, log, Hz); i2 `flt` 2 keys below = 0 (0…1); i3 `flt` 1 key below = 0 (0…1); i4 `flt` This key = 0 (0…1); i5 `flt` Next key = 0 (0…1); i9 `flt` Threshold = 0.1 (0…1)
+- Outputs: o6 `flt` Frequency; o8 `flt` Gate; o7 `flt` Loudness
+- #4 `math` {"op":"greater than"}
+- #5 `math` “Key below” {"op":"divide","b":1.0595}
+- #6 `math` {"op":"mix","fac":0}
+- #7 `math` “Louder key” {"op":"maximum"}
+- #8 `math` “Neighbors” {"op":"maximum"}
+- #9 `math` {"op":"maximum"}
+- #10 `math` {"op":"greater than"}
+- #11 `reroute`
+- #12 `reroute`
+- #13 `reroute`
+- #14 `reroute`
+- Links: IN.i1→#5.a, IN.i4→#4.a, IN.i3→#4.b, #4.value→#6.fac, #5.value→#6.a, #11.out→#6.b, IN.i3→#7.a, IN.i4→#7.b, IN.i2→#8.a, IN.i5→#8.b, #8.value→#9.a, #12.out→#9.b, #13.out→#10.a, #9.value→#10.b, #6.value→OUT.o6, #14.out→OUT.o7, #10.value→OUT.o8, IN.i1→#11.in, IN.i9→#12.in, #7.value→#13.in, #13.out→#14.in
+
+### `steady` — Steady
+- Inputs: i1 `flt` Value = 0 (0…1)
+- Outputs: o2 `flt` Steady
+- #4 `delayline` {"time":0.03}
+- #5 `math` {"op":"difference"}
+- #6 `math` {"op":"multiply","b":0.25}
+- #7 `math` {"op":"less than"}
+- #8 `reroute`
+- Links: IN.i1→#4.in, #8.out→#5.a, #4.out→#5.b, IN.i1→#6.a, #5.value→#7.a, #6.value→#7.b, #7.value→OUT.o2, IN.i1→#8.in
+
+### `pulse` — Pulse
+- Inputs: i1 `flt` Offset = 0 (0…1); i2 `flt` Rate = 60 (0…100, Hz)
+- Outputs: o3 `flt` Gate
+- #4 `time`
+- #5 `math` {"op":"multiply"}
+- #6 `math` {"op":"multiply","b":0.618}
+- #7 `math` {"op":"add"}
+- #8 `math` {"op":"fraction"}
+- #9 `math` {"op":"less than","b":0.7}
+- #10 `reroute`
+- #11 `reroute`
+- Links: #4.t→#5.a, #10.out→#5.b, IN.i1→#6.a, #5.value→#7.a, #11.out→#7.b, #7.value→#8.a, #8.value→#9.a, #9.value→OUT.o3, IN.i2→#10.in, #6.value→#11.in
+
+### `strike` — Strike
+- Inputs: i4 `flt` Frequency = 440 (20…20000, log, Hz); i1 `flt` Gate = 0 (0…1); i2 `flt` Loudness = 0 (0…1); i3 `flt` Repeat = 60 (0…100, Hz)
+- Outputs: o6 `flt` Frequency; o5 `flt` Gate; o7 `flt` Velocity
+- #4 `group` = template `steady`
+- #5 `group` = template `pulse`
+- #6 `math` “Hold or strike” {"op":"maximum"}
+- #7 `math` {"op":"multiply"}
+- #8 `reroute`
+- #9 `reroute`
+- #10 `reroute`
+- #11 `reroute`
+- #12 `reroute`
+- #13 `reroute`
+- Links: IN.i2→#4.i1, IN.i4→#5.i1, IN.i3→#5.i2, #4.o2→#6.a, #5.o3→#6.b, #13.out→#7.a, #6.value→#7.b, #11.out→OUT.o6, #7.value→OUT.o5, #9.out→OUT.o7, IN.i2→#8.in, #8.out→#9.in, IN.i4→#10.in, #10.out→#11.in, IN.i1→#12.in, #12.out→#13.in
+
+### `notes` — Sound to Notes
+- Inputs: i1 `sig` Audio; i2 `flt` Lowest note = 110 (20…1000, log, Hz); i3 `flt` Threshold = 0.1 (0…1)
+- Outputs: o5 `flt` Frequency; o6 `flt` Gate; o7 `flt` Velocity
+- #4 `rstart` {"iters":31} items [{"id":1,"name":"Frequency","k":"flt"},{"id":2,"name":"Gate","k":"flt"},{"id":3,"name":"Velocity","k":"flt"},{"id":4,"name":"2 keys below","k":"flt"},{"id":5,"name":"1 key below","k":"flt"}] pair #5
+- #5 `rend` {"out":"all"} pair #4
+- #6 `group` = template `keypitch`
+- #7 `group` = template `keyvol`
+- #8 `group` = template `keyvol`
+- #9 `group` = template `pickkey`
+- #10 `group` = template `strike`
+- #11 `reroute`
+- #12 `reroute`
+- #13 `reroute`
+- #14 `reroute`
+- #15 `reroute`
+- #16 `reroute`
+- #17 `reroute`
+- #18 `reroute`
+- Links: #11.out→#6.i1, #4.i→#6.i2, #12.out→#7.i1, #6.o3→#7.i2, IN.i1→#8.i1, #6.o4→#8.i2, #13.out→#9.i1, #14.out→#9.i2, #15.out→#9.i3, #7.o3→#9.i4, #8.o3→#9.i5, #18.out→#9.i9, #9.o6→#10.i4, #9.o8→#10.i1, #9.o7→#10.i2, #10.o6→#5.n1, #10.o5→#5.n2, #10.o7→#5.n3, #17.out→#5.n4, #8.o3→#5.n5, #5.v1→OUT.o5, #5.v2→OUT.o6, #5.v3→OUT.o7, IN.i2→#11.in, IN.i1→#12.in, #6.o3→#13.in, #4.v4→#14.in, #4.v5→#15.in, #7.o3→#16.in, #16.out→#17.in, IN.i3→#18.in
 
 ## D. Examples (main menu → Examples)
 
@@ -3270,6 +3493,19 @@ tape:()=>EB({kb:{type:'keyboard',p:{oct:4}},pn:{type:'T:piano'},m:{type:'mouse'}
 - #198 `reroute`
 - Links: #1.color→#23.i1, #23.o4→#2.i1, #2.o3→#3.i1, #2.o4→#4.i1, #2.o5→#5.i1, #5.o3→#6.a, #6.value→#7.a, #3.o3→#8.i2, #4.o3→#8.i3, #194.out→#9.a, #7.value→#9.b, #10.v1→#11.b, #196.out→#12.a, #9.value→#12.fac, #12.value→#13.n1, #1.color→#14.a, #198.out→#15.a, #13.v1→#15.b, #15.value→#16.color, #4.o3→#17.a, #17.value→#18.a, #18.value→#19.freq, #19.out→#20.a, #195.out→#20.b, #20.value→#21.in, #21.out→#22.in, #8.o9→#194.in, #7.value→#195.in, #11.value→#196.in, #14.value→#197.in, #197.out→#198.in
 
+### `talk` — Talking Piano
+"A piano that speaks. Sound to Notes finds the loudest pitches in a recording of a voice, and the piano plays them."
+
+- #1 `sfile` (sound `asknot`)
+- #2 `filter` {"type":"highshelf","cutoff":1500,"gain":24}
+- #3 `group` “Sound to Notes” = template `notes`
+- #4 `keyboard` “Visualize” {"oct":2,"span":6}, 620 px wide
+- #5 `group` “Piano” = template `piano` {"i4":1,"i6":0.06,"i8":0,"i11":0.15,"i10":0}
+- #6 `output` {"vol":0.3}
+- #7 `text` {"size":0.11}
+- #8 `imgout` “What it says”
+- Links: #1.out→#2.in, #2.out→#3.i1, #3.o5→#4.freq, #3.o6→#4.gate, #3.o7→#4.vel, #4.freq→#5.i1, #4.gate→#5.i2, #4.vel→#5.i3, #5.o9→#6.in, #7.color→#8.color
+
 ## E. Shared tables
 
 ### MATH (Math operations as GLSL)
@@ -3450,20 +3686,89 @@ process(i,o,p){const I=i[0]||[],O=o[0],G=p.gate,n=O[0].length,st=1/(.015*sampleR
 
 ### MATHSRC (AudioWorklet processors)
 ```js
-const O={'add':(a,b)=>a+b,'subtract':(a,b)=>a-b,'multiply':(a,b)=>a*b,'divide':(a,b)=>a/(Math.abs(b)<1e-6?1e-6:b),'power':(a,b)=>Math.pow(Math.abs(a),b),'minimum':(a,b)=>Math.min(a,b),'maximum':(a,b)=>Math.max(a,b),'modulo':(a,b)=>b?a-b*Math.floor(a/b):0,'less than':(a,b)=>a<b?1:0,'greater than':(a,b)=>a>b?1:0,'absolute':a=>Math.abs(a),'square root':a=>Math.sqrt(Math.max(a,0)),'floor':a=>Math.floor(a),'fraction':a=>a-Math.floor(a),'sine':a=>Math.sin(a),'cosine':a=>Math.cos(a),'arctan2':(a,b)=>Math.atan2(a,b),'logarithm':a=>Math.log(Math.max(a,1e-6)),'hyperbolic tangent':a=>Math.tanh(a),'round':a=>Math.floor(a+.5),'ceiling':a=>Math.ceil(a),'sign':a=>Math.sign(a),'exponent':a=>Math.exp(Math.min(a,80)),'tangent':a=>Math.tan(a),'clamp 0 to 1':a=>Math.min(1,Math.max(0,a)),'smoothstep':a=>{const t=Math.min(1,Math.max(0,a));return t*t*(3-2*t)},'ping-pong':(a,b)=>{const p=Math.abs(b);return p<1e-6?0:p-Math.abs(a-2*p*Math.floor(a/(2*p))-p)}};
+(()=>{/* sound <-> picture column. ROWS pitches from F0 to F1, evenly spaced in octaves; brightness = amplitude^GAM */
+const ROWS=1024,F0=40,F1=16000,GAM=.5,FN=4096,HOP=1024,OCT=Math.log2(F1/F0);
+class FFT{constructor(n){this.n=n;this.c=new Float32Array(n/2);this.s=new Float32Array(n/2);for(let i=0;i<n/2;i++){this.c[i]=Math.cos(2*Math.PI*i/n);this.s[i]=Math.sin(2*Math.PI*i/n)}this.r=new Uint32Array(n);const b=Math.log2(n);for(let i=0;i<n;i++){let x=i,y=0;for(let k=0;k<b;k++){y=y<<1|x&1;x>>=1}this.r[i]=y}}
+ run(re,im,inv){const n=this.n,R=this.r;for(let i=0;i<n;i++){const j=R[i];if(j>i){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+  for(let m=2;m<=n;m<<=1){const h=m>>1,st=n/m;for(let k=0;k<h;k++){const c=this.c[k*st],s=inv?this.s[k*st]:-this.s[k*st];for(let i=k;i<n;i+=m){const j=i+h,a=re[j]*c-im[j]*s,b=re[j]*s+im[j]*c;re[j]=re[i]-a;im[j]=im[i]-b;re[i]+=a;im[i]+=b}}}}}
+const WIN=Float32Array.from({length:FN},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/FN)),rowF=r=>F0*2**(OCT*(r+.5)/ROWS);
+class Ear{constructor(sr){this.sr=sr;this.f=new FFT(FN);this.buf=new Float32Array(FN);this.p=0;this.c=0;this.re=new Float32Array(FN);this.im=new Float32Array(FN);this.m=new Float32Array(FN/2+1);
+  this.lo=new Float32Array(ROWS);this.hi=new Float32Array(ROWS);for(let r=0;r<ROWS;r++){this.lo[r]=rowF(r-.5)*FN/sr;this.hi[r]=rowF(r+.5)*FN/sr}}
+ push(x){this.buf[this.p]=x;this.p=(this.p+1)%FN;return++this.c>=HOP?(this.c=0,true):false}
+ column(){const{re,im,m,buf,p}=this;for(let i=0;i<FN;i++){re[i]=buf[(p+i)%FN]*WIN[i];im[i]=0}this.f.run(re,im);for(let i=0;i<=FN/2;i++)m[i]=Math.hypot(re[i],im[i])*4/FN;
+  const o=new Float32Array(ROWS),at=b=>{const i=Math.floor(b),t=b-i,a=m[i-1]||0,c=m[i]||0,d=m[i+1]||0,e=m[i+2]||0;/* smooth curve through the four nearest */return Math.max(0,c+.5*t*(d-a+t*(2*a-5*c+4*d-e+t*(3*(c-d)+e-a))))};
+  for(let r=0;r<ROWS;r++){const l=this.lo[r],h=this.hi[r];let v=at((l+h)/2);for(let i=Math.ceil(l);i<=h;i++)v=Math.max(v,m[i]||0);o[r]=Math.pow(v,GAM)}return o}}
+class Voice{constructor(sr){this.sr=sr;this.f=new FFT(FN);this.ph=new Float32Array(FN/2+1);this.np=new Float32Array(FN/2+1);this.a=new Float32Array(FN/2+1);this.re=new Float32Array(FN);this.im=new Float32Array(FN);this.out=new Float32Array(FN);this.o=0;this.left=0;this.col=null;
+  this.pos=new Float32Array(FN/2+1);this.comp=new Float32Array(FN/2+1);this.was=new Float32Array(FN/2+1);this.age=new Float32Array(FN/2+1);this.sum=new Float64Array(FN/2+2);this.nz=new Float32Array(FN/2+1);for(let i=0;i<=FN/2;i++){const f=i*sr/FN;this.pos[i]=f>0?Math.log2(f/F0)/OCT*ROWS-.5:-9;const w=f*(2**(OCT/ROWS)-1)*FN/sr;this.comp[i]=1/(1+0*w)}}
+ frame(){const{re,im,a,ph,np,pos,comp,col}=this,N=FN/2;let any=0;for(let i=0;i<=N;i++){const q=pos[i],r=Math.floor(q);let v=0;if(col&&r>=-1&&r<ROWS){const t=q-r;v=(col[r]||0)*(1-t)+(col[r+1]||0)*t}a[i]=v>.012?Math.pow(Math.min(v,1.5),1/GAM)*comp[i]:0;any+=a[i];np[i]=9e9}
+  if(any>1e-7){const w=2*Math.PI*HOP/FN;
+   const{was,age,sum,nz}=this,cum=new Float32Array(N+1);for(let i=0;i<=N;i++){sum[i+1]=sum[i]+a[i];nz[i]=1}
+   for(let i=2;i<N-1;i++){const y=a[i];if(!(y>0&&y>a[i-1]&&y>=a[i+1]))continue;const den=a[i-1]-2*y+a[i+1],d=den?.5*(a[i-1]-a[i+1])/den:0,p=(ph[i]+w*(i+d))%(2*Math.PI),W=16,lo=Math.max(1,i-W),hi=Math.min(N,i+W),k0=Math.max(lo,i-3),k1=Math.min(hi,i+3),bg=(sum[hi+1]-sum[k1+1]+sum[k0]-sum[lo])/Math.max(1,hi-k1+k0-lo),out=y/(bg+1e-9);
+     let old=0;for(let k=i-1;k<=i+1;k++)if(age[k]&&Math.abs(was[k]-i-d)<.25+i*.0015)old=Math.max(old,age[k]);cum[i]=old+1;was[i]=i+d;const tone=Math.max(0,Math.min(1,Math.max((out-3)/2,(old-4)/4)));
+     let l=i,h=i;while(l>1&&a[l-1]<=a[l]&&i-l<3+i*.006)l--;while(h<N-1&&a[h+1]<=a[h]&&h-i<3+i*.006)h++;for(let k=l;k<=h;k++){np[k]=p;nz[k]=1-tone}}
+   age.set(cum);
+   for(let i=0;i<=N;i++){const z=nz[i];ph[i]=np[i]<9e8?np[i]+(z>0?(Math.random()-.5)*6.2832*z:0):Math.random()*6.2832;if(z>0)a[i]*=1+((1.9/(1+Math.max(0,i-170)*.0007))-1)*z}}
+  re.fill(0);im.fill(0);for(let i=1;i<N;i++){const s=i&1?-1:1,x=a[i]*Math.cos(ph[i])*s,y=a[i]*Math.sin(ph[i])*s;re[i]=x;im[i]=y;re[FN-i]=x;im[FN-i]=-y}
+  if(any>1e-7)this.f.run(re,im,1);let e=0;for(let i=0;i<FN;i++)e+=re[i]*re[i];e=Math.sqrt(e/FN)*.25;/* never louder than a loud tone, whatever the picture */const g=.25/1.5*Math.min(1,.24/(e+1e-9));for(let i=0;i<FN;i++)this.out[(this.o+i)%FN]+=re[i]*WIN[i]*g}
+ next(){if(!this.left){this.frame();this.left=HOP}this.left--;const v=this.out[this.o];this.out[this.o]=0;this.o=(this.o+1)%FN;return v}}
+
+registerProcessor('ps-ear',class extends AudioWorkletProcessor{constructor(){super();this.on=true;this.e=new Ear(sampleRate);this.port.onmessage=()=>this.on=false}
+process(i){const a=i[0]?.[0];for(let k=0;k<128;k++)if(this.e.push(a?a[k]:0)){const c=this.e.column();this.port.postMessage(c,[c.buffer])}return this.on}});
+registerProcessor('ps-voice',class extends AudioWorkletProcessor{constructor(){super();this.on=true;this.v=new Voice(sampleRate);this.t=0;this.port.onmessage=e=>{if(e.data==='__stop')this.on=false;else{this.v.col=e.data;this.t=currentTime}}}
+process(i,o){if(this.v.col&&currentTime-this.t>1.5)this.v.col=null;const a=o[0][0];for(let k=0;k<128;k++){const x=this.v.next();a[k]=x>1.5?1.5:x<-1.5?-1.5:x}return this.on}});
+/* keeps a sound going as it was: its last moments split into pitches, and every pitch carries on. Steady tones keep their phase and exact pitch, the rest is redrawn at random like real noise */
+const SN=8192,SH=2048,SW=Float32Array.from({length:SN},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/SN));
+class Sustain{constructor(){this.f=new FFT(SN);this.H=SN+2*SH;this.buf=new Float32Array(this.H);this.p=0;this.mag=new Float32Array(SN/2+1);this.ph=new Float32Array(SN/2+1);this.adv=new Float32Array(SN/2+1);this.tone=new Float32Array(SN/2+1);this.re=new Float32Array(SN);this.im=new Float32Array(SN);this.out=new Float32Array(SN);this.o=0;this.left=0;this.on=false}
+ push(x){this.buf[this.p]=x;this.p=(this.p+1)%this.H}
+ spec(at){const{re,im,buf,p,H}=this;for(let i=0;i<SN;i++){re[i]=buf[(p+at+i)%H]*SW[i];im[i]=0}this.f.run(re,im);const a=new Float32Array(SN/2+1),q=new Float32Array(SN/2+1);for(let i=0;i<=SN/2;i++){a[i]=Math.hypot(re[i],im[i]);q[i]=Math.atan2(im[i],re[i])}return[a,q]}
+ /* a few steps, one per block, so no block takes too long; the sound plays on meanwhile */
+ *grab(){const N=SN/2,T=2*Math.PI,wr=x=>x-T*Math.round(x/T),at=this.p,go=n=>(at+n+this.H-this.p)%this.H,[,qa]=this.spec(0);yield;const[,qb]=this.spec(go(SH));yield;const[a,q]=this.spec(go(2*SH));yield;const{mag,ph,adv,tone}=this;mag.set(a);ph.set(q);tone.fill(0);adv.fill(0);
+  const sum=new Float64Array(N+2);for(let i=0;i<=N;i++)sum[i+1]=sum[i]+a[i];
+  for(let i=1;i<N;i++){if(!(a[i]>1e-7&&a[i]>a[i-1]&&a[i]>=a[i+1]))continue;const w=T*SH*i/SN,d1=wr(qb[i]-qa[i]-w),d2=wr(q[i]-qb[i]-w),lo=Math.max(1,i-16),hi=Math.min(N,i+16),k0=Math.max(lo,i-2),k1=Math.min(hi,i+2),rest=(sum[hi+1]-sum[lo]-(sum[k1+1]-sum[k0]))/Math.max(1,hi-lo-(k1-k0)),out=a[i]/(rest+1e-9),same=Math.abs(wr(d2-d1));
+   const t=same<.35&&out>2.2?1:Math.max(0,Math.min(1,(out-5)/3));
+   let l=i,h=i;while(l>1&&a[l-1]<=a[l])l--;while(h<N-1&&a[h+1]<=a[h])h++;for(let k=l;k<=h;k++){adv[k]=w+d2;tone[k]=t}}
+  this.out.fill(0);this.o=0;this.left=0;/* start where the sound will be once the last step has run */const late=((this.p-at+this.H)%this.H+3*128)/SH;for(let i=0;i<=N;i++)ph[i]+=adv[i]*late;for(let k=1;k<4;k++){this.frame(SN-k*SH);yield}this.on=true}
+ frame(skip){const{re,im,mag,ph,adv,tone,out}=this,N=SN/2,T=2*Math.PI;re.fill(0);im.fill(0);
+  for(let i=1;i<N;i++){ph[i]=(ph[i]+adv[i])%T;const z=1-tone[i],q=ph[i]+(z>0?Math.random()*T*z:0),g=mag[i]*(1+.95*z),x=g*Math.cos(q),y=g*Math.sin(q);re[i]=x;im[i]=y;re[SN-i]=x;im[SN-i]=-y}
+  this.f.run(re,im,1);const g=1/(1.5*SN);for(let i=skip;i<SN;i++)out[(this.o+i-skip)%SN]+=re[i]*SW[i]*g}
+ next(){if(!this.left){this.frame(0);this.left=SH}this.left--;const v=this.out[this.o];this.out[this.o]=0;this.o=(this.o+1)%SN;return v}}
+{/* a dry run while loading, so the first real one is quick */const s=new Sustain();for(let i=0;i<s.H;i++)s.buf[i]=Math.random()-.5;for(let i=0;i<8;i++){for(const _ of s.grab());for(let k=0;k<SH*2;k++)s.next()}}
+registerProcessor('ps-sustain',class extends AudioWorkletProcessor{static get parameterDescriptors(){return[{name:'gate',defaultValue:0}]}
+constructor(){super();this.v=[new Sustain(),new Sustain()];this.live=true;this.next=false;this.g=0;this.wait=-1;this.m=0;this.held=false;this.port.onmessage=e=>{if(e.data==='__stop')this.live=false;else{this.next=e.data==='until next';this.held=false;this.wait=-1;this.g=0}}}
+process(i,o,p){const I=i[0]||[],O=o[0],G=p.gate,n=O[0].length,st=1/(.015*sampleRate);let on=0;for(let k=0;k<G.length;k++)if(G[k]>.5)on=1;
+ if(on&&!this.g)this.wait=this.next?Math.round(.12*sampleRate):0;if(!on&&!this.next){this.held=false;this.wait=-1}if(on&&!this.g&&this.next)this.held=false;this.g=on;
+ if(this.wait===0&&this.m===0){this.wait=-1;for(const v of this.v)v.job=v.grab();this.busy=true}else if(this.wait>0)this.wait=Math.max(0,this.wait-n);
+ let m=this.m;for(let c=0;c<O.length;c++){const x=I[c]||(I.length===1?I[0]:null),v=this.v[Math.min(c,this.v.length-1)],y=O[c];m=this.m;
+  for(let k=0;k<n;k++){const a=x?x[k]:0;v.push(a);m=this.held?Math.min(1,m+st):Math.max(0,m-st);y[k]=m>0?a*(1-m)+v.next()*m:a}}
+ this.m=m;
+ if(this.busy){let done=true;for(const v of this.v)if(v.job){if(v.job.next().done)v.job=null;else done=false}if(done){this.busy=false;if(this.g||this.next)this.held=true}}
+ return this.live}});
+})();
+const O={'add':(a,b)=>a+b,'subtract':(a,b)=>a-b,'multiply':(a,b)=>a*b,'divide':(a,b)=>a/(Math.abs(b)<1e-6?1e-6:b),'power':(a,b)=>Math.pow(Math.abs(a),b),'minimum':(a,b)=>Math.min(a,b),'maximum':(a,b)=>Math.max(a,b),'modulo':(a,b)=>b?a-b*Math.floor(a/b):0,'less than':(a,b)=>a<b?1:0,'greater than':(a,b)=>a>b?1:0,'absolute':a=>Math.abs(a),'square root':a=>Math.sqrt(Math.max(a,0)),'floor':a=>Math.floor(a),'fraction':a=>a-Math.floor(a),'sine':a=>Math.sin(a),'cosine':a=>Math.cos(a),'arctan2':(a,b)=>Math.atan2(a,b),'logarithm':a=>Math.log(Math.max(a,1e-6)),'hyperbolic tangent':a=>Math.tanh(a),'round':a=>Math.floor(a+.5),'ceiling':a=>Math.ceil(a),'sign':a=>Math.sign(a),'exponent':a=>Math.exp(Math.min(a,80)),'tangent':a=>Math.tan(a),'clamp 0 to 1':a=>Math.min(1,Math.max(0,a)),'smoothstep':a=>{const t=Math.min(1,Math.max(0,a));return t*t*(3-2*t)},'ping-pong':(a,b)=>{const p=Math.abs(b);return p<1e-6?0:p-Math.abs(a-2*p*Math.floor(a/(2*p))-p)},'mix':(a,b)=>b,'difference':(a,b)=>Math.abs(a-b),'screen':(a,b)=>1-(1-a)*(1-b),'overlay':(a,b)=>a<.5?2*a*b:1-2*(1-a)*(1-b),'soft light':(a,b)=>(1-2*b)*a*a+2*b*a,'color dodge':(a,b)=>Math.min(a/Math.max(1-b,1e-4),1),'color burn':(a,b)=>1-Math.min((1-a)/Math.max(b,1e-4),1)};
 class P extends AudioWorkletProcessor{static get parameterDescriptors(){return[{name:'a',defaultValue:0},{name:'b',defaultValue:0},{name:'fac',defaultValue:1}]}
 constructor(){super();this.f=O.add;this.t=false;this.on=true;this.port.onmessage=e=>{if(e.data==='__stop')this.on=false;else{this.f=O[e.data.op]||O.add;this.t=e.data.fac}}}
 /* sounds come in through the inputs, left and right apart; numbers through a and b */
-process(i,o,p){const A=p.a,B=p.b,F=p.fac,f=this.f,t=this.t,a1=A.length>1,b1=B.length>1,f1=F.length>1,X=i[0]||[],Y=i[1]||[];
-for(let c=0;c<o[0].length;c++){const out=o[0][c],x=X[c]||X[0],y=Y[c]||Y[0];if(c&&!X[c]&&!Y[c]){out.set(o[0][0]);continue}
-for(let k=0;k<out.length;k++){const a=(a1?A[k]:A[0])+(x?x[k]:0);let v=f(a,(b1?B[k]:B[0])+(y?y[k]:0));if(t)v=a+(v-a)*(f1?F[k]:F[0]);out[k]=v===v&&v!==Infinity&&v!==-Infinity?v:0}}return this.on}}
+process(i,o,p){const A=p.a,B=p.b,F=p.fac,f=this.f,t=this.t,a1=A.length>1,b1=B.length>1,f1=F.length>1,X=i[0]||[],Y=i[1]||[],U=i[2]||[],many=o[0].length>2,at=(X,c)=>many&&X.length>2?X[c]:many?X[0]:X[c]||X[0];
+for(let c=0;c<o[0].length;c++){const out=o[0][c],x=at(X,c),y=at(Y,c),u=at(U,c);if(!many&&c&&!X[c]&&!Y[c]){out.set(o[0][0]);continue}
+for(let k=0;k<out.length;k++){const a=(a1?A[k]:A[0])+(x?x[k]:0);let v=f(a,(b1?B[k]:B[0])+(y?y[k]:0));if(t)v=a+(v-a)*((f1?F[k]:F[0])+(u?u[k]:0));out[k]=v===v&&v!==Infinity&&v!==-Infinity?v:0}}return this.on}}
 registerProcessor('ps-math',P);
+/* the Math of every repeat of a Repeat Zone, all in one go. A step is [operation, A, B, factor, output], and A, B or the factor is a plain number (n), an input (i) or an earlier step (s). Plain numbers glide over one block when they change */
+const L={'add':(y,x,z,a,da,b,db)=>{const f=(a,b)=>a+b;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'subtract':(y,x,z,a,da,b,db)=>{const f=(a,b)=>a-b;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'multiply':(y,x,z,a,da,b,db)=>{const f=(a,b)=>a*b;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'divide':(y,x,z,a,da,b,db)=>{const f=(a,b)=>a/(Math.abs(b)<1e-6?1e-6:b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'power':(y,x,z,a,da,b,db)=>{const f=(a,b)=>Math.pow(Math.abs(a),b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'minimum':(y,x,z,a,da,b,db)=>{const f=(a,b)=>Math.min(a,b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'maximum':(y,x,z,a,da,b,db)=>{const f=(a,b)=>Math.max(a,b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'modulo':(y,x,z,a,da,b,db)=>{const f=(a,b)=>b?a-b*Math.floor(a/b):0;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'less than':(y,x,z,a,da,b,db)=>{const f=(a,b)=>a<b?1:0;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'greater than':(y,x,z,a,da,b,db)=>{const f=(a,b)=>a>b?1:0;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'absolute':(y,x,z,a,da,b,db)=>{const f=a=>Math.abs(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'square root':(y,x,z,a,da,b,db)=>{const f=a=>Math.sqrt(Math.max(a,0));for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'floor':(y,x,z,a,da,b,db)=>{const f=a=>Math.floor(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'fraction':(y,x,z,a,da,b,db)=>{const f=a=>a-Math.floor(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'sine':(y,x,z,a,da,b,db)=>{const f=a=>Math.sin(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'cosine':(y,x,z,a,da,b,db)=>{const f=a=>Math.cos(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'arctan2':(y,x,z,a,da,b,db)=>{const f=(a,b)=>Math.atan2(a,b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'logarithm':(y,x,z,a,da,b,db)=>{const f=a=>Math.log(Math.max(a,1e-6));for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'hyperbolic tangent':(y,x,z,a,da,b,db)=>{const f=a=>Math.tanh(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'round':(y,x,z,a,da,b,db)=>{const f=a=>Math.floor(a+.5);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'ceiling':(y,x,z,a,da,b,db)=>{const f=a=>Math.ceil(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'sign':(y,x,z,a,da,b,db)=>{const f=a=>Math.sign(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'exponent':(y,x,z,a,da,b,db)=>{const f=a=>Math.exp(Math.min(a,80));for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'tangent':(y,x,z,a,da,b,db)=>{const f=a=>Math.tan(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'clamp 0 to 1':(y,x,z,a,da,b,db)=>{const f=a=>Math.min(1,Math.max(0,a));for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'smoothstep':(y,x,z,a,da,b,db)=>{const f=a=>{const t=Math.min(1,Math.max(0,a));return t*t*(3-2*t)};for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'ping-pong':(y,x,z,a,da,b,db)=>{const f=(a,b)=>{const p=Math.abs(b);return p<1e-6?0:p-Math.abs(a-2*p*Math.floor(a/(2*p))-p)};for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'mix':(y,x,z,a,da,b,db)=>{const f=(a,b)=>b;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'difference':(y,x,z,a,da,b,db)=>{const f=(a,b)=>Math.abs(a-b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'screen':(y,x,z,a,da,b,db)=>{const f=(a,b)=>1-(1-a)*(1-b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'overlay':(y,x,z,a,da,b,db)=>{const f=(a,b)=>a<.5?2*a*b:1-2*(1-a)*(1-b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'soft light':(y,x,z,a,da,b,db)=>{const f=(a,b)=>(1-2*b)*a*a+2*b*a;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'color dodge':(y,x,z,a,da,b,db)=>{const f=(a,b)=>Math.min(a/Math.max(1-b,1e-4),1);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'color burn':(y,x,z,a,da,b,db)=>{const f=(a,b)=>1-Math.min((1-a)/Math.max(b,1e-4),1);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}}};
+const Z0=new Float32Array(128);
+class M extends AudioWorkletProcessor{constructor(o){super();const p=o.processorOptions;this.S=p.steps;this.v=Float64Array.from(p.nums);this.w=Float64Array.from(p.nums);this.b=this.S.map(()=>[new Float32Array(128),new Float32Array(128)]);this.c=new Uint8Array(this.S.length);this.on=true;
+this.port.onmessage=e=>{const m=e.data;if(m==='__stop')this.on=false;else if(m.op)for(const k of m.steps){this.S[k].op=m.op;this.S[k].t=m.t}else{this.w[m.i]=m.v;if(m.now)this.v[m.i]=m.v}}}
+process(i,o){const{S,v,w,b,c}=this;for(let k=0;k<S.length;k++){const q=S[k],A=q.a,B=q.b,X=A.i!=null?i[A.i]:A.s!=null?b[A.s]:null,Y=B.i!=null?i[B.i]:B.s!=null?b[B.s]:null,na=X?A.i!=null?X.length:c[A.s]:1,nb=Y?B.i!=null?Y.length:c[B.s]:1,n=c[k]=q.snd&&(na>1||nb>1)?2:1,f=L[q.op]||L.add;
+for(let h=0;h<n;h++){const y=b[k][h],x=X?(h<na?X[h]:X[0])||Z0:null,z=Y?(h<nb?Y[h]:Y[0])||Z0:null,a=x?0:v[A.n],d=x?0:(w[A.n]-a)/128,e=z?0:v[B.n],g=z?0:(w[B.n]-e)/128;f(y,x,z,a,d,e,g);
+if(q.t){const J=q.f,U=J.i!=null?i[J.i][0]||Z0:J.s!=null?b[J.s][0]:null,t=U?0:v[J.n],u=U?0:(w[J.n]-t)/128;for(let j=0;j<128;j++){const p=x?x[j]:a+d*j;y[j]=p+(y[j]-p)*(U?U[j]:t+u*j)}}}
+if(q.o!=null){const O=o[q.o];for(let h=0;h<O.length;h++)O[h].set(b[k][h<n?h:0])}}v.set(w);return this.on}}
+registerProcessor('ps-maths',M);
 const envRun=function envRun(st,G,A,D,S,R,out,sr){const ia=1/(Math.max(A,5e-4)*sr),cd=Math.exp(-4/(Math.max(D,5e-4)*sr)),cr=Math.exp(-4/(Math.max(R,5e-4)*sr)),sus=Math.min(1,Math.max(0,S)),g1=G.length>1;
   for(let k=0;k<out.length;k++){const g=(g1?G[k]:G[0])>=0.5;if(g&&!st.g)st.s=1;else if(!g&&st.g)st.s=3;st.g=g;
     if(st.s===1){st.v+=ia;if(st.v>=1){st.v=1;st.s=2}}else if(st.s===2)st.v=sus+(st.v-sus)*cd;else if(st.s===3)st.v*=cr;out[k]=st.v}};
 class E extends AudioWorkletProcessor{static get parameterDescriptors(){return[{name:'gate',defaultValue:0},{name:'attack',defaultValue:.01},{name:'decay',defaultValue:.2},{name:'sustain',defaultValue:.6},{name:'release',defaultValue:.4}]}
-constructor(){super();this.st={v:0,s:0,g:false};this.on=true;this.port.onmessage=e=>{if(e.data==='__stop')this.on=false}}
-process(i,o,p){const out=o[0][0];if(!out)return this.on;envRun(this.st,p.gate,p.attack[0],p.decay[0],p.sustain[0],p.release[0],out,sampleRate);for(let c=1;c<o[0].length;c++)o[0][c].set(out);return this.on}}
+constructor(){super();this.st={v:0,s:0,g:false};this.V=Array.from({length:32},()=>({v:0,s:0,g:false}));this.on=true;this.port.onmessage=e=>{if(e.data==='__stop')this.on=false}}
+/* with several gates, every channel has its own envelope */
+process(i,o,p){const out=o[0][0],g=i[0];if(!out)return this.on;if(g){for(let c=0;c<o[0].length;c++)envRun(this.V[c],(g.length>2?g[c]:g[0])||Z0,p.attack[0],p.decay[0],p.sustain[0],p.release[0],o[0][c],sampleRate);return this.on}envRun(this.st,p.gate,p.attack[0],p.decay[0],p.sustain[0],p.release[0],out,sampleRate);for(let c=1;c<o[0].length;c++)o[0][c].set(out);return this.on}}
 registerProcessor('ps-env',E);
 const qcalc=function qcalc(sc,root,oct,rng,v){const L=sc.length,R=Math.max(1,Math.round(rng)),N=L*R+1,i=Math.min(N-1,Math.floor(Math.max(0,Math.min(1,v||0))*N)),o=Math.floor(i/L);return 12*(Math.round(oct)+1)+root+sc[i-o*L]+12*o};
 class Q extends AudioWorkletProcessor{static get parameterDescriptors(){return[{name:'value',defaultValue:.5},{name:'oct',defaultValue:3},{name:'range',defaultValue:2}]}
@@ -3488,7 +3793,7 @@ const stringCore=function stringCore(sr){
     /* pluck: pulled aside with a set force by a finger or pick of some width, held still, then let go. It starts from rest, so the steady pull itself is taken out */
     if(o.how==='pluck'){const wide=0.001+0.014*(1-hard)**1.5,h=0.0035*vel**1.2*(g?1:0.5)*a*(1-a)/0.1476*Math.sqrt(g?fo/f:1);v.dc=0;for(let k=0;k<N;k++){const n=k+1;v.im[k]=2*h/(n*n*Math.PI**2*a*(1-a))*v.S[k]*Math.exp(-0.5*(n*Math.PI*wide/LN)**2);v.dc-=v.ow[k]*v.im[k]}split(v)}
     else{v.mh=at(m,[36,60,84],[4.9e-3,2.97e-3,2.2e-3]);v.p=at(m,[36,60,84],[2.3,2.5,3]);v.K=at(m,[36,60,84],[4e8,4.5e9,1e12])*10**((hard-0.5)*2.4);v.yh=0;v.vh=0.35+5.2*vel**1.6;v.free=0}
-    turn(v);V.push(v);while(V.length>16){let q=0;for(let i=1;i<V.length-1;i++)if(V[i].lvl<V[q].lvl)q=i;V.splice(q,1)}};
+    turn(v);V.push(v);while(V.length>o.room){let q=0;for(let i=1;i<V.length-1;i++)if(V[i].lvl<V[q].lvl)q=i;V.splice(q,1)}};
   /* the two or three strings of a key: most of the sound fades fast, a little of it, slightly out of tune, fades slowly */
   const split=v=>{const N=v.n;v.hit=false;let j=N;for(let k=0;k<N;k++){if(k>=20)break;const q=v.mix+0.2*rnd(k+7,Math.round(v.m)+3);v.w[j]=v.w[k]*2**(v.det*(0.5+rnd(k,5))/1200);v.sg[j]=v.sg[k]*0.28;v.ow[j]=v.ow[k];v.re[j]=v.re[k]*q;v.im[j]=v.im[k]*q;v.re[k]*=1-q;v.im[k]*=1-q;j++}v.n=j;turn(v)};
   const contact=(v,out,i)=>{const N=v.n,dt=1/(sr*4);let s=0;for(let u=0;u<4;u++){let y=0;for(let k=0;k<N;k++)y+=v.S[k]*v.im[k];const d=v.yh-y,F=d>0?v.K*Math.pow(d,v.p):0;v.vh-=F/v.mh*dt;v.yh+=v.vh*dt;v.free=F>0?0:v.free+dt;
@@ -3502,12 +3807,26 @@ const stringCore=function stringCore(sr){
       for(let c=0;c<33;c++){const g=(poly?c>0&&c<Gs.length&&c<Fs.length:c===0)?Gs[c]:null;if(!g){if(G[c]){G[c]=0;ev.push([0,c,0])}continue}
         for(let i=0;i<g.length;i++){const x=g[i]>=0.5?1:0;if(x!==G[c]){G[c]=x;ev.push([i,c,x])}}}
       ev.sort((p,q)=>p[0]-q[0]);
-      for(const[i,c,x]of ev){go(i);if(x){const o={how,wire,ch:c,freq:Fs[c].length>1?Fs[c][i]:Fs[c][0]};for(const k of['vel','hard','pos','decay','stiff','det'])o[k]=at0(k,i);strike(o)}else{for(const v of V)if(v.ch===c)v.on=false;set()}}
+      for(const[i,c,x]of ev){go(i);if(x){const o={how,wire,ch:c,freq:Fs[c].length>1?Fs[c][i]:Fs[c][0]};const W=P.vels;for(const k of['vel','hard','pos','decay','stiff','det'])o[k]=at0(k,i);if(W){const w=W.length>2?W[c]||W[0]:W[0];o.vel=w[w.length>1?i:0]}for(const k in P.more)if(P.more[k][c])o[k]=P.more[k][c][i];o.room=Fs.length>12?64:16;strike(o)}else{for(const v of V)if(v.ch===c)v.on=false;set()}}
       go(n);for(let i=V.length-1;i>=0;i--)if(!V[i].hit&&!V[i].n)V.splice(i,1);return V.length},voices:V}};
 class W extends AudioWorkletProcessor{static get parameterDescriptors(){return['freq','gate','vel','hard','pos','decay','stiff','det','release','pedal'].map(name=>({name,defaultValue:0}))}
 constructor(){super();this.c=stringCore(sampleRate);this.how='hammer';this.wire='piano';this.on=true;this.port.onmessage=e=>{if(e.data==='__stop')this.on=false;else if(e.data)Object.assign(this,e.data)}}
-process(i,o,p){const out=o[0][0];if(!out)return this.on;const f=i[0]||[],g=i[1]||[],P={freqs:f.length?f:[p.freq],gates:g.length?g:[p.gate]};for(const k in p)P[k]=p[k];this.c.render(out,P,this.how,this.wire);return this.on}}
+process(i,o,p){const out=o[0][0];if(!out)return this.on;const f=i[0]||[],g=i[1]||[],w=i[2]||[],/* a setting is 0 while something is wired into it, so anything else means its own slider is in charge */own=(c,q)=>!c.length||c.length===1&&(q.length>1||q[0])?null:c,P={freqs:own(f,p.freq)||[p.freq],gates:own(g,p.gate)||[p.gate],vels:own(w,p.vel),more:{}};for(const k in p)P[k]=p[k];['hard','pos','decay','stiff','det'].forEach((k,j)=>{const c=own(i[3+j]||[],p[k]);if(c){P[k]=c[0];if(c.length>2)P.more[k]=c}});this.c.render(out,P,this.how,this.wire);return this.on}}
 registerProcessor('ps-string',W);
+class T extends AudioWorkletProcessor{static get parameterDescriptors(){return['gate','speed'].map(name=>({name,defaultValue:0}))}
+constructor(){super();this.d=null;this.on=true;this.loop=true;this.n=0;this.V=[];this.port.onmessage=e=>{const m=e.data;if(m==='__stop')this.on=false;else if('loop'in m)this.loop=m.loop;else{this.d=m.d;this.V=[]}}}
+/* with several gates or speeds, every channel plays the sound on its own */
+process(i,o,p){const D=this.d,O=o[0];if(!D)return this.on;if(i.length){const at=(X,c,q)=>X.length>2?X[c]||Z0:X.length&&(X.length>1||!q[0])?X[0]:q;for(let c=0;c<O.length;c++)this.voice(c,at(i[0],c,p.gate),at(i[1],c,p.speed),[O[c]],D)}else this.voice(0,p.gate,p.speed,O,null);
+ const v=this.V[0];if(!(this.n=(this.n+1)%8))this.port.postMessage(v.run?v.pos/D[0].length:-1);return this.on}
+voice(q,G,S,O,mix){const D=this.d,N=D[0].length,v=this.V[q]||(this.V[q]={pos:0,run:false,re:false,was:false,lv:0});
+ for(let k=0;k<128;k++){const g=(G.length>1?G[k]:G[0])>.5;if(g&&!v.was)v.re=true;v.was=g;const off=v.re||!v.run||this.loop&&!g;
+  v.lv=off?Math.max(0,v.lv-1/128):Math.min(1,v.lv+1/128);if(!v.lv){if(v.re){v.re=false;v.run=true;v.pos=0}else if(off)v.run=false}
+  if(!v.run)continue;const f=Math.floor(v.pos),t=v.pos-f,w=j=>j<N?j<0?0:j:this.loop?j-N:N-1,L=mix?D.length:O.length;
+  for(let c=0;c<L;c++){const x=D[c]||D[0],a=x[w(f-1)],b=x[w(f)],d=x[w(f+1)],e=x[w(f+2)],y=v.lv*(b+.5*t*(d-a+t*(2*a-5*b+4*d-e+t*(3*(b-d)+e-a))));if(mix)O[0][k]+=y/L;else O[c][k]=y}
+  v.pos+=Math.max(.001,S.length>1?S[k]:S[0]);if(v.pos>=N){if(this.loop)v.pos-=N;else{v.run=false;v.lv=0}}}}}
+registerProcessor('ps-sample',T);
+/* when nobody listens to Gate, a note that is over gets a negative pitch, which an Oscillator plays as silence */
+const hush=(F,G)=>{for(let c=1;c<F.length;c++)for(let k=0;k<128;k++)if(G[c][k]<.5)F[c][k]=-Math.abs(F[c][k])};
 const improvCore=function improvCore(sr,say){let ev=[],now=0,t0=-1e12,act=-1e12,fresh=true,ready=false,play=null,later=[],was=false;const G=new Uint8Array(33),down=new Map(),V=Array.from({length:10},()=>({f:0,g:0,end:0,t:0})),top={f:0,g:0,back:0};
   const pitch=f=>Math.round(12*Math.log2(f/440)),key=e=>e.k||(e.k=e.n.map(x=>pitch(x[1])).sort((a,b)=>a-b).join()),high=e=>((Math.max(...e.n.map(x=>pitch(x[1])))%12)+12)%12,start=i=>{while(i>0&&ev[i].g!=null)i--;return i};
   const r3=x=>x==null?x:Math.round(x*1e3)/1e3,pack=()=>ev.map(e=>({g:r3(e.g),n:e.n.map(x=>x.map(r3))})),quiet=i=>{was=false;play=null;later=[];for(const v of V)if(v.g){v.g=0;chg.push([i,v])}if(top.g){top.g=0;top.back=0;chg.push([i,top])}};let chg=[];
@@ -3533,13 +3852,30 @@ const improvCore=function improvCore(sr,say){let ev=[],now=0,t0=-1e12,act=-1e12,
       for(const v of V)if(v.off){v.g=0;v.off=false}top.g=top.og;if(top.g&&!V.some(v=>v.g)){top.g=0;top.og=0}
       const busy=play||later.length||V.some(v=>v.g);oP.fill(busy?1:0);if(was&&!busy){say({at:-1});fresh=true}was=!!busy;now+=n}}};
 class I extends AudioWorkletProcessor{static get parameterDescriptors(){return['vary','wait','length','speed'].map(name=>({name,defaultValue:0,automationRate:'k-rate'}))}
-constructor(){super();this.c=improvCore(sampleRate,m=>this.port.postMessage(m));this.on=true;this.port.onmessage=e=>{if(e.data==='__stop')this.on=false;else this.c.load(e.data.mem)}}
-process(i,o,p){this.c.render(i[0]||[],i[1]||[],o[0],o[1],o[2][0],{vary:p.vary[0],wait:p.wait[0],length:p.length[0],speed:p.speed[0]});return this.on}}
+constructor(){super();this.c=improvCore(sampleRate,m=>this.port.postMessage(m));this.on=true;this.port.onmessage=e=>{if(e.data==='__stop')this.on=false;else if(e.data.hush!=null)this.hush=e.data.hush;else this.c.load(e.data.mem)}}
+process(i,o,p){this.c.render(i[0]||[],i[1]||[],o[0],o[1],o[2][0],{vary:p.vary[0],wait:p.wait[0],length:p.length[0],speed:p.speed[0]});if(this.hush)hush(o[0],o[1]);return this.on}}
 registerProcessor('ps-improv',I);
+/* a Keyboard with notes wired in: passes them on, adds the keys you play yourself, and tells which keys sound */
+class K extends AudioWorkletProcessor{static get parameterDescriptors(){return[{name:'glide',defaultValue:0,automationRate:'k-rate'}]}
+constructor(o){super();const p=o.processorOptions;this.w=p.wired;this.hush=p.hush;this.slide=p.slide;this.vel=p.vel;this.on=true;this.own=[];this.rest=new Uint8Array(32);this.lf=new Float32Array(32);this.cur=0;this.lv=new Float32Array(128);this.n=0;this.last='';
+ this.port.onmessage=e=>{const m=e.data;if(m==='__stop')this.on=false;else if(m.vel!=null)this.vel=m.vel;else if(m.on!=null)this.own.push({m:m.on,f:440*2**((m.on-69)/12),h:this.cur,c:0,t:2});else{for(const v of this.own)if((m.off==='all'||v.m===m.off)&&v.c)this.rest[v.c]=2;this.own=m.off==='all'?[]:this.own.filter(v=>v.m!==m.off)}}}
+process(i,o,p){const[F,G,W]=i,[oF,oG,oV,oN]=o,many=F.length>2&&G.length>2,src=c=>many?c<F.length&&c<G.length?c:-1:c<2?0:-1,has=c=>src(c)>=0&&(this.w.gate?!!G[src(c)]&&G[src(c)][127]>=.5:!!F[src(c)]&&F[src(c)][127]>0);
+ for(const v of this.own)if(!v.c){const used=c=>this.own.some(x=>x!==v&&x.c===c);let c=31;while(c>0&&(used(c)||has(c)))c--;if(!c){c=31;while(c>1&&used(c))c--}v.c=c}
+ for(let c=31;c>=0;c--){const top=this.own[this.own.length-1],v=c?this.own.find(x=>x.c===c):top,f=oF[c],g=oG[c],w=oV[c],k=src(c);
+  if(v){const gl=p.glide[0],go=x=>x&&gl>.001?v.f+(x-v.f)*Math.exp(-384/(sampleRate*gl)):v.f;if(c){v.h=this.slide?go(v.h):v.f;this.lf[c]=v.h}else this.cur=go(this.cur);f.fill(c?v.h:this.cur);g.fill(v.t>0?0:1);w.fill(this.vel)}
+  else if(this.rest[c]||k<0){if(this.rest[c])this.rest[c]--;f.fill(this.lf[c]);g.fill(0);w.fill(0)}
+  else{const a=F[k],b=G[k],d=W.length>2?W[k]:W[0];if(this.w.freq&&a)f.set(a);else f.fill(261.6256);if(!this.w.gate)for(let q=0;q<128;q++)g[q]=f[q]>0?1:0;else if(b)g.set(b);else g.fill(0);if(!this.w.vel)w.fill(this.vel);else if(d)w.set(d);else w.fill(0);this.lf[c]=f[127]}
+  if(c)for(let q=15;q<128;q+=16)if(g[q]>=.5){const m=Math.round(69+12*Math.log2(f[q]/440));if(m>=0&&m<128&&w[q]>this.lv[m])this.lv[m]=w[q]}}
+ for(const v of this.own)if(v.t)v.t--;
+ if(this.hush)hush(oF,oG);
+ for(let q=0;q<128;q++)oN[0][q]=oF[0][q]>0?69+12*Math.log2(oF[0][q]/440):0;
+ if(!(this.n=(this.n+1)%6)){const L=[];for(let m=0;m<128;m++)if(this.lv[m]>0)L.push(m,Math.round(this.lv[m]*100)/100);this.lv.fill(0);const k=L.join();if(k!==this.last){this.last=k;this.port.postMessage(L)}}
+ return this.on}}
+registerProcessor('ps-keys',K);
 /* a Feedback Zone's way back: what one side writes in a block, the other side reads in the next block, whichever of the two runs first */
 const LOOPS=new Map();
-class F extends AudioWorkletProcessor{constructor(o){super();const p=o.processorOptions;this.w=p.write;this.k=p.key;this.on=true;if(!LOOPS.has(this.k))LOOPS.set(this.k,[0,1].map(()=>({t:-1,c:[new Float32Array(128),new Float32Array(128)]})));this.b=LOOPS.get(this.k);this.port.onmessage=()=>{this.on=false;LOOPS.delete(this.k)}}
-process(i,o){const q=Math.round(currentFrame/128);if(this.w){const b=this.b[q&1],a=i[0]||[];b.t=q;for(let c=0;c<2;c++){const s=a[c]||a[0];if(s)b.c[c].set(s);else b.c[c].fill(0)}}else{const b=this.b[(q+1)&1];if(b.t===q-1)for(let c=0;c<o[0].length;c++)o[0][c].set(b.c[c])}return this.on}}
+class F extends AudioWorkletProcessor{constructor(o){super();const p=o.processorOptions;this.w=p.write;this.k=p.key;this.n=p.many||2;this.on=true;if(!LOOPS.has(this.k))LOOPS.set(this.k,[0,1].map(()=>({t:-1,c:Array.from({length:this.n},()=>new Float32Array(128))})));this.b=LOOPS.get(this.k);this.port.onmessage=()=>{this.on=false;LOOPS.delete(this.k)}}
+process(i,o){const q=Math.round(currentFrame/128);if(this.w){const b=this.b[q&1],a=i[0]||[];b.t=q;for(let c=0;c<this.n;c++){const s=this.n>2&&a.length>2?a[c]:a[c]||a[0];if(s)b.c[c].set(s);else b.c[c].fill(0)}}else{const b=this.b[(q+1)&1];if(b.t===q-1)for(let c=0;c<o[0].length;c++)o[0][c].set(b.c[c])}return this.on}}
 registerProcessor('ps-loop',F);
 ```
 
@@ -3601,7 +3937,7 @@ const toT=(p,v)=>{
 
 const P=(id,label,min,max,v,o={})=>({id,label,min,max,v,...o});
 const S=(id,label,opts,v)=>({id,label,opts,v,sel:true});
-const LBL={linear:'Linear',ease:'Ease',constant:'Constant',guitar:'Guitar body',piano:'Piano wire',value:'Value',color:'Color',rgb:'RGB',hsv:'HSV',sine:'Sine',square:'Square',sawtooth:'Saw',triangle:'Triangle',white:'White',pink:'Pink',brown:'Brown',lowpass:'Lowpass',highpass:'Highpass',bandpass:'Bandpass',notch:'Notch',peaking:'Peaking EQ',lowshelf:'Low shelf',highshelf:'High shelf',allpass:'Allpass',soft:'Soft clip',hard:'Hard clip',fold:'Wavefold',tube:'Tube',waveform:'Waveform',spectrum:'Spectrum',motion:'Motion',brightness:'Brightness',gaussian:'Gaussian',box:'Box',screen:'Screen','256':'256 px','512':'512 px','1024':'1024 px',repeat:'Repeat',extend:'Extend',clip:'Clip'};
+const LBL={last:'Last',all:'All',linear:'Linear',ease:'Ease',constant:'Constant',guitar:'Guitar body',piano:'Piano wire',value:'Value',color:'Color',rgb:'RGB',hsv:'HSV',sine:'Sine',square:'Square',sawtooth:'Saw',triangle:'Triangle',white:'White',pink:'Pink',brown:'Brown',lowpass:'Lowpass',highpass:'Highpass',bandpass:'Bandpass',notch:'Notch',peaking:'Peaking EQ',lowshelf:'Low shelf',highshelf:'High shelf',allpass:'Allpass',soft:'Soft clip',hard:'Hard clip',fold:'Wavefold',tube:'Tube',waveform:'Waveform',spectrum:'Spectrum',motion:'Motion',brightness:'Brightness',gaussian:'Gaussian',box:'Box',screen:'Screen','256':'256 px','512':'512 px','1024':'1024 px',repeat:'Repeat',extend:'Extend',clip:'Clip'};
 
 /* ---------- helpers for sound ---------- */
 const noiseBufs={};
@@ -3661,7 +3997,7 @@ function stringCore(sr){
     /* pluck: pulled aside with a set force by a finger or pick of some width, held still, then let go. It starts from rest, so the steady pull itself is taken out */
     if(o.how==='pluck'){const wide=0.001+0.014*(1-hard)**1.5,h=0.0035*vel**1.2*(g?1:0.5)*a*(1-a)/0.1476*Math.sqrt(g?fo/f:1);v.dc=0;for(let k=0;k<N;k++){const n=k+1;v.im[k]=2*h/(n*n*Math.PI**2*a*(1-a))*v.S[k]*Math.exp(-0.5*(n*Math.PI*wide/LN)**2);v.dc-=v.ow[k]*v.im[k]}split(v)}
     else{v.mh=at(m,[36,60,84],[4.9e-3,2.97e-3,2.2e-3]);v.p=at(m,[36,60,84],[2.3,2.5,3]);v.K=at(m,[36,60,84],[4e8,4.5e9,1e12])*10**((hard-0.5)*2.4);v.yh=0;v.vh=0.35+5.2*vel**1.6;v.free=0}
-    turn(v);V.push(v);while(V.length>16){let q=0;for(let i=1;i<V.length-1;i++)if(V[i].lvl<V[q].lvl)q=i;V.splice(q,1)}};
+    turn(v);V.push(v);while(V.length>o.room){let q=0;for(let i=1;i<V.length-1;i++)if(V[i].lvl<V[q].lvl)q=i;V.splice(q,1)}};
   /* the two or three strings of a key: most of the sound fades fast, a little of it, slightly out of tune, fades slowly */
   const split=v=>{const N=v.n;v.hit=false;let j=N;for(let k=0;k<N;k++){if(k>=20)break;const q=v.mix+0.2*rnd(k+7,Math.round(v.m)+3);v.w[j]=v.w[k]*2**(v.det*(0.5+rnd(k,5))/1200);v.sg[j]=v.sg[k]*0.28;v.ow[j]=v.ow[k];v.re[j]=v.re[k]*q;v.im[j]=v.im[k]*q;v.re[k]*=1-q;v.im[k]*=1-q;j++}v.n=j;turn(v)};
   const contact=(v,out,i)=>{const N=v.n,dt=1/(sr*4);let s=0;for(let u=0;u<4;u++){let y=0;for(let k=0;k<N;k++)y+=v.S[k]*v.im[k];const d=v.yh-y,F=d>0?v.K*Math.pow(d,v.p):0;v.vh-=F/v.mh*dt;v.yh+=v.vh*dt;v.free=F>0?0:v.free+dt;
@@ -3675,8 +4011,22 @@ function stringCore(sr){
       for(let c=0;c<33;c++){const g=(poly?c>0&&c<Gs.length&&c<Fs.length:c===0)?Gs[c]:null;if(!g){if(G[c]){G[c]=0;ev.push([0,c,0])}continue}
         for(let i=0;i<g.length;i++){const x=g[i]>=0.5?1:0;if(x!==G[c]){G[c]=x;ev.push([i,c,x])}}}
       ev.sort((p,q)=>p[0]-q[0]);
-      for(const[i,c,x]of ev){go(i);if(x){const o={how,wire,ch:c,freq:Fs[c].length>1?Fs[c][i]:Fs[c][0]};for(const k of['vel','hard','pos','decay','stiff','det'])o[k]=at0(k,i);strike(o)}else{for(const v of V)if(v.ch===c)v.on=false;set()}}
+      for(const[i,c,x]of ev){go(i);if(x){const o={how,wire,ch:c,freq:Fs[c].length>1?Fs[c][i]:Fs[c][0]};const W=P.vels;for(const k of['vel','hard','pos','decay','stiff','det'])o[k]=at0(k,i);if(W){const w=W.length>2?W[c]||W[0]:W[0];o.vel=w[w.length>1?i:0]}for(const k in P.more)if(P.more[k][c])o[k]=P.more[k][c][i];o.room=Fs.length>12?64:16;strike(o)}else{for(const v of V)if(v.ch===c)v.on=false;set()}}
       go(n);for(let i=V.length-1;i>=0;i--)if(!V[i].hit&&!V[i].n)V.splice(i,1);return V.length},voices:V}}
+```
+
+### Sound files
+```js
+/* John F. Kennedy, 20 January 1961, public domain, from commons.wikimedia.org/wiki/File:JFK_inaugural_address.ogg */
+const SNDS=new Map([['asknot','data:audio/mpeg;base64,…']]),SBUF=new Map();
+const readSnd=async k=>{const u=SNDS.get(k);if(!u)return null;if(!SBUF.has(k))try{const b=atob(u.slice(u.indexOf(',')+1)),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);SBUF.set(k,await ctx.decodeAudioData(a.buffer))}catch(e){return null}return SBUF.get(k)};
+function loadSndFile(n,file,noUndo){const r=new FileReader();r.onload=async()=>{const u=r.result;let h=2166136261;for(let i=0;i<u.length;i+=1+(u.length>>16))h=Math.imul(h^u.charCodeAt(i),16777619);const k=(h>>>0).toString(36)+u.length.toString(36);SNDS.set(k,u);
+    if(!await readSnd(k)){SNDS.delete(k);return toast('That file could not be opened as a sound')}const m=node(n.id);if(!m)return;if(!noUndo)pushUndo();m.snd=k;rebuildNode(m);refresh();commit()};r.readAsDataURL(file)}
+const SFUI={html:()=>'<canvas class="roll" aria-label="Sound"></canvas><button type="button" class="itb">Open sound</button><input type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac" hidden>',
+  mount(el,n){const f=el.querySelector('input'),cv=el.querySelector('canvas'),g=cv.getContext('2d'),I=inst.get(n.id),B=SBUF.get(n.snd);el.querySelector('.itb').addEventListener('click',()=>f.click());f.addEventListener('change',()=>{if(f.files[0])loadSndFile(n,f.files[0]);f.value=''});
+    let was='',top=null,W=0;const peaks=()=>{W=cv.width;top=new Float32Array(W);if(!B)return;const x=B.getChannelData(0),s=x.length/W;let m=1e-6;for(let i=0;i<W;i++){let v=0;const e=Math.min(x.length,(i+1)*s);for(let j=Math.floor(i*s);j<e;j+=1+(s>>9))v=Math.max(v,Math.abs(x[j]));top[i]=v;m=Math.max(m,v)}for(let i=0;i<W;i++)top[i]/=m};
+    I.draw=()=>{if(!cv.clientWidth)return;if(cv.width!==Math.round(cv.clientWidth*dpr)){cv.width=Math.round(cv.clientWidth*dpr);cv.height=Math.round(cv.clientHeight*dpr)}const at=Math.round((I.at<0?-1:I.at)*cv.width),k=at+'|'+cv.width+'|'+cv.height;if(k===was)return;was=k;if(!top||W!==cv.width)peaks();
+      const H=cv.height,p=Math.max(2,Math.round(2*dpr));g.clearRect(0,0,W,H);for(let i=0;i<W;i+=p+1){let v=0;for(let j=i;j<i+p&&j<W;j++)v=Math.max(v,top[j]);const h=Math.max(1,v*H*.86);g.fillStyle=i<=at?'#6fd3a8':'#4b515b';g.fillRect(i,(H-h)/2,p,h)}}}};
 ```
 
 ### Improvise
@@ -3859,7 +4209,8 @@ const outsOf=n=>dynOf(n)?.outs||DEFS[n.type].outs;
 const ser=()=>JSON.stringify({nodes:G.nodes,links:G.links,nid:G.nid,lid:G.lid,bg:G.bg});
 const KEY='procstudio.patch.v1';
 let saveT,fullSaid=false;
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({...JSON.parse(ser()),view:cur==null?G.view:(G.rootVw||G.view)}));fullSaid=false}catch(e){if(!fullSaid){fullSaid=true;toast('Autosave is full. Save the project to a file to keep it.')}}};
+const sndsOf=N=>{const o={};for(const n of N)if(n.snd&&SNDS.has(n.snd))o[n.snd]=SNDS.get(n.snd);return Object.keys(o).length?{sounds:o}:{}};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({...JSON.parse(ser()),...sndsOf(G.nodes),view:cur==null?G.view:(G.rootVw||G.view)}));fullSaid=false}catch(e){if(!fullSaid){fullSaid=true;toast('Autosave is full. Save the project to a file to keep it.')}}};
 const commit=()=>{clearTimeout(saveT);saveT=setTimeout(save,250)};
 let U=[],RD=[];
 let DIRTY=false;const pushUndo=()=>{U.push(ser());if(U.length>150)U.shift();RD=[];setDirty(true)};
@@ -3885,7 +4236,7 @@ function fillDefaults(n){const def=DEFS[n.type];n.p=n.p||{};if(n.type==='math'){
 let AUD=()=>true;const SPEC=new Map();
 function audioSet(){const S=new Set(G.nodes.filter(n=>{const d=DEFS[n.type];return(!d.glsl&&!d.percept)||(typeof d.sink==='function'?d.sink(n):d.sink)}).map(n=>n.id));let ch=true;
   const add=id=>{if(id!=null&&!S.has(id)){S.add(id);ch=true}};
-  const eyes=id=>{const d=DEFS[node(id)?.type];return d?.glsl&&(!d.build||d.build===percBuild)};
+  const eyes=id=>{const d=DEFS[node(id)?.type];return d?.glsl&&(!d.build||d.build===percBuild)&&!zoned(node(id))};
   while(ch){ch=false;for(const l of G.links)if(S.has(l.to.n)&&!eyes(l.to.n))add(l.from.n);
     for(const n of G.nodes){if(!S.has(n.id))continue;if(n.type==='group')for(const x of G.nodes)if(x.g===n.id&&x.type==='gout')add(x.id);
       if(n.type==='gin')add(n.g);if(n.type==='fstart'||n.type==='rstart')add(n.pair)}}
@@ -3895,7 +4246,7 @@ const canMute=n=>{const d=DEFS[n.type];return!!d&&!d.frame&&!OWNMUTE.has(n.type)
 function passSock(n,o){if((n.type==='fstart'&&o.id==='dt')||(n.type==='rstart'&&o.id==='i'))return null;
   if(n.type==='i2s')return G.links.some(l=>l.to.n===n.id&&l.to.s==='color')?sockList(n,'in').find(x=>x.id==='color'):null;
   const ins=sockList(n,'in').filter(x=>x.k!=='menu'&&G.links.some(l=>l.to.n===n.id&&l.to.s===x.id)),num=k=>k==='sig'||k==='flt'||k==='ctl',ok=x=>x.k===o.k||(num(x.k)&&num(o.k)),dg=o.id.replace(/\D/g,''),same=dg&&ins.find(x=>x.id.replace(/\D/g,'')===dg&&ok(x));
-  return same||ins.find(x=>x.k===o.k)||ins.find(x=>num(x.k)&&num(o.k))||(o.k==='col'?ins.find(x=>num(x.k)):null)||null}
+  return same||ins.find(x=>x.id===o.id&&ok(x))||ins.find(x=>x.k===o.k)||ins.find(x=>num(x.k)&&num(o.k))||(o.k==='col'?ins.find(x=>num(x.k)):null)||null}
 /* a real sound that reaches this output through nothing but muted nodes, even where the wires between them are picture wires */
 function soundThrough(id,s,k=0){const n=node(id);if(!n||k>60)return false;const o=sockList(n,'out').find(x=>x.id===s);if(!o)return false;if(!(n.mute&&canMute(n)))return KK(o.k)!=='col'&&isSound(id,s);const i=passSock(n,o),l=i&&srcOf(id,i.id);return!!l&&soundThrough(l.from.n,l.from.s,k+1)}
 function bypassInst(n,R){const I={ins:{},ap:{},outs:{},on(){},off(){},all(){},bind(){}},made={};
@@ -3905,25 +4256,79 @@ function bypassInst(n,R){const I={ins:{},ap:{},outs:{},on(){},off(){},all(){},bi
 const muteSig=n=>sockList(n,'out').map(o=>(passSock(n,o)?.id||'')+(soundThrough(n.id,o.id)?'~':'')).join(',');
 function toggleMute(){const ns=[...new Set([...SEL].flatMap(id=>{const n=node(id);return n?(['fstart','fend','rstart','rend','pstart','pend','cstart','cend'].includes(n.type)&&node(n.pair)?[n,node(n.pair)]:[n]):[]}))];if(!ns.length)return;pushUndo();const on=ns.some(n=>!n.mute);
   ns.forEach(n=>{if(on)n.mute=1;else delete n.mute;els.get(n.id)?.classList.toggle('mute',on);rebuildNode(n)});imgDirty=true;refresh();commit()}
-function makeInst(n){const def=DEFS[n.type],list=[];
-  const R={osc(t,delay=0){const o=ctx.createOscillator();o.type=t;o.start(now()+delay);list.push(o);return o},
+/* ---------- several values in one wire ----------
+   A chord from a Keyboard, or all results of a Repeat Zone, travel as channels: 1 and up are one value each, 0 is the newest. A node that is given several values does its job once for each.
+   WD says how many an output carries (0 for one). A node that can only use one sound gets them mixed, and one that can only use one number gets the newest */
+let WD=new Map(),INZ=new Set();const wdAll=(id,s)=>WD.get(id+'.'+s)||0;
+/* a click on a diamond makes it a circle: that socket carries one value, until it is clicked again */
+const isOne=(id,d,s)=>!!node(id)?.one?.includes(d+s),wd=(id,s)=>isOne(id,'o',s)?0:wdAll(id,s),lw=l=>isOne(l.to.n,'i',l.to.s)?0:wd(l.from.n,l.from.s);
+const EACH=new Set(['osc','noise','filter','delayline','env','math','quant','sfile','idxsw']),THRU=new Set(['reroute','gin','gout','menusw','number','keyboard','improv','fstart','fend']);
+const linkTo=(id,s)=>G.links.find(l=>l.to.n===id&&l.to.s===s),wdIn=(id,s)=>{const l=linkTo(id,s);return l?lw(l):0};
+/* a sound, and not an on-off made from one */
+const tone=(id,s)=>{const n=node(id);return!!n&&!(n.type==='math'&&/ than$/.test(n.p.op))&&isSound(id,s)};
+function widths(){WD=new Map();INZ=new Set();const q=G.nodes.filter(n=>n.type==='keyboard'||n.type==='improv'||n.type==='rend'&&zoned(n)&&n.p.out==='all');if(!q.length)return;
+  for(const S of ZON.keys())if(node(S))for(const k of zoneVary(node(S),()=>true))INZ.add(k);
+  const most=(n,L)=>Math.max(0,...L.map(s=>wdIn(n.id,s))),ins=n=>sockList(n,'in').map(i=>i.id);
+  const calc=(n,o)=>{if(o.k==='col'||o.k==='menu'||INZ.has('n'+n.id))return 0;const s=o.id,d=s.slice(1);
+    if(n.mute&&canMute(n)){const i=passSock(n,o);return i?wdIn(n.id,i.id):0}
+    if(n.type==='keyboard')return s==='note'?0:isDriven(n.id,'freq')||isDriven(n.id,'gate')?31:s==='vel'?wdIn(n.id,'vel'):10;
+    if(n.type==='improv')return s==='playing'?0:10;
+    if(n.type==='rend')return zoned(n)&&n.p.out==='all'&&!isTone(n.id,s)?31:0;
+    if(n.type==='fstart')return s==='dt'?0:Math.max(wdIn(n.id,'i'+d),wdIn(n.pair,'n'+d));
+    if(n.type==='fend')return Math.max(wdIn(n.id,'n'+d),wd(n.pair,s));
+    if(n.type==='group'){const g=goutOf(n);return g&&!g.mute?wdIn(g.id,s):0}
+    if(n.type==='gin'){const it=node(n.g)?.io?.ins.find(i=>'i'+i.id===s);return!it||it.mix||it.num?0:wdIn(n.g,s)}
+    if(n.type==='reroute'||n.type==='menusw'||n.type==='number')return most(n,ins(n));
+    if(!EACH.has(n.type)||n.type==='math'&&n.p.type==='color')return 0;
+    /* one sound joined with many: the many are mixed first, or the one would be heard once for each of them */
+    if(n.type==='math'&&['add','subtract','mix'].includes(n.p.op)&&!most(n,['fac'])){const A=linkTo(n.id,'a'),B=linkTo(n.id,'b');if(A&&B&&!wdIn(n.id,'a')!==!wdIn(n.id,'b')&&[A,B].every(l=>tone(l.from.n,l.from.s)))return 0}
+    return most(n,ins(n))};
+  for(let k=0;q.length&&k<20000;k++){const n=q.shift();let ch=false;for(const o of sockList(n,'out')){const w=calc(n,o),key=n.id+'.'+o.id;if(w!==wdAll(n.id,o.id)){w?WD.set(key,w):WD.delete(key);ch=true}}if(!ch)continue;
+    for(const l of G.links){if(l.from.n!==n.id)continue;const t=node(l.to.n);if(!t)continue;q.push(t);if(t.type==='group'){const i=G.nodes.find(x=>x.type==='gin'&&x.g===t.id);if(i)q.push(i)}else if(t.type==='gout'){const g=node(t.g);if(g)q.push(g)}else if(t.type==='fend'&&node(t.pair))q.push(node(t.pair))}
+    if((n.type==='fstart'||n.type==='fend')&&node(n.pair))q.push(node(n.pair))}}
+/* how many times a node does its job */
+const times=n=>INZ.has('n'+n.id)||n.mute&&canMute(n)?0:n.type==='pan'?wdIn(n.id,'pan'):EACH.has(n.type)?Math.max(0,...sockList(n,'out').map(o=>wdAll(n.id,o.id))):0;
+const takes=l=>{const n=node(l.to.n);if(!n||INZ.has('n'+n.id))return false;if(n.type==='group'){const it=n.io?.ins.find(i=>'i'+i.id===l.to.s);return!!it&&!it.mix&&!it.num}
+  if(n.type==='string')return!['release','pedal'].includes(l.to.s);if(n.mute&&canMute(n))return true;return(THRU.has(n.type)||times(n)>0)&&!['glide','steps','index','vary','wait','length','speed','dec'].includes(l.to.s)||times(n)>0};
+/* what goes into this wire: everything ('all'), the sounds mixed together ('mix'), or only the newest value ('one') */
+const mixes=l=>lw(l)>0&&!takes(l)&&tone(l.from.n,l.from.s),via=l=>!wdAll(l.from.n,l.from.s)?'all':!lw(l)?tone(l.from.n,l.from.s)?'mix':'one':mixes(l)?'mix':'all';
+const cutOut=(I,s,v)=>v==='mix'?mixOut(I,s):v==='one'?oneOut(I,s):I.outs[s];
+function oneOut(I,s){const F=I.single??={};if(!F[s]){const sp=ctx.createChannelSplitter(32),g=ctx.createGain();sp.connect(g,0);I.outs[s].connect(sp);I.list.push(sp,g);F[s]=g}return F[s]}
+function mixOut(I,s){const F=I.flat??={};if(!F[s]){const sp=ctx.createChannelSplitter(32),g=ctx.createGain();for(let c=1;c<32;c++)sp.connect(g,c);I.outs[s].connect(sp);I.list.push(sp,g);F[s]=g}return F[s]}
+/* a node is built again when what its wires carry changes */
+const manySig=n=>['group','gin','gout','reroute','menusw','keyboard','improv'].includes(n.type)?'':G.links.filter(l=>l.to.n===n.id&&lw(l)).map(l=>l.to.s+lw(l)+(mixes(l)?'m':'')).join()+(n.type==='fstart'||n.type==='fend'?itemsOf(n).map(i=>wdAll(n.id,'v'+i.id)).filter(Boolean).join('/'):times(n)?'x'+times(n)+G.links.filter(l=>l.to.n===n.id).map(l=>l.to.s):'');
+function paintMany(n){els.get(n.id)?.querySelectorAll('.sock[data-d]').forEach(e=>{const s=e.dataset.s;let on=false;if(WD.size){if(e.dataset.d==='o')on=wd(n.id,s)>0;else{const l=linkTo(n.id,s);on=!!l&&lw(l)>0&&takes(l)}}if(on!==e.classList.contains('many')){e.classList.toggle('many',on);if(on)e.title='Carries several values';else e.removeAttribute('title')}})}
+/* one running copy of a node per value, side by side in one wire. The ones that can do it in one go have their own `many` */
+function eachInst(n,R,W){const d=DEFS[n.type];if(d.many){const I=d.many(n,R,W);if(I)return I}
+  const L=Array.from({length:W+1},()=>makeInst(n,true)),ins={},outs={},P=paramsOf(n);
+  for(const{id}of sockList(n,'in')){const k=wdIn(n.id,id),g=ins[id]=R.gain(1);let sp=null;if(k&&isDriven(n.id,id))g.connect(sp=R.add(ctx.createChannelSplitter(32)));
+    L.forEach((I,c)=>{const t=I.ins[id]||I.ap[id];if(!t||!isDriven(n.id,id))return;if(I.ap[id])I.ap[id].value=0;if(!sp)g.connect(t);else if(c<=k)sp.connect(t,c)})}
+  /* a pitch that is not above zero is a note that is over */
+  const tap=L.map(()=>null);if(n.type==='osc'&&wdIn(n.id,'freq')){const sp=R.add(ctx.createChannelSplitter(32)),cv=Float32Array.from({length:2049},(_,i)=>i>1024?1:0);ins.freq.connect(sp);L.forEach((_,c)=>{const ws=R.add(ctx.createWaveShaper()),lp=R.add(ctx.createBiquadFilter()),g=tap[c]=R.gain(0);ws.curve=cv;lp.type='lowpass';lp.frequency.value=90;lp.Q.value=-3;sp.connect(ws,c);ws.connect(lp);lp.connect(g.gain)})}
+  for(const{id}of sockList(n,'out')){if(n.type==='pan'){const g=outs[id]=R.gain(1);L.slice(1).forEach(I=>I.outs[id].connect(g));continue}const m=outs[id]=R.add(ctx.createChannelMerger(W+1));L.forEach((I,c)=>{let o=I.outs[id];if(tap[c]){o.connect(tap[c]);o=tap[c]}o?.connect(m,0,c)})}
+  return{t0:L[0].t0,ins,outs,set(id,v,init){const p=P.find(p=>p.id===id);if(p&&!init)L.forEach(I=>setC(n,I,p,v))},kill(){L.forEach(killInst)}}}
+function makeInst(n,copy){const def=DEFS[n.type],list=[];
+  const R={copy,osc(t,delay=0){const o=ctx.createOscillator();o.type=t;o.start(now()+delay);list.push(o);return o},
     gain(v){const g=ctx.createGain();g.gain.value=v;list.push(g);return g},
     cs(v){const c=ctx.createConstantSource();c.offset.value=v;c.start();list.push(c);return c},
     add(x){list.push(x);return x}};
-  const byp=n.mute&&canMute(n),silent=!byp&&n.type==='math'&&!AUD(n.id),I=byp?bypassInst(n,R):(!silent&&def.build||(()=>({})))(n,R);if(!byp&&(silent||!def.build)&&def.glsl){I.outs={};for(const[id]of outsOf(n))I.outs[id]=R.cs(0)}I.silent=silent;if(n.mute){if(n.type==='output')try{I.ins.in.disconnect()}catch(e){}if(n.type==='scope')try{I.ins.in.disconnect(I.an)}catch(e){}}I.list=list;I.ap=I.ap||{};I.ins=I.ins||{};I.outs=I.outs||{};
-  for(const p of paramsOf(n))setP(n,I,p,n.p[p.id],true);
+  const zn=zoned(n),byp=!zn&&n.mute&&canMute(n),silent=!byp&&n.type==='math'&&!AUD(n.id),W=copy||zn||byp||silent?0:times(n),I=zn?zoneInst(n,R):byp?bypassInst(n,R):W&&!(['filter','delayline'].includes(n.type)&&!paramsOf(n).some(p=>wdIn(n.id,p.id)))?eachInst(n,R,W):(!silent&&def.build||(()=>({})))(n,R);if(!copy)I.wsig=manySig(n);if(!byp&&!zn&&(silent||!def.build)&&def.glsl){I.outs={};for(const[id]of outsOf(n))I.outs[id]=R.cs(0)}I.silent=silent;if(n.mute){if(n.type==='output')try{I.ins.in.disconnect()}catch(e){}if(n.type==='scope')try{I.ins.in.disconnect(I.an)}catch(e){}}I.list=list;I.ap=I.ap||{};I.ins=I.ins||{};I.outs=I.outs||{};
+  for(const p of paramsOf(n))(copy?setC:setP)(n,I,p,n.p[p.id],true);
   return I}
-function killInst(I){for(const x of I.list){try{x.stop&&x.stop()}catch(e){}try{x.disconnect()}catch(e){}}I.kill?.();I.panic?.()}
+function killInst(I){if(I.used)zoneSoon();for(const x of I.list){try{x.stop&&x.stop()}catch(e){}try{x.disconnect()}catch(e){}}I.kill?.();I.panic?.()}
 const paramOf=(nid,s)=>{const n=node(nid);return n&&paramsOf(n).find(p=>p.id===s&&p.mod)};
 const isDriven=(nid,pid)=>G.links.some(l=>l.to.n===nid&&l.to.s===pid);
 const lumHex=h=>{const[a,b,c]=hex(h);return .2126*a+.7152*b+.0722*c};
+/* the same setting on a copy of a node inside a Repeat Zone */
+function setC(n,I,p,v,init){const a=I.ap[p.id];if(a&&!(p.mod&&isDriven(n.id,p.id))){const val=p.col?lumHex(v):p.map?p.map(v):v;if(init){a.cancelScheduledValues(0);a.value=val}else smooth(a,val)}I.set?.(p.id,v,init)}
 function setP(n,I,p,v,init){const was=n.p[p.id];n.p[p.id]=v;if(n.type==='ramp'&&p.sel)RAMPS.get(n.id)?.();if(p.sel)retitle(n);const a=I.ap[p.id];
   if(a&&!(p.mod&&isDriven(n.id,p.id))){const val=p.col?lumHex(v):p.map?p.map(v):v;if(init){a.cancelScheduledValues(0);a.value=val}else smooth(a,val)}
   if(p.sel){imgDirty=true;paintShown(n);if(n.type==='pstart'&&node(n.pair))paintShown(node(n.pair));if(!init)queueMicrotask(()=>{const el=els.get(n.id);if(el){colRows(el,!!n.col);drawWires()}})}
-  I?.set?.(p.id,v,init);
+  I?.set?.(p.id,v,init);if(ZC)zoneSet(n,p,v,init);if(n.type==='rend'&&p.id==='out'&&!init){const S=node(n.pair);queueMicrotask(()=>{if(S){if(v==='all'&&S.p.iters>31)S.p.iters=31;rerender(S)}refresh()})}
   if(n.type==='math'&&!init&&was!==v&&(p.id==='op'||p.id==='type')){if(p.id==='op'&&n.p.fac===facDef(was)&&facDef(v)!==facDef(was)){const f=paramsOf(n).find(q=>q.id==='fac');setP(n,I,f,facDef(v));showP(n,f)}if(mathPicks(n)&&p.id==='op')queueMicrotask(()=>{rebuildNode(n);refresh()})}
   if(p.sel&&!init){if(DEFS[n.type].rr===p.id)queueMicrotask(()=>{rebuildNode(n);refresh()});else if(n.type==='group')queueMicrotask(applyMenus)}}
-function wire(l,on){const A=inst.get(l.from.n),B=inst.get(l.to.n);if(!A||!B)return;const o=A.outs[l.from.s],i=B.ins[l.to.s]||B.ap[l.to.s];if(!o||!i)return;
+const VIA=new WeakMap();
+function wire(l,on){const A=inst.get(l.from.n),B=inst.get(l.to.n);if(!A||!B)return;let o=A.outs[l.from.s];const i=B.ins[l.to.s]||B.ap[l.to.s];if(!o||!i)return;if(!o.L){if(on){const v=via(l);o=cutOut(A,l.from.s,v);VIA.set(l,{o,v})}else o=VIA.get(l)?.o||o}
   if(o.L){if(i.trig)on?o.L.add(i.trig):o.L.delete(i.trig);return}
   try{on?o.connect(i):o.disconnect(i)}catch(e){}
   const p=paramOf(l.to.n,l.to.s),a=B.ap[l.to.s];
@@ -4013,7 +4418,7 @@ function groupSel(){const ids=[...SEL].filter(id=>{const n=node(id);return vis(n
   for(const n of [gn,gi,go]){fillDefaults(n);inst.set(n.id,makeInst(n));renderNode(n)}
   nl.forEach(([a,b])=>addLink(a,b));SEL.clear();SEL.add(gn.id);paintVis();paintSel();refresh();toast('Grouped')}
 
-function refresh(){retype();AUD=audioSet();for(const n of G.nodes)if(n.mute&&canMute(n)){const I=inst.get(n.id);if(I&&I.msig!==muteSig(n)){rebuildNode(n);imgDirty=true}}for(const n of G.nodes)if(n.type==='math'){const I=inst.get(n.id);if(!I||n.mute)continue;if(I.silent===AUD(n.id)||I.snd!=null&&I.snd!==isSound(n.id,'value'))rebuildNode(n);else I.sync?.()}for(const n of G.nodes)if(n.type==='time')inst.get(n.id)?.sync?.();
+function refresh(){retype();soundZones();AUD=audioSet();const had=WD.size;widths();for(const n of [...G.nodes])if((n.type==='rstart'||n.type==='rend')&&!!inst.get(n.id)?.zn!==zoned(n))rebuildNode(n);for(const n of G.nodes)if(n.type==='rend')paintShown(n);for(const n of G.nodes)if(n.mute&&canMute(n)){const I=inst.get(n.id);if(I&&I.msig!==muteSig(n)){rebuildNode(n);imgDirty=true}}for(const n of G.nodes)if(n.type==='keyboard'){const I=inst.get(n.id);if(I?.ksig!=null&&I.ksig!==kbSig(n))rebuildNode(n)}for(const n of G.nodes)if(n.type==='math'){const I=inst.get(n.id);if(!I||n.mute)continue;if(I.silent===AUD(n.id)||I.snd!=null&&I.snd!==isSound(n.id,'value'))rebuildNode(n);else I.sync?.()}for(const n of [...G.nodes]){const I=inst.get(n.id);if(I&&!I.zn&&(I.wsig||'')!==manySig(n))rebuildNode(n);if(n.type==='improv')I?.sync?.()}if(had||WD.size){for(const l of G.links){const v=VIA.get(l);if(v&&v.v!==via(l)){wire(l,false);wire(l,true)}}G.nodes.forEach(paintMany)}for(const n of G.nodes)if(n.type==='time')inst.get(n.id)?.sync?.();for(const n of G.nodes)if(n.type==='math')CPS.get(n.id)?.forEach(I=>I.sync?.());zoneSync();
   /* a group's menu offers the choices of whatever it is wired to inside */
   for(const n of G.nodes)if(n.type==='group')for(const it of n.io?.ins||[]){if(it.k!=='menu')continue;const s=els.get(n.id)?.querySelector(`select[data-p="i${it.id}"]`);if(s&&[...s.options].map(o=>o.value).join('|')!==menuOpts(n,it.id,it.v).join('|')){rerender(n);break}}
   applyMenus();paintBg();paintVis();imgDirty=true;markDriven();drawWires();commit();$('#empty').hidden=G.nodes.length>1}
@@ -4057,7 +4462,7 @@ function oldMixes(g){const at=i=>g.nodes.find(n=>n.id===i),NEW={darken:'minimum'
   for(const n of g.nodes.filter(n=>n?.type==='mixrgb')){const p=n.p||{};ids.add(n.id);n.type='math';n.p={type:'color',op:NEW[p.blend]||p.blend||'mix',a:p.a??MATHC.a,b:p.b??MATHC.b,fac:p.fac??.5}}
   for(const l of g.links){if(ids.has(l.from.n)&&l.from.s==='color')l.from.s='value';if(ids.has(l.to.n)&&l.to.s==='blend'){l.to.s='op';const i=at(l.from.n),G=i?.type==='gin'&&at(i.g),it=G&&G.io?.ins.find(x=>'i'+x.id===l.from.s);if(it){it.v=NEW[it.v]||it.v;const v=G.p?.[l.from.s];if(NEW[v])G.p[l.from.s]=NEW[v]}}}return g}
 /* brings a patch, a saved group or a copied piece from an older version up to date */
-function upgrade(g){const N=g?.nodes||[];if(!N.some)return g;for(const n of N)if(n?.type==='blur'&&n.p&&n.p.size!=null&&n.p.sizey==null)n.p.sizey=n.p.size;const has=f=>N.some(n=>n&&f(n)),fix=(f,k)=>{if(f)g=k(JSON.parse(JSON.stringify({...g,links:g.links||[]})))};
+function upgrade(g){for(const k in g?.sounds||{})if(!SNDS.has(k))SNDS.set(k,g.sounds[k]);const N=g?.nodes||[];if(!N.some)return g;for(const n of N)if(n?.type==='blur'&&n.p&&n.p.size!=null&&n.p.sizey==null)n.p.sizey=n.p.size;const has=f=>N.some(n=>n&&f(n)),fix=(f,k)=>{if(f)g=k(JSON.parse(JSON.stringify({...g,links:g.links||[]})))};
   fix(has(n=>n.type==='pgrip'),oldGrips);fix(has(n=>n.type==='crowd'),oldCrowds);fix(has(n=>n.type==='pmuscle'||n.type==='psprings'&&n.p?.wid==null&&n.p?.len!=null),oldMuscles);fix(has(isOldRamp),oldRamps);fix(has(n=>oldAny(g,n)),oldAnys);fix((g.nodes||[]).some(n=>n?.type==='mixrgb'),oldMixes);return g}
 /* saved copies of Smooth, Change and Map Range learn to take any type, and Freeze and the first Hold become today's Hold. Groups edited inside are left alone */
 const HOLDS={Freeze:'fstart fend math:greater than mixrgb',Hold:'fstart fend math:greater than math:less than math:multiply math:subtract math:multiply math:add'};
@@ -4074,15 +4479,127 @@ function oldAnys(g){const fed=(id,s,d=0)=>{const l=g.links.find(l=>l.to.n===id&&
     ['ins','outs'].forEach(d=>t.nodes[0].io[d].forEach((o,i)=>{if(o.any&&n.io[d][i])n.io[d][i].any=1}));A.forEach((a,i)=>{if(a.any)L[i].any=1;a.items?.forEach((o,j)=>{if(o.any&&L[i].items?.[j])L[i].items[j].any=1})})}
   g.nid=Math.max(...g.nodes.map(n=>n.id))+1;g.links.forEach((l,i)=>l.id=i+1);g.lid=g.links.length+1;return g}
 function load(g,keepView){g=upgrade(g);RAMPS.clear();closePresets();if(!keepView)RSEL.clear();
-  inst.forEach(killInst);inst.clear();els.forEach(e=>e.remove());els.clear();SEL.clear();selL=null;SH.forEach(x=>{try{x.disconnect()}catch(e){}});SH.clear();
+  zoneKill();inst.forEach(killInst);inst.clear();els.forEach(e=>e.remove());els.clear();SEL.clear();selL=null;SH.forEach(x=>{try{x.disconnect()}catch(e){}});SH.clear();
   G.nodes=(g.nodes||[]).filter(n=>n&&DEFS[n.type]&&n.id!=null&&isFinite(n.x)&&isFinite(n.y));const ids=new Set(G.nodes.map(n=>n.id));
   G.links=(g.links||[]).filter(l=>l?.from&&l.to&&ids.has(l.from.n)&&ids.has(l.to.n));if(!keepView)freshState();
   G.nid=g.nid||1+Math.max(0,...G.nodes.map(n=>n.id));G.lid=g.lid||1+Math.max(0,...G.links.map(l=>l.id));
   if(!keepView&&g.view)G.view={...g.view};G.bg=g.bg??null;if(!keepView)cur=null;if(cur!=null&&node(cur)?.type!=='group')cur=null;
-  knowGroups();AUD=audioSet();for(const n of G.nodes){fillDefaults(n);inst.set(n.id,makeInst(n))}
+  knowGroups();soundZones();AUD=audioSet();widths();for(const n of G.nodes){fillDefaults(n);inst.set(n.id,makeInst(n))}
   for(const n of G.nodes)renderNode(n);
   for(const l of G.links)wire(l,true);
   applyView();refresh()}
+```
+
+### Sound in a Repeat Zone
+```js
+/* ---------- sound in a Repeat Zone ----------
+   A picture repeats inside its shader. For sound, every node whose result depends on the repeat gets one more running copy per repeat, and the nodes on screen are repeat 0.
+   Copies are made backwards from Repeat End, so only what is heard gets built. Groups and reroute dots are looked through, and Math on plain numbers (the pitch of repeat 7, say) is worked out here instead of running as sound.
+   A context `x` says which repeat each zone is on: x.m maps a Repeat Start to its repeat number */
+let ZON=new Map(),ZSEE=new Set(),ZC=null,ZDUE=false,ZT=0,PEER=null;const CPS=new Map();
+const zoned=n=>!!n&&(n.type==='rstart'?ZON.has(n.id):n.type==='rend'&&ZON.has(n.pair));
+const peer=n=>PEER?PEER(n.pair):inst.get(n.pair);
+const goutOf=g=>G.nodes.find(x=>x.type==='gout'&&x.g===g.id);
+/* everything that changes from repeat to repeat, as 'n'+node or, for groups, 'g'+group+'.'+socket. `from` picks which outputs of Repeat Start count */
+function zoneVary(S,from){const V=new Set(),add=k=>V.has(k)?false:!!V.add(k);
+  for(let ch=true;ch;){ch=false;for(const l of G.links){const a=node(l.from.n),b=node(l.to.n);if(!a||!b||b.id===S.pair)continue;
+      if(!(a===S?from(l.from.s):V.has(varyKey(l.from))))continue;
+      if(add(b.type==='group'?'g'+b.id+'.'+l.to.s:b.type==='gout'?'g'+b.g+'.'+l.to.s:'n'+b.id))ch=true;
+      if(b.type==='group'&&b.mute)for(const o of sockList(b,'out'))if(passSock(b,o)?.id===l.to.s&&add('g'+b.id+'.'+o.id))ch=true}
+    for(const n of G.nodes)if(n!==S&&n.id!==S.pair&&n.pair!=null&&V.has('n'+n.id)&&['fend','rstart','rend'].includes(n.type)&&add('n'+n.pair))ch=true}return V}
+const varyKey=({n,s})=>{const a=node(n);return a.type==='gin'?'g'+a.g+'.'+s:a.type==='group'?'g'+n+'.'+s:'n'+n};
+/* node ids that lead to Repeat End, looking into groups */
+function zoneLead(E){const seen=new Set(),q=G.links.filter(l=>l.to.n===E.id).map(l=>[l.from.n,l.from.s]);while(q.length){const[id,s]=q.pop(),n=node(id),k=id+'.'+(n?.type==='group'||n?.type==='gin'?s:'');if(!n||seen.has(k)||id===E.pair)continue;seen.add(k);seen.add(id);
+    const into=(i,so)=>G.links.forEach(l=>{if(l.to.n===i&&(so==null||l.to.s===so))q.push([l.from.n,l.from.s])});
+    if(n.type==='group'){const o=goutOf(n);if(o)into(o.id,s)}else if(n.type==='gin')into(n.g,s);else into(id);if((n.type==='fstart'||n.type==='rend')&&node(n.pair))into(n.pair)}return seen}
+/* a zone runs as sound when something that makes sound listens to it, and sound goes through it or it sends all its results */
+function soundZones(){const Z=G.nodes.flatMap(E=>{const S=E.type==='rend'&&node(E.pair);return S?.type==='rstart'?[[S,E]]:[]});ZON=new Map();ZSEE=new Set();if(!Z.length)return;
+  const snd=Z.map(([S,E])=>{const V=zoneVary(S,()=>true),L=zoneLead(E);return itemsOf(S).some(i=>isSound(E.id,'v'+i.id))||[...L].some(id=>V.has('n'+id)&&!DEFS[node(id)?.type]?.glsl&&!['gin','gout','group','frame'].includes(node(id)?.type))});
+  for(let ch=true;ch;){ch=false;const heard=audibles();Z.forEach(([S,E],i)=>{if(ZON.has(S.id))return;const on=G.links.some(l=>l.from.n===E.id&&l.to.n!==S.id&&heard(l.to.n));if(on||snd[i])ZSEE.add(E.id);if(on&&(snd[i]||E.p.out==='all')){ZON.set(S.id,E.id);ch=true}})}}
+function zoneInst(n,R){const I={zn:true,ins:{},ap:{},outs:{},msig:muteSig(n)};
+  if(n.type==='rstart')I.outs.i=R.cs(0);
+  for(const it of itemsOf(n)){const v='v'+it.id;if(it.k==='col'){I.outs[v]=R.cs(0);continue}const g=I.outs[v]=R.gain(1);if(n.type==='rstart'){const c=R.cs(0);c.connect(g);I.ins['i'+it.id]=g;I.ap['i'+it.id]=c.offset}}return I}
+function zoneCount(S,E,v){return S.mute||E.mute?0:clamp(Math.round(v??(+S.p.iters||1)),1,E.p.out==='all'?31:256)}
+const zoneKill=()=>{if(!ZC)return;const Z=ZC;ZC=null;clearTimeout(ZT);Z.cut.forEach(f=>{try{f()}catch(e){}});CPS.forEach(L=>L.forEach(killInst));CPS.clear();Z.parts.forEach(x=>{try{x.port?.postMessage('__stop');x.stop?.()}catch(e){}try{x.disconnect()}catch(e){}})};
+const zoneSoon=()=>{if(ZDUE||!ZC)return;ZDUE=true;queueMicrotask(()=>{if(ZDUE&&ZC)zoneSync()})};
+/* only a change that matters to the copies builds them again */
+const zoneSig=Z=>JSON.stringify([[...ZON].map(([a,b])=>[a,b,node(b)?.p.out,!!node(a)?.mute,itemsOf(node(a)).map(i=>i.id+(i.k||''))]),Z.counts(),[...Z.seen].map(id=>{const n=node(id);return n?[id,n.type,n.mute?1:0,n.io?.ins.length]:id}),G.links.filter(l=>Z.seen.has(l.to.n)).map(l=>[l.from.n,l.from.s,l.to.n,l.to.s])]);
+function zoneSync(){if(!ZON.size){ZDUE=false;zoneKill();return}if(ZC&&!ZDUE&&zoneSig(ZC)===ZC.sig)return;zoneKill();ZDUE=false;zoneBuild()}
+/* a setting changed: pass it on to the copies and work out the plain numbers again */
+function zoneSet(n,p,v,init){CPS.get(n.id)?.forEach(I=>setC(n,I,p,v,init));if(ZC.due)return;const Z=ZC;Z.due=true;queueMicrotask(()=>{Z.due=false;if(ZC!==Z)return;Z.fold();if(Z.counts()+''!==Z.was){clearTimeout(ZT);ZT=setTimeout(()=>{if(ZC===Z)zoneSync()},120)}})}
+function zoneBuild(){const Z=ZC={cut:[],parts:[],seen:new Set()},VY=new Map(),CY=new Map(),INS=new Map(),MIX=new Map(),BANK=new Map(),FOLD=[],COUNT=new Map();let num=new Map();const wires=new Map();
+  for(const S of ZON.keys()){const Sn=node(S),carried=new Set(itemsOf(Sn).filter(i=>{const l=srcOf(Sn.pair,'n'+i.id);return l&&!(l.from.n===S&&l.from.s==='v'+i.id)}).map(i=>'v'+i.id));VY.set(S,zoneVary(Sn,()=>true));
+    /* a value that is only looked back at (the repeat before) is not a loop. A loop is a value that is worked out from itself */
+    const uses=new Map([...carried].map(v=>{const l=srcOf(Sn.pair,'n'+v.slice(1));return[v,[...carried].filter(w=>l.from.n===S?l.from.s===w:zoneVary(Sn,s=>s===w).has(varyKey(l.from)))]})),loops=v=>{const T=new Set(),q=[...uses.get(v)];while(q.length){const w=q.pop();if(w===v)return true;if(!T.has(w)){T.add(w);q.push(...uses.get(w))}}return false},L=new Set([...carried].filter(loops));CY.set(S,zoneVary(Sn,s=>L.has(s)))}
+  const X=m=>({m,k:[...m].map(e=>e.join(':')).join(',')}),X0=X(new Map()),put=(x,S,k)=>{const m=new Map(x.m);m.delete(S);if(k!=null)m.set(S,k);return X(m)};
+  const part=x=>{Z.parts.push(x);return x},cst=v=>{const c=part(ctx.createConstantSource());c.offset.value=v;c.start();return c};
+  const src=(id,s)=>{const l=srcOf(id,s);Z.seen.add(id);for(let d=G.links.find(l=>l.to.n===id&&l.to.s===s),k=0;d&&k<30;k++){Z.seen.add(d.from.n);if(node(d.from.n)?.type!=='reroute')break;d=G.links.find(q=>q.to.n===d.from.n)}return l};
+  /* the number something always has in this context, or null when it moves by itself */
+  const inNum=(n,s,x)=>{const l=src(n.id,s);if(l)return numOf(l.from.n,l.from.s,x);const p=paramsOf(n).find(p=>p.id===s);if(!p||p.sel)return p?null:0;const v=n.p[s];return p.col?lumHex(v):p.map?p.map(+v):+v};
+  const numOf=(id,s,x)=>{const key=id+'.'+s+'|'+x.k;if(num.has(key))return num.get(key);num.set(key,null);const n=node(id);let v=null;Z.seen.add(id);if(!n)v=0;
+    else if(zoned(n))v=zoneNum(n,s,x);
+    else if(n.mute&&canMute(n)){const o=sockList(n,'out').find(o=>o.id===s),i=o&&passSock(n,o);v=i?inNum(n,i.id,x):0}
+    else if(n.type==='group'){const o=goutOf(n);v=!o||o.mute?0:inNum0(o,s,x)}
+    else if(n.type==='gin')v=inNum(node(n.g),s,x);
+    else if(n.type==='value')v=+n.p.v;
+    else if(n.type==='math'&&n.p.type!=='color'){const a=inNum(n,'a',x),b=a===null||UNARY.has(n.p.op)?0:inNum(n,'b',x),f=a===null||b===null?null:facOn(n)?inNum(n,'fac',x):1;if(f!==null&&a!==null&&b!==null){v=MOPS[n.p.op](a,b);if(facOn(n))v=a+(v-a)*f;if(!isFinite(v))v=0}}
+    num.set(key,v);return v};
+  const inNum0=(n,s,x)=>{const l=src(n.id,s);return l?numOf(l.from.n,l.from.s,x):0};
+  const count=(S,x)=>zoneCount(S,node(S.pair),inNum(S,'iters',x)),every=(S,x)=>{const y=put(x,S.id),N=count(S,y);COUNT.set(S.id+'|'+y.k,[S.id,y]);return[N,y]};
+  const zoneNum=(n,s,x)=>{const S=n.type==='rstart'?n:node(n.pair),E=node(S.pair),d=s.slice(1),y=put(x,S.id);if(n===S){const k=x.m.get(S.id)||0;return s==='i'?k:k?inNum(E,'n'+d,put(x,S.id,k-1)):inNum(S,'i'+d,y)}
+    const[N]=every(S,x);if(E.p.out==='all'&&N)return null;for(let k=0;k<N;k++)inNum(E,'n'+d,put(x,S.id,k));return N?inNum(E,'n'+d,put(x,S.id,N-1)):inNum(S,'i'+d,y)};
+  /* where a sound comes from in this context: an output to connect */
+  const join=(o,t)=>{if(!o||!t)return;if(o.L){if(t.trig){o.L.add(t.trig);Z.cut.push(()=>o.L.delete(t.trig))}return}
+    if(t.B){const q=t.B.steps[t.k];if(o.B===t.B){q[t.s]={s:o.k};return}let i=t.B.from.indexOf(o);if(i<0){i=t.B.from.push(o)-1;if(o.B)o.B.to.push({o,t})}q[t.s]={i};return}
+    if(o.B){o.B.to.push({o,t});return}t.w?plug(o,0,t.w,t.i):plug(o,0,t,0)};
+  const plug=(a,i,t,j)=>{const A=t instanceof AudioParam?[t,i]:[t,i,j];try{a.connect(...A);Z.cut.push(()=>a.disconnect(...A))}catch(e){}};
+  const inLive=(n,s,x)=>{const l=src(n.id,s);if(l){const v=numOf(l.from.n,l.from.s,x);if(v===null)return live(l.from.n,l.from.s,x)}return steady(n,s,x)};
+  const steady=(n,s,x)=>{const c=cst(inNum(n,s,x)||0);FOLD.push({v:c.offset.value,get:()=>inNum(n,s,x),put:v=>smooth(c.offset,v)});return c};
+  const live=(id,s,x)=>{const n=node(id);if(!n)return null;
+    if(zoned(n))return zoneLive(n,s,x);
+    if(n.mute&&canMute(n)){const o=sockList(n,'out').find(o=>o.id===s),i=o&&passSock(n,o);return i?inLive(n,i.id,x):null}
+    if(n.type==='group'){const o=goutOf(n),l=o&&!o.mute&&src(o.id,s);return l?live(l.from.n,l.from.s,x):null}
+    if(n.type==='gin'){const g=node(n.g),it=g?.io?.ins.find(i=>'i'+i.id===s);if(!it?.num)return inLive(g,s,x);const key=id+'.'+s+'|'+x.k;let c=MIX.get(key);if(!c){c=cst(0);c.offset.automationRate='k-rate';MIX.set(key,c);join(inLive(g,s,x),c.offset)}return c}
+    const I=copy(n,x);return I?.outs[s]?!I.rep&&wdAll(id,s)?tone(id,s)?mixOut(I,s):isOne(id,'o',s)?oneOut(I,s):I.outs[s]:I.outs[s]:null};
+  const zoneLive=(n,s,x)=>{const S=n.type==='rstart'?n:node(n.pair),E=node(S.pair),d=s.slice(1),y=put(x,S.id);if(n===S){const k=x.m.get(S.id)||0;return s==='i'?null:k?inLive(E,'n'+d,put(x,S.id,k-1)):inLive(S,'i'+d,y)}
+    const key=mine('n'+E.id,y);if(!key)return inst.get(E.id)?.outs[s]||null;const k='z'+key+s;let g=MIX.get(k);if(!g){g=part(ctx.createGain());MIX.set(k,g);finish(S,E,d,x,g)}return g};
+  /* the zone's result: the last repeat, or all of them. Sounds are played together; numbers travel side by side in one wire, like the notes of a chord, with the last one also in front for inputs that take a single number */
+  const finish=(S,E,d,x,out)=>{const[N,y]=every(S,x);if(!N)return join(inLive(S,'i'+d,y),out);
+    if(E.p.out!=='all'){for(let k=0;k<N;k++){const l=src(E.id,'n'+d),z=put(y,S.id,k);if(l&&numOf(l.from.n,l.from.s,z)===null)live(l.from.n,l.from.s,z)}return join(inLive(E,'n'+d,put(y,S.id,N-1)),out)}
+    const all=Array.from({length:N},(_,k)=>inLive(E,'n'+d,put(y,S.id,k)));if(isTone(E.id,'v'+d))return all.forEach(o=>join(o,out));
+    const m=part(ctx.createChannelMerger(32));all.forEach((o,k)=>join(o,{w:m,i:k+1}));join(all[N-1],{w:m,i:0});join(m,out)};
+  /* which copy of a node this context means. Empty for the one on screen */
+  const mine=(v,x)=>{const L=[...x.m].filter(([S])=>VY.get(S)?.has(v));return L.some(e=>e[1])?v+'|'+L.map(e=>e.join(':')).join(','):''};
+  const copy=(n,x)=>{const key=mine('n'+n.id,x),d=DEFS[n.type];if(!key||d.build===percBuild||n.type==='i2s'){const I=inst.get(n.id);if(I)I.used=true;return I}let I=INS.get(key);if(I)return I;
+    const was=PEER;PEER=id=>{const k=mine('n'+id,x);return k?INS.get(k):inst.get(id)};I=n.type==='math'?slot(n,x)||makeInst(n,true):makeInst(n,true);PEER=was;I.rep=x.m;INS.set(key,I);if(!CPS.has(n.id))CPS.set(n.id,[]);CPS.get(n.id).push(I);
+    for(const s of sockList(n,'in')){const t=I.ins[s.id]||I.ap[s.id],a=I.ap[s.id],l=src(n.id,s.id);if(!l||!(t||n.type==='time'))continue;const v=numOf(l.from.n,l.from.s,x),get=()=>numOf(l.from.n,l.from.s,x);
+      if(n.type==='time'){if(v!==null){I.drv=false;I.from(0,v);FOLD.push({v,get,put:v=>I.from(I.at(now()),v)})}}
+      else if(v===null){if(a)a.value=0;join(live(l.from.n,l.from.s,x),t)}else if(a){a.value=v;FOLD.push({v,get,put:v=>smooth(a,v)})}else{const c=cst(v);join(c,t);FOLD.push({v,get,put:v=>smooth(c.offset,v)})}}
+    if((n.type==='fstart'||n.type==='fend')&&node(n.pair))copy(node(n.pair),x);return I};
+  /* Math that no repeat hands on to the next is not copied. All repeats of it are worked out by one processor, together with the Math around it. Steps that have to wait for something else in between (Math, then a Filter, then Math) go to the next processor, or the wires would run in a circle */
+  const frames=(n,x)=>[...x.m].filter(([S])=>VY.get(S)?.has('n'+n.id)),zonesIn=n=>[...VY].filter(([,V])=>V.has('n'+n.id)).map(e=>e[0]).join();
+  const inZone=n=>{for(const[S,V]of CY)if(V.has('n'+n.id))return S;return null},bankable=n=>MATHOK&&n.type==='math'&&!n.mute&&n.p.type!=='color'&&zonesIn(n)!==''&&inZone(n)===null;
+  /* the real nodes behind an output, whatever the repeat */
+  const roots=(id,s,seen=new Set())=>{const k=id+'.'+s,n=node(id);if(!n||seen.has(k))return[];seen.add(k);const into=(m,so)=>{const l=srcOf(m,so);return l?roots(l.from.n,l.from.s,seen):[]};
+    if(zoned(n)){const S=n.type==='rstart'?n:node(n.pair),d=s.slice(1);return s==='i'?[]:[...into(S.id,'i'+d),...into(S.pair,'n'+d)]}if(n.type==='group'){const o=goutOf(n);return n.mute?sockList(n,'in').flatMap(i=>into(id,i.id)):o?into(o.id,s):[]}if(n.type==='gin')return into(n.g,s);return n.mute&&canMute(n)?sockList(n,'in').flatMap(i=>into(id,i.id)):[n]};
+  const STG=new Map(),feeds=n=>sockList(n,'in').flatMap(i=>{const l=srcOf(n.id,i.id);return l?roots(l.from.n,l.from.s):[]});
+  const stage=n=>{const c=inZone(n),key=c===null?'n'+n.id:'z'+c;if(STG.has(key))return STG.get(key);STG.set(key,0);if(n.type==='fstart')return 0;let v=0;
+    const L=c===null?[n]:G.nodes.filter(m=>CY.get(c).has('n'+m.id));for(const m of L)for(const r of feeds(m)){if(c!==null&&CY.get(c).has('n'+r.id))continue;v=Math.max(v,stage(r)+(c===null&&bankable(m)&&bankable(r)&&zonesIn(m)===zonesIn(r)?0:1))}STG.set(key,v);return v};
+  const slot=(n,x)=>{if(!bankable(n))return null;const L=frames(n,x),key=stage(n)+'|'+L.map(e=>e[0]).join()+'|'+L.slice(0,-1).map(e=>e.join(':')).join(',');let B=BANK.get(key);if(!B){B={steps:[],nums:[],from:[],to:[],w:null,ops:new Map()};BANK.set(key,B)}
+    const k=B.steps.length,q={op:n.p.op,t:!!facOn(n),snd:isSound(n.id,'value')};B.steps.push(q);if(!B.ops.has(n.id))B.ops.set(n.id,{was:q.op+q.t,steps:[]});B.ops.get(n.id).steps.push(k);
+    const num=v=>{const i=B.nums.push(v)-1,go=now=>v=>{if(B.w)B.w.port.postMessage({i,v,now});else B.nums[i]=v};return{i,set value(v){go(true)(v)},cancelScheduledValues(){},setTargetAtTime:go(false)}},ap={a:num(0),b:num(0),fac:num(1)};q.a={n:ap.a.i};q.b={n:ap.b.i};q.f={n:ap.fac.i};
+    const I={list:[],ins:{a:{B,k,s:'a'},b:{B,k,s:'b'},fac:{B,k,s:'f'}},ap,outs:{value:{B,k,n}},set(id){if(id==='op')I.sync()},sync(){const M=B.ops.get(n.id),t=!!facOn(n),w=n.p.op+t;if(w!==M.was&&B.w){M.was=w;B.w.port.postMessage({op:n.p.op,t,steps:M.steps})}}};for(const p of paramsOf(n))setC(n,I,p,n.p[p.id],true);return I};
+  /* one channel is enough unless something upstream is in stereo */
+  const wide=(n,seen=new Set())=>{if(seen.has(n.id))return false;seen.add(n.id);if(n.type==='sfile')return(SBUF.get(n.snd)?.numberOfChannels||1)>1;if(['osc','string','noise'].includes(n.type))return false;if(['math','filter','delayline','reroute'].includes(n.type))return feeds(n).some(r=>wide(r,seen));return sockList(n,'out').some(o=>o.k==='sig')};
+  const seal=()=>{for(const B of BANK.values()){const done=new Map(),L=[],go=k=>{if(done.has(k))return;done.set(k,-1);for(const s of['a','b','f'])if(B.steps[k][s].s!=null)go(B.steps[k][s].s);done.set(k,L.push(B.steps[k])-1)};B.steps.forEach((_,k)=>go(k));
+      for(const q of B.steps)for(const s of['a','b','f'])if(q[s].s!=null)q[s]={s:done.get(q[s].s)};for(const M of B.ops.values())M.steps=M.steps.map(k=>done.get(k));
+      const outs=[...new Set(B.to.map(t=>t.o.k))];outs.forEach((k,i)=>B.steps[k].o=i);const N=outs.length;if(!N)continue;
+      B.w=part(new AudioWorkletNode(ctx,'ps-maths',{numberOfInputs:Math.max(1,B.from.length),numberOfOutputs:N,outputChannelCount:outs.map(k=>B.steps[k].snd&&wide(B.to.find(t=>t.o.k===k).o.n)?2:1),channelCount:2,channelCountMode:'clamped-max',processorOptions:{steps:L,nums:B.nums}}))}
+    for(const B of BANK.values())if(B.w){B.from.forEach((o,i)=>{if(!o.B)plug(o,0,B.w,i)});B.to.forEach(({o,t})=>{const i=B.steps[o.k].o;if(t.B){const j=t.B.from.indexOf(o);if(j>=0&&t.B.w&&!o.did?.has(t.B)){(o.did??=new Set()).add(t.B);plug(B.w,i,t.B.w,j)}}else if(t.w)plug(B.w,i,t.w,t.i);else plug(B.w,i,t,0)})}};
+  for(const[S,E]of ZON)for(const it of itemsOf(node(S)))if(it.k!=='col'&&G.links.some(l=>l.from.n===E&&l.from.s==='v'+it.id)){const I=inst.get(E);I.used=true;finish(node(S),node(E),''+it.id,X0,I.outs['v'+it.id])}
+  seal();
+  Z.counts=()=>{num=new Map();return[...COUNT.values()].map(([S,x])=>node(S)&&node(node(S).pair)?count(node(S),x):0)};Z.was=Z.counts()+'';
+  Z.fold=()=>{num=new Map();for(const f of FOLD){const v=f.get();if(v!==null&&v!==f.v){f.v=v;f.put(v)}}};Z.sig=zoneSig(Z);imgDirty=true}
 ```
 
 ### Delete and keep wires, Tidy
@@ -4131,7 +4648,7 @@ const NEST={lfo:[{wave:'i1',rate:'i2',depth:'i3',center:'i4'},{out:'o5'}],
   hsv:[{hue:'i1',sat:'i2',val:'i3',fac:'i4',color:'i5'},{color:'o6'}],level:[{in:'i1',smooth:'i2'},{value:'o3'}],delay:[{in:'i1',time:'i2',fb:'i3',mix:'i4'},{out:'o5'}]};
 const nest=(g,id,key)=>nestTpl(g,id,key,...NEST[key]);
 const relink=g=>{g.links.forEach((l,i)=>l.id=i+1);g.lid=g.links.length+1;g.nid=Math.max(...g.nodes.map(n=>n.id))+1;return g};
-const mi=(id,name,v)=>({id,name,k:'menu',v}),si=(id,name)=>({id,name,k:'sig'});
+const mi=(id,name,v)=>({id,name,k:'menu',v}),si=(id,name)=>({id,name,k:'sig'}),/* takes a chord mixed into one sound, the way a pedal does */mx=(id,name)=>({id,name,k:'sig',mix:1});
 const MSW=(x,y,names,p={})=>({type:'menusw',x,y,p:{type:'value',menu:names[0],...p},items:names.map((name,i)=>({id:i+1,name}))});
 const byName=(nodes,links)=>{const ks=Object.keys(nodes),at=x=>x==='I'||x==='O'?x:ks.indexOf(x);return[ks.map(k=>{const n=nodes[k];return n.pair?{...n,pair:at(n.pair)}:n}),links.trim().split(/\s+/).map(s=>{const[a,b]=s.split('>').map(e=>e.split('.'));if(at(a[0])<0||at(b[0])<0)throw Error('no node '+s);return[at(a[0]),a[1],at(b[0]),b[1]]}),at]};
 const TB=(label,io,nodes,links,subs=[])=>{const[list,L,at]=byName(nodes,links);return TN(label,io,list.map(n=>n.pair!=null?{...n,pair:n.pair+4}:n),L,[0,0,0,0],subs.map(([k,...x])=>[at(k)+4,...x]))};
@@ -4142,7 +4659,7 @@ const zi=(...L)=>L.map(([name,k='flt'],i)=>({id:i+1,name,k})),op=(o,p,label)=>MN
 ```js
 /* ---------- automatic layout ----------
    Left to right in columns, no overlaps, as few crossings as it can find, and reroute dots only where a wire would otherwise run behind a node. */
-const UIH={camera:242,imgout:282,imgtex:48,keyboard:74,mic:48,motion:48,number:83,output:86,scope:86,text:72,improv:145,ramp:116};
+const UIH={camera:242,imgout:282,imgtex:48,keyboard:74,mic:48,motion:48,number:83,output:86,scope:86,text:72,improv:145,ramp:116,sfile:120};
 function rowsY(n,t){const d=DEFS[n.type]||{},grp=id=>t.nodes.find(x=>x.id===id),its=n.type==='gin'||n.type==='gout'?grp(n.g)?.io||NOIO:n.type==='group'?n.io||NOIO:n.type==='rend'||n.type==='fend'?n.items||grp(n.pair)?.items||[]:n.items||[];
   let r={};if(d.dyn)try{r=d.dyn(its,n)||{}}catch(e){}
   const o={},i={};let y=35;const add=(m,id,h)=>{if(m)m[id]=y+h/2;y+=h};
@@ -4240,12 +4757,12 @@ function compileImg(out,val,st,cc){const smp=new Map(),zones=new Set(),lines=[],
   const conv=(e,from,to)=>from===to?e:to==='col'?`vec3(${e})`:`lum(${e})`;
   const U=(n,pid)=>{const p=paramsOf(n).find(p=>p.id===pid),u=`u${n.id}_${pid}`;uni.set(u,{n,p});return u};
   const inp=(n,pid,to)=>{const l=G.links.find(l=>l.to.n===n.id&&l.to.s===pid);
-    if(l){const src=node(l.from.n);if(DEFS[src.type].glsl){const o=emit(src)?.[l.from.s];if(o)return conv(o.e,o.k,to)}
+    if(l){const src=node(l.from.n);if(DEFS[src.type].glsl&&!(src.type==='rend'&&zoned(src))){const o=emit(src)?.[l.from.s];if(o)return conv(o.e,o.k,to)}
       else{const u=`s${src.id}_${l.from.s}`;uni.set(u,{samp:[src.id,l.from.s]});return conv(u,'flt',to)}}
     const p=paramsOf(n).find(p=>p.id===pid);if(!p)return conv('0.','flt',to);return conv(U(n,pid),p.col?'col':'flt',to)};
   const emit=n=>{if(memo.has(n.id))return memo.get(n.id);if(busy.has(n.id)||!DEFS[n.type].glsl)return null;busy.add(n.id);
     const goM=n.type==='group'&&!n.mute&&G.nodes.some(x=>x.type==='gout'&&x.g===n.id&&x.mute);
-    const o=goM?Object.fromEntries(sockList(n,'out').map(s=>{const c=KK(s.k);return[s.id,{e:c==='col'?'vec3(0.)':'0.',k:c}]})):n.mute&&canMute(n)&&n.type!=='rend'&&n.type!=='cend'?Object.fromEntries(sockList(n,'out').map(s=>{const c=KK(s.k),src=n.type==='s2i'?null:passSock(n,s);return[s.id,{e:src?inp(n,src.id,c):(c==='col'?'vec3(0.)':'0.'),k:c}]})):n.type==='rend'?repeat(n):n.type==='cend'?curve(n):n.type==='fstart'?fzS(n):n.type==='fend'?fzE(n):n.type==='sampleat'?sampleAt(n):n.type==='blur'?blur(n):n.type==='sharpen'?sharpen(n):DEFS[n.type].glsl({n,p:n.p,t:nid=>{const nm='uImg'+nid;smp.set(nm,{kind:'img',nid});return nm},spec:()=>{const a='uSp'+n.id,h='uSh'+n.id;smp.set(a,{kind:'spec',nid:n.id});smp.set(h,{kind:'spech',nid:n.id});return[a,h]},cam:nid=>{const nm='uCam'+nid;smp.set(nm,{kind:'cam',nid});return nm},pv:k=>{const nm='uP'+n.id+'_'+k;smp.set(nm,{kind:'val',nid:n.id,k});return nm},in:(pid,to)=>inp(n,pid,to),from:(m,pid,to)=>inp(m,pid,to),u:pid=>U(n,pid),stop:i=>{const nm='uRs'+n.id+'_'+i;smp.set(nm,{kind:'stop',nid:n.id,i});return nm},dot:cc?.part??null,sharp,at:(pid,x,y,kd='flt')=>{const sv='q'+(k++),o='q'+(k++),b=new Map(memo);lines.push(`vec2 ${sv}=uv;uv=vec2(${x},${y});`);memo.clear();loops.forEach((v,key)=>memo.set(key,v));sharp++;lines.push(`${TY[kd]} ${o}=${inp(n,pid,kd)};uv=${sv};`);sharp--;memo.clear();b.forEach((v,key)=>memo.set(key,v));return o},nb:(pid,x,y)=>{const q='q'+(k++),b=new Map(memo),at0=lines.length;lines.push(`vec4 ${q}s=st,${q}d=sd;float ${q}c=gc,${q}r=gr,${q}j=(gr+${y}.)*uG.x+gc+${x}.;if(gc+${x}.>-.5&&gc+${x}.<uG.x-.5&&gr+${y}.>-.5&&${q}j<uG.y-.5){vec2 ${q}p=vec2(${q}j-floor((${q}j+.5)/uG.z)*uG.z+.5,floor((${q}j+.5)/uG.z)+.5)/uG.z;me=${q}p;st=texture2D(uSt,${q}p);sd=texture2D(uSd,${q}p);gc+=${x}.;gr+=${y}.;}uv=st.xy;`);memo.clear();loops.forEach((v,key)=>memo.set(key,v));const os=pid.map(p=>{const o='q'+(k++),e=inp(n,p,'flt');lines.push(`${o}=${e};`);return o});lines.splice(at0,0,`float ${os.join(',')};`);lines.push(`st=${q}s;sd=${q}d;gc=${q}c;gr=${q}r;me=vUV;uv=st.xy;`);memo.clear();b.forEach((v,key)=>memo.set(key,v));return os},k:kind=>{const nm='uK'+n.id+'_'+kind;smp.set(nm,{kind,nid:n.id});return nm},phase:f=>{if(!/^[us]\d+_\w+$/.test(f))return null;const nm='uH'+n.id;smp.set(nm,{kind:'phase',nid:n.id,src:uni.get(f)});return nm},v:(t,e)=>{const nm='v'+(k++);lines.push(`${TY[t]} ${nm}=${e};`);return{e:nm,k:t}}});
+    const o=goM?Object.fromEntries(sockList(n,'out').map(s=>{const c=KK(s.k);return[s.id,{e:c==='col'?'vec3(0.)':'0.',k:c}]})):n.mute&&canMute(n)&&n.type!=='rend'&&n.type!=='cend'?Object.fromEntries(sockList(n,'out').map(s=>{const c=KK(s.k),src=n.type==='s2i'?null:passSock(n,s);return[s.id,{e:src?inp(n,src.id,c):(c==='col'?'vec3(0.)':'0.'),k:c}]})):n.type==='rend'?repeat(n):n.type==='cend'?curve(n):n.type==='fstart'?fzS(n):n.type==='fend'?fzE(n):n.type==='sampleat'?sampleAt(n):n.type==='blur'?blur(n):n.type==='sharpen'?sharpen(n):DEFS[n.type].glsl({n,p:n.p,t:nid=>{const nm='uImg'+nid;smp.set(nm,{kind:'img',nid});return nm},rep:()=>{const nm='uRep'+n.id;smp.set(nm,{kind:'rep',nid:n.id});return nm},spec:()=>{const a='uSp'+n.id,h='uSh'+n.id;smp.set(a,{kind:'spec',nid:n.id});smp.set(h,{kind:'spech',nid:n.id});return[a,h]},cam:nid=>{const nm='uCam'+nid;smp.set(nm,{kind:'cam',nid});return nm},pv:k=>{const nm='uP'+n.id+'_'+k;smp.set(nm,{kind:'val',nid:n.id,k});return nm},in:(pid,to)=>inp(n,pid,to),from:(m,pid,to)=>inp(m,pid,to),u:pid=>U(n,pid),stop:i=>{const nm='uRs'+n.id+'_'+i;smp.set(nm,{kind:'stop',nid:n.id,i});return nm},dot:cc?.part??null,sharp,at:(pid,x,y,kd='flt')=>{const sv='q'+(k++),o='q'+(k++),b=new Map(memo);lines.push(`vec2 ${sv}=uv;uv=vec2(${x},${y});`);memo.clear();loops.forEach((v,key)=>memo.set(key,v));sharp++;lines.push(`${TY[kd]} ${o}=${inp(n,pid,kd)};uv=${sv};`);sharp--;memo.clear();b.forEach((v,key)=>memo.set(key,v));return o},nb:(pid,x,y)=>{const q='q'+(k++),b=new Map(memo),at0=lines.length;lines.push(`vec4 ${q}s=st,${q}d=sd;float ${q}c=gc,${q}r=gr,${q}j=(gr+${y}.)*uG.x+gc+${x}.;if(gc+${x}.>-.5&&gc+${x}.<uG.x-.5&&gr+${y}.>-.5&&${q}j<uG.y-.5){vec2 ${q}p=vec2(${q}j-floor((${q}j+.5)/uG.z)*uG.z+.5,floor((${q}j+.5)/uG.z)+.5)/uG.z;me=${q}p;st=texture2D(uSt,${q}p);sd=texture2D(uSd,${q}p);gc+=${x}.;gr+=${y}.;}uv=st.xy;`);memo.clear();loops.forEach((v,key)=>memo.set(key,v));const os=pid.map(p=>{const o='q'+(k++),e=inp(n,p,'flt');lines.push(`${o}=${e};`);return o});lines.splice(at0,0,`float ${os.join(',')};`);lines.push(`st=${q}s;sd=${q}d;gc=${q}c;gr=${q}r;me=vUV;uv=st.xy;`);memo.clear();b.forEach((v,key)=>memo.set(key,v));return os},k:kind=>{const nm='uK'+n.id+'_'+kind;smp.set(nm,{kind,nid:n.id});return nm},phase:f=>{if(!/^[us]\d+_\w+$/.test(f))return null;const nm='uH'+n.id;smp.set(nm,{kind:'phase',nid:n.id,src:uni.get(f)});return nm},v:(t,e)=>{const nm='v'+(k++);lines.push(`${TY[t]} ${nm}=${e};`);return{e:nm,k:t}}});
     busy.delete(n.id);memo.set(n.id,o);return o};
   function sampleAt(n){if(n.p.mode==='average'){/* the average over one dot is its own value */if(cc?.part!=null&&onDots(cc.part,[n.id,'color']))return{color:co(inp(n,'color','col'))};const P=k=>{const nm='uP'+n.id+'_'+k;smp.set(nm,{kind:'val',nid:n.id,k});return nm};return{color:co(`vec3(${P('r')},${P('g')},${P('b')})`)}}const X=inp(n,'x','flt'),Y=inp(n,'y','flt'),sv='q'+(k++),r='q'+(k++),before=new Map(memo);
     lines.push(`vec2 ${sv}=uv;uv=vec2(${X},${Y});`);memo.clear();loops.forEach((v,key)=>memo.set(key,v));
@@ -4428,6 +4945,7 @@ function setUni(P,mode){gl.uniform1f(P.t,VT);if(P.dt)gl.uniform1f(P.dt,DT/DTDIV)
     if(x.kind==='spec'||x.kind==='img'||x.kind==='cache'||x.kind==='cam'||x.kind==='txt'||x.kind==='dots'||x.kind==='mem'){gl.activeTexture(gl.TEXTURE0+u);gl.bindTexture(gl.TEXTURE_2D,x.kind==='spec'?specTex(x.nid):x.kind==='img'?imgTex(x.nid):x.kind==='cam'?camTex(x.nid):x.kind==='txt'?txtTex(x.nid).tex:x.kind==='mem'?MEM?.get(x.key)?.[MEMC].tex||blackTex():x.kind==='dots'?PARTS.get(node(x.nid)?.pair)?.out?.tex||blackTex():x.cur||null);gl.uniform1i(x.loc,u);u++;continue}const z=ZST.get(x.key);
     if(x.kind==='val'){gl.uniform1f(x.loc,PERC.get(x.nid)?.vals[x.k]??0);continue}
     if(x.kind==='stop'){const S=node(x.nid)?.stops,s=S?.[Math.min(x.i,S.length-1)];if(s)gl.uniform4f(x.loc,...hex(s.c),s.p);continue}
+    if(x.kind==='rep'){gl.uniform1f(x.loc,REP?.get(x.nid)||0);continue}
     if(x.kind==='t0'){gl.uniform1f(x.loc,inst.get(x.nid)?.t0||0);continue}
     if(x.kind==='time'){gl.uniform1f(x.loc,inst.get(x.nid)?.at?.(ATF)??0);continue}
     if(x.kind==='phase'){gl.uniform1f(x.loc,phaseOf(x.nid,x.src.samp?sampled(...x.src.samp):+x.src.n.p[x.src.p.id]));continue}
@@ -4453,16 +4971,18 @@ const FLAT=new Set();
 function flatZones(){const use=new Map();for(const Z of zprogs){const by=new Set();use.set(Z.key,{on:!readsUv(Z.P.body,by),by})}
   for(let ch=true;ch;){ch=false;for(const u of use.values())if(u.on&&[...u.by].some(z=>!use.get(z)?.on)){u.on=false;ch=true}}
   FLAT.clear();for(const[z,u]of use)if(u.on)FLAT.add(z)}
-function findBridges(){const memo=new Map();
+/* does anything that makes sound listen to this node? */
+function audibles(){const memo=new Map();
   const audible=id=>{if(memo.has(id))return memo.get(id);memo.set(id,false);const n=node(id);if(!n)return false;const d=DEFS[n.type];let r=false;
-    if(!d.glsl||d.hears)r=true;
+    if(!d.glsl||d.hears||zoned(n))r=true;
     else if(n.type==='gout')r=n.g!=null&&audible(n.g);
     else if(n.type==='fend'&&audible(n.pair))r=true;
     else if(d.build){if(n.type==='group'){const gi=G.nodes.find(x=>x.type==='gin'&&x.g===n.id);if(gi&&audible(gi.id))r=true}
       if(!r)r=G.links.some(l=>l.from.n===id&&audible(l.to.n))}
-    memo.set(id,r);return r};
+    memo.set(id,r);return r};return audible}
+function findBridges(){const audible=audibles();
   const seen=new Set(),out=[];
-  for(const l of G.links){const S=node(l.from.n);if(!S||DEFS[S.type].build||!DEFS[S.type].glsl)continue;const key=l.from.n+'.'+l.from.s,T=inst.get(l.to.n);if(seen.has(key)||!T||!(T.ins[l.to.s]||T.ap[l.to.s])||!audible(l.to.n))continue;seen.add(key);
+  for(const l of G.links){const S=node(l.from.n);if(!S||DEFS[S.type].build||!DEFS[S.type].glsl||zoned(S))continue;const key=l.from.n+'.'+l.from.s,T=inst.get(l.to.n);if(seen.has(key)||!T||!(T.ins[l.to.s]||T.ap[l.to.s])||!audible(l.to.n))continue;seen.add(key);
     const P=build(null,{n:l.from.n,s:l.from.s});if(P)out.push({n:l.from.n,s:l.from.s,...P})}
   return out}
 /* ---------- particles ----------
@@ -4510,10 +5030,11 @@ function runParts(size){const F=zfmt(),H=cfmt();if(!F.full)return;
       if(C.M.size&&(!i||reborn)){DTDIV=reborn?C.steps:1;for(const[k,P]of C.M)if(P)pass(P,C.mem.get(k)[1-C.mc]);DTDIV=C.steps;C.mc=MEMC=1-C.mc}C.cur=1-C.cur;C.fresh=false}DTDIV=1}
     pass(C.P[2],C.look);if(C.pic)prepC(C.pic,E.p.look==='surface'?1024:256,'out');if(grid&&(E.p.look==='lines'||E.p.look==='surface')){drawNet(C,E.p.look,cols,rows,count,size);continue}const lk=C.pic&&E.p.look==='picture'?2:E.p.look==='solid'?1:0;dots(Q.dot,C.out,lk,lk===2?(E.p.face==='forward'?1:0):-1)}
   gl.bindFramebuffer(gl.FRAMEBUFFER,null)}
-function runBridges(){const L=bridges.filter(B=>inst.get(B.n)?.outs[B.s]?.offset).slice(0,4096);if(!L.length)return;const T=percTarget(64);
-  L.forEach((B,i)=>{prepC(B,64,'out');gl.bindFramebuffer(gl.FRAMEBUFFER,T.fb);gl.viewport(i%64,i>>6,1,1);PXS=64;gl.useProgram(B.prog);gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.enableVertexAttribArray(B.a);gl.vertexAttribPointer(B.a,2,gl.FLOAT,false,0,0);setUni(B,'out');gl.drawArrays(gl.TRIANGLE_STRIP,0,4)});
+let REP=null; /* which repeat the number being read belongs to */
+function runBridges(){const L=bridges.flatMap(B=>[inst.get(B.n),...CPS.get(B.n)||[]].filter(I=>I?.outs[B.s]?.offset).map(I=>({B,I}))).slice(0,4096);if(!L.length)return;const T=percTarget(64);
+  L.forEach(({B,I},i)=>{REP=I.rep;prepC(B,64,'out');gl.bindFramebuffer(gl.FRAMEBUFFER,T.fb);gl.viewport(i%64,i>>6,1,1);PXS=64;gl.useProgram(B.prog);gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.enableVertexAttribArray(B.a);gl.vertexAttribPointer(B.a,2,gl.FLOAT,false,0,0);setUni(B,'out');gl.drawArrays(gl.TRIANGLE_STRIP,0,4)});REP=null;
   gl.bindFramebuffer(gl.FRAMEBUFFER,T.fb);gl.readPixels(0,0,64,Math.ceil(L.length/64),gl.RGBA,gl.UNSIGNED_BYTE,T.buf);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
-  L.forEach((B,i)=>inst.get(B.n).outs[B.s].offset.setTargetAtTime(unpackF(T.buf.subarray(i*4,i*4+4)),now(),0.015))}
+  L.forEach(({B,I},i)=>I.outs[B.s].offset.setTargetAtTime(unpackF(T.buf.subarray(i*4,i*4+4)),now(),0.015))}
 function renderImages(){if(!gl||GLOST)return;const outs=G.nodes.filter(n=>n.type==='imgout');
   if(imgDirty){imgDirty=false;PGEN++;progs.clear();samps.forEach(S=>{try{S.an.disconnect()}catch(e){}});samps.clear();
     bridges=findBridges();
