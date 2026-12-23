@@ -57,6 +57,7 @@ Node = {
   label?,                // custom title (rename)
   base?,                 // group nodes: the name it came with; clearing the title goes back to it
   mem?,                  // improv only: the moments it has learned
+  all?,                  // rend only: ids of the items that send every repeat (7.3)
   one?,                  // sockets set to carry one value: 'i' or 'o' + socket id (7.3c)
   mute?:1, col?:1, hid?:1, // muted, collapsed, unused sockets hidden (col and hid exclude each other)
   pair?,                 // zone partner: rstart<->rend, fstart<->fend, pstart<->pend
@@ -311,10 +312,10 @@ fl(e) = {e,k:'flt'}, co(e) = {e,k:'col'}
 
 **On sound.** A shader loop cannot run sound nodes, so the zone is unrolled: every node in the body gets one audio instance per repeat. The user still sees and edits one node.
 
-- **When:** a zone is unrolled (`soundZones`) if something that can be heard, or that needs audio values, reads its end, and either a node in the body or a wire into it carries sound, or Result is All. Otherwise nothing is copied and the zone stays a shader loop, also when a picture and a sound both read plain numbers from it.
+- **When:** a zone is unrolled (`soundZones`) if something that can be heard, or that needs audio values, reads its end, and either a node in the body or a wire into it carries sound, or an output sends every repeat. Otherwise nothing is copied and the zone stays a shader loop, also when a picture and a sound both read plain numbers from it.
 - **Instances:** the node's normal instance is repeat 0, and `CPS` maps the node id to the instances of repeats 1 and up. A setting changed on the node (`setP`) goes to all of them. Only what the end needs is built, starting from its inputs and working backward (`zoneBuild`). Something outside the body is shared. Zones inside zones multiply. A Feedback Zone inside a repeat keeps its own memory per repeat.
 - **Carrying:** repeat k reads item values from what repeat k−1 sent to the end. Repeat 0 reads the start's own inputs. **Iteration** is the constant k.
-- **Result** (menu on Repeat End): **Last** gives what the last repeat sent. **All** gives every repeat's result at once: sounds are mixed, and numbers become a chord in the Keyboard's channel form (32 channels: 1–31 are one repeat each, 0 is the last). Wired into the Frequency, Gate and Velocity of one String or Piano, that is up to 31 keys played independently. That is why Iterations stops at 31 for All.
+- **Last or every repeat:** each output of Repeat End is a circle or a diamond (7.3c). A circle, the default, gives what the last repeat sent. A diamond gives every repeat's result at once, as several values in one wire (32 channels: 1–31 are one repeat each, 0 is the last). Clicking switches it; the item ids of the diamonds are kept in `n.all` on Repeat End. It can be clicked once something that can be heard, or that needs audio values, reads the zone (`ZSEE`). Color outputs are always circles. While any output is a diamond, Iterations stops at 31. Wired into the Frequency, Gate and Velocity of one Piano, that is up to 31 keys played independently. Sounds of a diamond are also mixed in stereo (`I.flat`) for whatever takes one sound, so panning inside a loop survives. Older patches had a Result menu (Last, All) for the whole zone; `upgrade` turns All into diamonds.
 - **Math** would cost one worklet per node per repeat. Instead, constants are worked out while building (`numOf`), and the rest goes to `ps-maths`: one processor that runs a list of steps for all repeats, `{op, a, b, t, f, o}`, where an operand (A, B or the factor f) is a plain number `{n}`, an input `{i}` or an earlier step `{s}`. Steps are put into stages: a Math that has to wait for another node (Math → Filter → Math) goes into the next processor, or the wires would form a circle, which Web Audio delays or silences. Only a real loop is copied like any other node: Math whose value is worked out from itself in the repeat before (a running sum), and Math inside a Feedback Zone. Just looking at a value from the repeat before (the key below) is not a loop and stays in `ps-maths` (`uses`, `loops`). In the Talking Piano this is 92 % against 34 % of one core.
 - **Rebuilding:** wiring, muting, undo and loading rebuild the unrolled zones once, on the next tick (`zoneSoon`, `zoneSync`, only if `zoneSig` changed). Turning a setting does not rebuild.
 
@@ -322,16 +323,16 @@ fl(e) = {e,k:'flt'}, co(e) = {e,k:'col'}
 
 **The rule:** a node given several values does its job once for each of them, and Speakers mixes the result. An Oscillator given a chord plays the whole chord, and a Math, Envelope or Filter after it still treats each note on its own.
 
-- **Where they start:** Keyboard and Improvise (Frequency, Gate, and Velocity of wired-in notes), and Repeat End with Result set to All (numbers).
+- **Where they start:** Keyboard and Improvise (Frequency, Gate, and Velocity of wired-in notes), and every output of Repeat End that was switched to a diamond.
 - **Format:** one signal with more than 2 channels. Channels 1 and up are one value each, channel 0 is the newest. 1 or 2 channels keep meaning mono or stereo sound.
 - **How many (`widths`):** worked out on every `refresh` and on loading, before nodes are built. `WD` holds the count for each output, 0 for a single value. It follows wires through dots, groups, switches, Number and Feedback Zones until nothing changes. An output of a node that works once per value carries as many as its widest input.
 - **Once per value (`EACH`):** Oscillator, Noise, Filter, Delay, Envelope, Math, Quantize, Sound File, Index Switch. Math, Envelope and Sound File have a `many` build, one worklet that handles all channels. Filter and Delay work on all channels natively unless one of their settings carries several values. Everything else goes through `eachInst`: one instance per channel, split from the inputs and merged at the output. Panner runs once per Pan value and mixes to stereo. String reads all of its settings but Release and Pedal per note.
-- **Everything else** gets one value (`via`): a sound arrives as all channels but 0 mixed together (`mixOut`), a number as channel 0 (`oneOut`). Speakers, Reverb, Oscilloscope and Sound to Spectrogram take the mix. So do the groups Level, Distortion and Echo, whose Audio input has `mix:1`, because they should hear a chord as one sound.
+- **Everything else** gets one signal (`via`): a sound arrives as all channels but 0 mixed together (`mixOut`), a number as channel 0, the newest. Speakers, Reverb, Oscilloscope and Sound to Spectrogram take the mix. So do the groups Level, Distortion and Echo, whose Audio input has `mix:1`, because they should hear a chord as one sound.
 - **One sound added to many:** when Math adds, subtracts or mixes a single sound with several, the several are mixed first, or the single one would be heard once for each of them.
 - **Rebuilding:** each instance keeps `wsig` (`manySig`), a signature of what its wires carry. `refresh` rebuilds nodes whose signature changed, and reconnects wires whose `via` changed. Patches without several values are built exactly as before.
 - **Nodes copied by a Repeat Zone** take one value per input; the repeats are what makes them many.
-- **Look:** a socket that carries several values is a diamond (class `many`), on the output and on every input that uses all of them. All others are circles. Menu sockets are small squares.
-- **Click to switch:** clicking a diamond without dragging turns it into a circle, and that socket carries one value: the newest number, or the sounds mixed together. Clicking again brings all of them back. This is saved as `n.one`, a list like `["ifreq","oout"]` (side, then socket id), and can be undone. Dragging more than 5 px pulls a wire as usual. Sockets that only ever have one value do not react to a click.
+- **Look:** a socket that carries several values is a diamond (class `many`), on the output and on every input that uses all of them. All others are circles. A circle that can become a diamond (class `can`) shows a faint one while the mouse is over it. Menu sockets are small squares.
+- **Click to switch:** clicking a diamond without dragging turns it into a circle, and that socket carries only the newest value, number or sound alike (`oneOut`, channel 0). In a loop, the newest is the last repeat. Clicking again brings all of them back. This is saved as `n.one`, a list like `["ifreq","oout"]` (side, then socket id), and can be undone. Dragging more than 5 px pulls a wire as usual. Sockets that only ever have one value do not react to a click.
 
 ### 7.3a Curve Zone (`cstart` … `cend`)
 
@@ -416,7 +417,7 @@ Sound can be drawn as a picture, changed by any image node, and played again.
 **Talking Piano (example):** Sound File → Filter (High shelf, 1.5 kHz, +24 dB, since the overtones that carry consonants are quiet) → **Sound to Notes** → Keyboard → Piano (Hardness 1, Release 60 ms, Knock 0, Soundboard 0.15, Room 0) → Speakers. Sound to Notes is a group of ordinary nodes (template `notes`, only in this example, not in the Add menu). As code it would be:
 
 ```
-for i in 0..30:                                  # Repeat Zone, Result All
+for i in 0..30:                                  # Repeat Zone, outputs set to diamonds
   this, next = lowest * 2^(i/6), this * 1.0595   # Key Pitch: two piano keys per repeat, 62 keys, 110 Hz to 3.7 kHz
   thisKey = loudness(audio, this)                # Key Loudness: band pass, Level, times Sensitivity, square root
   nextKey = loudness(audio, next)
@@ -1364,7 +1365,7 @@ math:{name:'Math',cat:'Math',outs:[],params:[],rr:'type',dyn:(_,n)=>mathIO(n),
 - Flags: GLSL; virtual socket: 1; dynamic sockets
 - Outputs: `i` Iteration (flt)
 - Params:
-  - `iters` Iterations: 1 … 256 (31 while Result is All), default 32 [integer], wireable (flt)
+  - `iters` Iterations: 1 … 256 (31 while an output is a diamond), default 32 [integer], wireable (flt)
 - Menu description: Runs the nodes between Repeat Start and Repeat End many times, carrying values around the loop.
 - GLSL source:
 ```js
@@ -1372,20 +1373,19 @@ c=>{const o={i:fl(zoned(c.n)?c.rep():'0.')};itemsOf(c.n).forEach(it=>{const k=KK
 ```
 - Dynamic sockets source:
 ```js
-(its,n)=>({params:[F('iters','Iterations',1,node(n?.pair)?.p?.out==='all'?31:256,32,{int:1,u:'int'}),...its.map(it=>itemP('i',it))],outs:[...its.map(it=>['v'+it.id,it.name,it.k||'flt']),['i','Iteration','flt']]})
+(its,n)=>({params:[F('iters','Iterations',1,sendsAll(node(n?.pair))?31:256,32,{int:1,u:'int'}),...its.map(it=>itemP('i',it))],outs:[...its.map(it=>['v'+it.id,it.name,it.k||'flt']),['i','Iteration','flt']]})
 ```
 
 ### `rend` — Repeat End  (category: Utilities, width 210px)
 - Flags: GLSL; virtual socket: 1; dynamic sockets
 - Params:
-  - `out` Result: menu: last / all (default last), shown only when the zone works on sound or Result is All
 - GLSL source:
 ```js
 ()=>null
 ```
 - Dynamic sockets source:
 ```js
-its=>({params:[{...S('out','Result',['last','all'],'last'),when:(v,w,n)=>v('out')==='all'||ZSEE.has(n.id)},...its.map(it=>itemP('n',it))],outs:its.map(it=>['v'+it.id,it.name,it.k||'flt'])})
+its=>({params:its.map(it=>itemP('n',it)),outs:its.map(it=>['v'+it.id,it.name,it.k||'flt'])})
 ```
 
 ### `fstart` — Feedback Start  (category: Utilities, width 220px)
@@ -3015,7 +3015,7 @@ warpsnd:()=>TB('Warp',{ins:[{id:1,name:'Input',k:'sig',snd:1},si(2,'Warp by'),fr
 - Inputs: i1 `sig` Audio; i2 `flt` Lowest note = 110 (20…1000, log, Hz); i3 `flt` Threshold = 0.1 (0…1)
 - Outputs: o5 `flt` Frequency; o6 `flt` Gate; o7 `flt` Velocity
 - #4 `rstart` {"iters":31} items [{"id":1,"name":"Frequency","k":"flt"},{"id":2,"name":"Gate","k":"flt"},{"id":3,"name":"Velocity","k":"flt"},{"id":4,"name":"2 keys below","k":"flt"},{"id":5,"name":"1 key below","k":"flt"}] pair #5
-- #5 `rend` {"out":"all"} pair #4
+- #5 `rend` `all:[1,2,3]` pair #4
 - #6 `group` = template `keypitch`
 - #7 `group` = template `keyvol`
 - #8 `group` = template `keyvol`
@@ -4260,20 +4260,20 @@ function toggleMute(){const ns=[...new Set([...SEL].flatMap(id=>{const n=node(id
    A chord from a Keyboard, or all results of a Repeat Zone, travel as channels: 1 and up are one value each, 0 is the newest. A node that is given several values does its job once for each.
    WD says how many an output carries (0 for one). A node that can only use one sound gets them mixed, and one that can only use one number gets the newest */
 let WD=new Map(),INZ=new Set();const wdAll=(id,s)=>WD.get(id+'.'+s)||0;
-/* a click on a diamond makes it a circle: that socket carries one value, until it is clicked again */
+/* a click on a diamond makes it a circle: that socket carries only the newest value, until it is clicked again */
 const isOne=(id,d,s)=>!!node(id)?.one?.includes(d+s),wd=(id,s)=>isOne(id,'o',s)?0:wdAll(id,s),lw=l=>isOne(l.to.n,'i',l.to.s)?0:wd(l.from.n,l.from.s);
 const EACH=new Set(['osc','noise','filter','delayline','env','math','quant','sfile','idxsw']),THRU=new Set(['reroute','gin','gout','menusw','number','keyboard','improv','fstart','fend']);
 const linkTo=(id,s)=>G.links.find(l=>l.to.n===id&&l.to.s===s),wdIn=(id,s)=>{const l=linkTo(id,s);return l?lw(l):0};
 /* a sound, and not an on-off made from one */
 const tone=(id,s)=>{const n=node(id);return!!n&&!(n.type==='math'&&/ than$/.test(n.p.op))&&isSound(id,s)};
-function widths(){WD=new Map();INZ=new Set();const q=G.nodes.filter(n=>n.type==='keyboard'||n.type==='improv'||n.type==='rend'&&zoned(n)&&n.p.out==='all');if(!q.length)return;
+function widths(){WD=new Map();INZ=new Set();const q=G.nodes.filter(n=>n.type==='keyboard'||n.type==='improv'||n.type==='rend'&&zoned(n)&&sendsAll(n));if(!q.length)return;
   for(const S of ZON.keys())if(node(S))for(const k of zoneVary(node(S),()=>true))INZ.add(k);
   const most=(n,L)=>Math.max(0,...L.map(s=>wdIn(n.id,s))),ins=n=>sockList(n,'in').map(i=>i.id);
   const calc=(n,o)=>{if(o.k==='col'||o.k==='menu'||INZ.has('n'+n.id))return 0;const s=o.id,d=s.slice(1);
     if(n.mute&&canMute(n)){const i=passSock(n,o);return i?wdIn(n.id,i.id):0}
     if(n.type==='keyboard')return s==='note'?0:isDriven(n.id,'freq')||isDriven(n.id,'gate')?31:s==='vel'?wdIn(n.id,'vel'):10;
     if(n.type==='improv')return s==='playing'?0:10;
-    if(n.type==='rend')return zoned(n)&&n.p.out==='all'&&!isTone(n.id,s)?31:0;
+    if(n.type==='rend')return zoned(n)&&allOf(n,s)?31:0;
     if(n.type==='fstart')return s==='dt'?0:Math.max(wdIn(n.id,'i'+d),wdIn(n.pair,'n'+d));
     if(n.type==='fend')return Math.max(wdIn(n.id,'n'+d),wd(n.pair,s));
     if(n.type==='group'){const g=goutOf(n);return g&&!g.mute?wdIn(g.id,s):0}
@@ -4291,13 +4291,13 @@ const times=n=>INZ.has('n'+n.id)||n.mute&&canMute(n)?0:n.type==='pan'?wdIn(n.id,
 const takes=l=>{const n=node(l.to.n);if(!n||INZ.has('n'+n.id))return false;if(n.type==='group'){const it=n.io?.ins.find(i=>'i'+i.id===l.to.s);return!!it&&!it.mix&&!it.num}
   if(n.type==='string')return!['release','pedal'].includes(l.to.s);if(n.mute&&canMute(n))return true;return(THRU.has(n.type)||times(n)>0)&&!['glide','steps','index','vary','wait','length','speed','dec'].includes(l.to.s)||times(n)>0};
 /* what goes into this wire: everything ('all'), the sounds mixed together ('mix'), or only the newest value ('one') */
-const mixes=l=>lw(l)>0&&!takes(l)&&tone(l.from.n,l.from.s),via=l=>!wdAll(l.from.n,l.from.s)?'all':!lw(l)?tone(l.from.n,l.from.s)?'mix':'one':mixes(l)?'mix':'all';
+const mixes=l=>lw(l)>0&&!takes(l)&&tone(l.from.n,l.from.s),via=l=>!wdAll(l.from.n,l.from.s)?'all':!lw(l)?'one':mixes(l)?'mix':'all';
 const cutOut=(I,s,v)=>v==='mix'?mixOut(I,s):v==='one'?oneOut(I,s):I.outs[s];
 function oneOut(I,s){const F=I.single??={};if(!F[s]){const sp=ctx.createChannelSplitter(32),g=ctx.createGain();sp.connect(g,0);I.outs[s].connect(sp);I.list.push(sp,g);F[s]=g}return F[s]}
 function mixOut(I,s){const F=I.flat??={};if(!F[s]){const sp=ctx.createChannelSplitter(32),g=ctx.createGain();for(let c=1;c<32;c++)sp.connect(g,c);I.outs[s].connect(sp);I.list.push(sp,g);F[s]=g}return F[s]}
 /* a node is built again when what its wires carry changes */
 const manySig=n=>['group','gin','gout','reroute','menusw','keyboard','improv'].includes(n.type)?'':G.links.filter(l=>l.to.n===n.id&&lw(l)).map(l=>l.to.s+lw(l)+(mixes(l)?'m':'')).join()+(n.type==='fstart'||n.type==='fend'?itemsOf(n).map(i=>wdAll(n.id,'v'+i.id)).filter(Boolean).join('/'):times(n)?'x'+times(n)+G.links.filter(l=>l.to.n===n.id).map(l=>l.to.s):'');
-function paintMany(n){els.get(n.id)?.querySelectorAll('.sock[data-d]').forEach(e=>{const s=e.dataset.s;let on=false;if(WD.size){if(e.dataset.d==='o')on=wd(n.id,s)>0;else{const l=linkTo(n.id,s);on=!!l&&lw(l)>0&&takes(l)}}if(on!==e.classList.contains('many')){e.classList.toggle('many',on);if(on)e.title='Carries several values';else e.removeAttribute('title')}})}
+function paintMany(n){els.get(n.id)?.querySelectorAll('.sock[data-d]').forEach(e=>{const s=e.dataset.s;let on=false;const can=canOne(n.id,e.dataset.d,s);if(WD.size){if(e.dataset.d==='o')on=wd(n.id,s)>0;else{const l=linkTo(n.id,s);on=!!l&&lw(l)>0&&takes(l)}}e.classList.toggle('can',can&&!on);if(on!==e.classList.contains('many')){e.classList.toggle('many',on);if(on)e.title='Carries several values';else e.removeAttribute('title')}})}
 /* one running copy of a node per value, side by side in one wire. The ones that can do it in one go have their own `many` */
 function eachInst(n,R,W){const d=DEFS[n.type];if(d.many){const I=d.many(n,R,W);if(I)return I}
   const L=Array.from({length:W+1},()=>makeInst(n,true)),ins={},outs={},P=paramsOf(n);
@@ -4324,7 +4324,7 @@ function setC(n,I,p,v,init){const a=I.ap[p.id];if(a&&!(p.mod&&isDriven(n.id,p.id
 function setP(n,I,p,v,init){const was=n.p[p.id];n.p[p.id]=v;if(n.type==='ramp'&&p.sel)RAMPS.get(n.id)?.();if(p.sel)retitle(n);const a=I.ap[p.id];
   if(a&&!(p.mod&&isDriven(n.id,p.id))){const val=p.col?lumHex(v):p.map?p.map(v):v;if(init){a.cancelScheduledValues(0);a.value=val}else smooth(a,val)}
   if(p.sel){imgDirty=true;paintShown(n);if(n.type==='pstart'&&node(n.pair))paintShown(node(n.pair));if(!init)queueMicrotask(()=>{const el=els.get(n.id);if(el){colRows(el,!!n.col);drawWires()}})}
-  I?.set?.(p.id,v,init);if(ZC)zoneSet(n,p,v,init);if(n.type==='rend'&&p.id==='out'&&!init){const S=node(n.pair);queueMicrotask(()=>{if(S){if(v==='all'&&S.p.iters>31)S.p.iters=31;rerender(S)}refresh()})}
+  I?.set?.(p.id,v,init);if(ZC)zoneSet(n,p,v,init);
   if(n.type==='math'&&!init&&was!==v&&(p.id==='op'||p.id==='type')){if(p.id==='op'&&n.p.fac===facDef(was)&&facDef(v)!==facDef(was)){const f=paramsOf(n).find(q=>q.id==='fac');setP(n,I,f,facDef(v));showP(n,f)}if(mathPicks(n)&&p.id==='op')queueMicrotask(()=>{rebuildNode(n);refresh()})}
   if(p.sel&&!init){if(DEFS[n.type].rr===p.id)queueMicrotask(()=>{rebuildNode(n);refresh()});else if(n.type==='group')queueMicrotask(applyMenus)}}
 const VIA=new WeakMap();
@@ -4418,7 +4418,7 @@ function groupSel(){const ids=[...SEL].filter(id=>{const n=node(id);return vis(n
   for(const n of [gn,gi,go]){fillDefaults(n);inst.set(n.id,makeInst(n));renderNode(n)}
   nl.forEach(([a,b])=>addLink(a,b));SEL.clear();SEL.add(gn.id);paintVis();paintSel();refresh();toast('Grouped')}
 
-function refresh(){retype();soundZones();AUD=audioSet();const had=WD.size;widths();for(const n of [...G.nodes])if((n.type==='rstart'||n.type==='rend')&&!!inst.get(n.id)?.zn!==zoned(n))rebuildNode(n);for(const n of G.nodes)if(n.type==='rend')paintShown(n);for(const n of G.nodes)if(n.mute&&canMute(n)){const I=inst.get(n.id);if(I&&I.msig!==muteSig(n)){rebuildNode(n);imgDirty=true}}for(const n of G.nodes)if(n.type==='keyboard'){const I=inst.get(n.id);if(I?.ksig!=null&&I.ksig!==kbSig(n))rebuildNode(n)}for(const n of G.nodes)if(n.type==='math'){const I=inst.get(n.id);if(!I||n.mute)continue;if(I.silent===AUD(n.id)||I.snd!=null&&I.snd!==isSound(n.id,'value'))rebuildNode(n);else I.sync?.()}for(const n of [...G.nodes]){const I=inst.get(n.id);if(I&&!I.zn&&(I.wsig||'')!==manySig(n))rebuildNode(n);if(n.type==='improv')I?.sync?.()}if(had||WD.size){for(const l of G.links){const v=VIA.get(l);if(v&&v.v!==via(l)){wire(l,false);wire(l,true)}}G.nodes.forEach(paintMany)}for(const n of G.nodes)if(n.type==='time')inst.get(n.id)?.sync?.();for(const n of G.nodes)if(n.type==='math')CPS.get(n.id)?.forEach(I=>I.sync?.());zoneSync();
+function refresh(){const had=WD.size||ZSEE.size;retype();soundZones();AUD=audioSet();widths();for(const n of [...G.nodes])if((n.type==='rstart'||n.type==='rend')&&!!inst.get(n.id)?.zn!==zoned(n))rebuildNode(n);for(const n of G.nodes)if(n.mute&&canMute(n)){const I=inst.get(n.id);if(I&&I.msig!==muteSig(n)){rebuildNode(n);imgDirty=true}}for(const n of G.nodes)if(n.type==='keyboard'){const I=inst.get(n.id);if(I?.ksig!=null&&I.ksig!==kbSig(n))rebuildNode(n)}for(const n of G.nodes)if(n.type==='math'){const I=inst.get(n.id);if(!I||n.mute)continue;if(I.silent===AUD(n.id)||I.snd!=null&&I.snd!==isSound(n.id,'value'))rebuildNode(n);else I.sync?.()}for(const n of [...G.nodes]){const I=inst.get(n.id);if(I&&!I.zn&&(I.wsig||'')!==manySig(n))rebuildNode(n);if(n.type==='improv')I?.sync?.()}if(had||WD.size||ZSEE.size){for(const l of G.links){const v=VIA.get(l);if(v&&v.v!==via(l)){wire(l,false);wire(l,true)}}G.nodes.forEach(paintMany)}for(const n of G.nodes)if(n.type==='time')inst.get(n.id)?.sync?.();for(const n of G.nodes)if(n.type==='math')CPS.get(n.id)?.forEach(I=>I.sync?.());zoneSync();
   /* a group's menu offers the choices of whatever it is wired to inside */
   for(const n of G.nodes)if(n.type==='group')for(const it of n.io?.ins||[]){if(it.k!=='menu')continue;const s=els.get(n.id)?.querySelector(`select[data-p="i${it.id}"]`);if(s&&[...s.options].map(o=>o.value).join('|')!==menuOpts(n,it.id,it.v).join('|')){rerender(n);break}}
   applyMenus();paintBg();paintVis();imgDirty=true;markDriven();drawWires();commit();$('#empty').hidden=G.nodes.length>1}
@@ -4462,7 +4462,7 @@ function oldMixes(g){const at=i=>g.nodes.find(n=>n.id===i),NEW={darken:'minimum'
   for(const n of g.nodes.filter(n=>n?.type==='mixrgb')){const p=n.p||{};ids.add(n.id);n.type='math';n.p={type:'color',op:NEW[p.blend]||p.blend||'mix',a:p.a??MATHC.a,b:p.b??MATHC.b,fac:p.fac??.5}}
   for(const l of g.links){if(ids.has(l.from.n)&&l.from.s==='color')l.from.s='value';if(ids.has(l.to.n)&&l.to.s==='blend'){l.to.s='op';const i=at(l.from.n),G=i?.type==='gin'&&at(i.g),it=G&&G.io?.ins.find(x=>'i'+x.id===l.from.s);if(it){it.v=NEW[it.v]||it.v;const v=G.p?.[l.from.s];if(NEW[v])G.p[l.from.s]=NEW[v]}}}return g}
 /* brings a patch, a saved group or a copied piece from an older version up to date */
-function upgrade(g){for(const k in g?.sounds||{})if(!SNDS.has(k))SNDS.set(k,g.sounds[k]);const N=g?.nodes||[];if(!N.some)return g;for(const n of N)if(n?.type==='blur'&&n.p&&n.p.size!=null&&n.p.sizey==null)n.p.sizey=n.p.size;const has=f=>N.some(n=>n&&f(n)),fix=(f,k)=>{if(f)g=k(JSON.parse(JSON.stringify({...g,links:g.links||[]})))};
+function upgrade(g){for(const k in g?.sounds||{})if(!SNDS.has(k))SNDS.set(k,g.sounds[k]);const N=g?.nodes||[];if(!N.some)return g;for(const n of N)if(n?.type==='blur'&&n.p&&n.p.size!=null&&n.p.sizey==null)n.p.sizey=n.p.size;for(const n of N)if(n?.type==='rend'&&n.p&&'out'in n.p){if(n.p.out==='all'){const L=(N.find(x=>x?.id===n.pair)?.items||[]).filter(i=>i.k!=='col').map(i=>i.id);if(L.length)n.all=L}delete n.p.out}const has=f=>N.some(n=>n&&f(n)),fix=(f,k)=>{if(f)g=k(JSON.parse(JSON.stringify({...g,links:g.links||[]})))};
   fix(has(n=>n.type==='pgrip'),oldGrips);fix(has(n=>n.type==='crowd'),oldCrowds);fix(has(n=>n.type==='pmuscle'||n.type==='psprings'&&n.p?.wid==null&&n.p?.len!=null),oldMuscles);fix(has(isOldRamp),oldRamps);fix(has(n=>oldAny(g,n)),oldAnys);fix((g.nodes||[]).some(n=>n?.type==='mixrgb'),oldMixes);return g}
 /* saved copies of Smooth, Change and Map Range learn to take any type, and Freeze and the first Hold become today's Hold. Groups edited inside are left alone */
 const HOLDS={Freeze:'fstart fend math:greater than mixrgb',Hold:'fstart fend math:greater than math:less than math:multiply math:subtract math:multiply math:add'};
@@ -4496,6 +4496,8 @@ function load(g,keepView){g=upgrade(g);RAMPS.clear();closePresets();if(!keepView
    A picture repeats inside its shader. For sound, every node whose result depends on the repeat gets one more running copy per repeat, and the nodes on screen are repeat 0.
    Copies are made backwards from Repeat End, so only what is heard gets built. Groups and reroute dots are looked through, and Math on plain numbers (the pitch of repeat 7, say) is worked out here instead of running as sound.
    A context `x` says which repeat each zone is on: x.m maps a Repeat Start to its repeat number */
+/* the outputs of Repeat End that send every repeat (n.all, item ids). The others send the last one */
+const allOf=(E,s)=>!!E?.all?.includes(+s.slice(1)),sendsAll=E=>!!E?.all?.length;
 let ZON=new Map(),ZSEE=new Set(),ZC=null,ZDUE=false,ZT=0,PEER=null;const CPS=new Map();
 const zoned=n=>!!n&&(n.type==='rstart'?ZON.has(n.id):n.type==='rend'&&ZON.has(n.pair));
 const peer=n=>PEER?PEER(n.pair):inst.get(n.pair);
@@ -4515,15 +4517,15 @@ function zoneLead(E){const seen=new Set(),q=G.links.filter(l=>l.to.n===E.id).map
 /* a zone runs as sound when something that makes sound listens to it, and sound goes through it or it sends all its results */
 function soundZones(){const Z=G.nodes.flatMap(E=>{const S=E.type==='rend'&&node(E.pair);return S?.type==='rstart'?[[S,E]]:[]});ZON=new Map();ZSEE=new Set();if(!Z.length)return;
   const snd=Z.map(([S,E])=>{const V=zoneVary(S,()=>true),L=zoneLead(E);return itemsOf(S).some(i=>isSound(E.id,'v'+i.id))||[...L].some(id=>V.has('n'+id)&&!DEFS[node(id)?.type]?.glsl&&!['gin','gout','group','frame'].includes(node(id)?.type))});
-  for(let ch=true;ch;){ch=false;const heard=audibles();Z.forEach(([S,E],i)=>{if(ZON.has(S.id))return;const on=G.links.some(l=>l.from.n===E.id&&l.to.n!==S.id&&heard(l.to.n));if(on||snd[i])ZSEE.add(E.id);if(on&&(snd[i]||E.p.out==='all')){ZON.set(S.id,E.id);ch=true}})}}
+  for(let ch=true;ch;){ch=false;const heard=audibles();Z.forEach(([S,E],i)=>{if(ZON.has(S.id))return;const on=G.links.some(l=>l.from.n===E.id&&l.to.n!==S.id&&heard(l.to.n));if(on||snd[i])ZSEE.add(E.id);if(on&&(snd[i]||sendsAll(E))){ZON.set(S.id,E.id);ch=true}})}}
 function zoneInst(n,R){const I={zn:true,ins:{},ap:{},outs:{},msig:muteSig(n)};
   if(n.type==='rstart')I.outs.i=R.cs(0);
-  for(const it of itemsOf(n)){const v='v'+it.id;if(it.k==='col'){I.outs[v]=R.cs(0);continue}const g=I.outs[v]=R.gain(1);if(n.type==='rstart'){const c=R.cs(0);c.connect(g);I.ins['i'+it.id]=g;I.ap['i'+it.id]=c.offset}}return I}
-function zoneCount(S,E,v){return S.mute||E.mute?0:clamp(Math.round(v??(+S.p.iters||1)),1,E.p.out==='all'?31:256)}
+  for(const it of itemsOf(n)){const v='v'+it.id;if(it.k==='col'){I.outs[v]=R.cs(0);continue}const g=I.outs[v]=R.gain(1);if(n.type==='rstart'){const c=R.cs(0);c.connect(g);I.ins['i'+it.id]=g;I.ap['i'+it.id]=c.offset}else(I.flat??={})[v]=R.gain(1)}return I}
+function zoneCount(S,E,v){return S.mute||E.mute?0:clamp(Math.round(v??(+S.p.iters||1)),1,sendsAll(E)?31:256)}
 const zoneKill=()=>{if(!ZC)return;const Z=ZC;ZC=null;clearTimeout(ZT);Z.cut.forEach(f=>{try{f()}catch(e){}});CPS.forEach(L=>L.forEach(killInst));CPS.clear();Z.parts.forEach(x=>{try{x.port?.postMessage('__stop');x.stop?.()}catch(e){}try{x.disconnect()}catch(e){}})};
 const zoneSoon=()=>{if(ZDUE||!ZC)return;ZDUE=true;queueMicrotask(()=>{if(ZDUE&&ZC)zoneSync()})};
 /* only a change that matters to the copies builds them again */
-const zoneSig=Z=>JSON.stringify([[...ZON].map(([a,b])=>[a,b,node(b)?.p.out,!!node(a)?.mute,itemsOf(node(a)).map(i=>i.id+(i.k||''))]),Z.counts(),[...Z.seen].map(id=>{const n=node(id);return n?[id,n.type,n.mute?1:0,n.io?.ins.length]:id}),G.links.filter(l=>Z.seen.has(l.to.n)).map(l=>[l.from.n,l.from.s,l.to.n,l.to.s])]);
+const zoneSig=Z=>JSON.stringify([[...ZON].map(([a,b])=>[a,b,node(b)?.all?.join(),!!node(a)?.mute,itemsOf(node(a)).map(i=>i.id+(i.k||''))]),Z.counts(),[...Z.seen].map(id=>{const n=node(id);return n?[id,n.type,n.mute?1:0,n.io?.ins.length]:id}),G.links.filter(l=>Z.seen.has(l.to.n)).map(l=>[l.from.n,l.from.s,l.to.n,l.to.s])]);
 function zoneSync(){if(!ZON.size){ZDUE=false;zoneKill();return}if(ZC&&!ZDUE&&zoneSig(ZC)===ZC.sig)return;zoneKill();ZDUE=false;zoneBuild()}
 /* a setting changed: pass it on to the copies and work out the plain numbers again */
 function zoneSet(n,p,v,init){CPS.get(n.id)?.forEach(I=>setC(n,I,p,v,init));if(ZC.due)return;const Z=ZC;Z.due=true;queueMicrotask(()=>{Z.due=false;if(ZC!==Z)return;Z.fold();if(Z.counts()+''!==Z.was){clearTimeout(ZT);ZT=setTimeout(()=>{if(ZC===Z)zoneSync()},120)}})}
@@ -4547,7 +4549,7 @@ function zoneBuild(){const Z=ZC={cut:[],parts:[],seen:new Set()},VY=new Map(),CY
   const inNum0=(n,s,x)=>{const l=src(n.id,s);return l?numOf(l.from.n,l.from.s,x):0};
   const count=(S,x)=>zoneCount(S,node(S.pair),inNum(S,'iters',x)),every=(S,x)=>{const y=put(x,S.id),N=count(S,y);COUNT.set(S.id+'|'+y.k,[S.id,y]);return[N,y]};
   const zoneNum=(n,s,x)=>{const S=n.type==='rstart'?n:node(n.pair),E=node(S.pair),d=s.slice(1),y=put(x,S.id);if(n===S){const k=x.m.get(S.id)||0;return s==='i'?k:k?inNum(E,'n'+d,put(x,S.id,k-1)):inNum(S,'i'+d,y)}
-    const[N]=every(S,x);if(E.p.out==='all'&&N)return null;for(let k=0;k<N;k++)inNum(E,'n'+d,put(x,S.id,k));return N?inNum(E,'n'+d,put(x,S.id,N-1)):inNum(S,'i'+d,y)};
+    const[N]=every(S,x);if(allOf(E,s)&&N)return null;for(let k=0;k<N;k++)inNum(E,'n'+d,put(x,S.id,k));return N?inNum(E,'n'+d,put(x,S.id,N-1)):inNum(S,'i'+d,y)};
   /* where a sound comes from in this context: an output to connect */
   const join=(o,t)=>{if(!o||!t)return;if(o.L){if(t.trig){o.L.add(t.trig);Z.cut.push(()=>o.L.delete(t.trig))}return}
     if(t.B){const q=t.B.steps[t.k];if(o.B===t.B){q[t.s]={s:o.k};return}let i=t.B.from.indexOf(o);if(i<0){i=t.B.from.push(o)-1;if(o.B)o.B.to.push({o,t})}q[t.s]={i};return}
@@ -4560,13 +4562,13 @@ function zoneBuild(){const Z=ZC={cut:[],parts:[],seen:new Set()},VY=new Map(),CY
     if(n.mute&&canMute(n)){const o=sockList(n,'out').find(o=>o.id===s),i=o&&passSock(n,o);return i?inLive(n,i.id,x):null}
     if(n.type==='group'){const o=goutOf(n),l=o&&!o.mute&&src(o.id,s);return l?live(l.from.n,l.from.s,x):null}
     if(n.type==='gin'){const g=node(n.g),it=g?.io?.ins.find(i=>'i'+i.id===s);if(!it?.num)return inLive(g,s,x);const key=id+'.'+s+'|'+x.k;let c=MIX.get(key);if(!c){c=cst(0);c.offset.automationRate='k-rate';MIX.set(key,c);join(inLive(g,s,x),c.offset)}return c}
-    const I=copy(n,x);return I?.outs[s]?!I.rep&&wdAll(id,s)?tone(id,s)?mixOut(I,s):isOne(id,'o',s)?oneOut(I,s):I.outs[s]:I.outs[s]:null};
+    const I=copy(n,x);return I?.outs[s]?!I.rep&&wdAll(id,s)?isOne(id,'o',s)?oneOut(I,s):tone(id,s)?mixOut(I,s):I.outs[s]:I.outs[s]:null};
   const zoneLive=(n,s,x)=>{const S=n.type==='rstart'?n:node(n.pair),E=node(S.pair),d=s.slice(1),y=put(x,S.id);if(n===S){const k=x.m.get(S.id)||0;return s==='i'?null:k?inLive(E,'n'+d,put(x,S.id,k-1)):inLive(S,'i'+d,y)}
-    const key=mine('n'+E.id,y);if(!key)return inst.get(E.id)?.outs[s]||null;const k='z'+key+s;let g=MIX.get(k);if(!g){g=part(ctx.createGain());MIX.set(k,g);finish(S,E,d,x,g)}return g};
-  /* the zone's result: the last repeat, or all of them. Sounds are played together; numbers travel side by side in one wire, like the notes of a chord, with the last one also in front for inputs that take a single number */
-  const finish=(S,E,d,x,out)=>{const[N,y]=every(S,x);if(!N)return join(inLive(S,'i'+d,y),out);
-    if(E.p.out!=='all'){for(let k=0;k<N;k++){const l=src(E.id,'n'+d),z=put(y,S.id,k);if(l&&numOf(l.from.n,l.from.s,z)===null)live(l.from.n,l.from.s,z)}return join(inLive(E,'n'+d,put(y,S.id,N-1)),out)}
-    const all=Array.from({length:N},(_,k)=>inLive(E,'n'+d,put(y,S.id,k)));if(isTone(E.id,'v'+d))return all.forEach(o=>join(o,out));
+    const key=mine('n'+E.id,y);if(!key){const I=inst.get(E.id);return I?(wdAll(E.id,s)&&tone(E.id,s)?mixOut(I,s):I.outs[s])||null:null}const k='z'+key+s;let g=MIX.get(k);if(!g){g=part(ctx.createGain());MIX.set(k,g);finish(S,E,d,x,g)}return g};
+  /* the zone's result: the last repeat, or all of them. They travel side by side in one wire, like the notes of a chord, with the last one also in front for inputs that take a single value. Sounds are also mixed in `flat`, in stereo, for whatever takes one sound */
+  const finish=(S,E,d,x,out,flat)=>{const[N,y]=every(S,x);if(!N)return join(inLive(S,'i'+d,y),out);
+    if(!allOf(E,'v'+d)){for(let k=0;k<N;k++){const l=src(E.id,'n'+d),z=put(y,S.id,k);if(l&&numOf(l.from.n,l.from.s,z)===null)live(l.from.n,l.from.s,z)}return join(inLive(E,'n'+d,put(y,S.id,N-1)),out)}
+    const all=Array.from({length:N},(_,k)=>inLive(E,'n'+d,put(y,S.id,k)));const snd=isTone(E.id,'v'+d)||tone(E.id,'v'+d);if(snd){all.forEach(o=>join(o,flat||out));if(!flat)return}
     const m=part(ctx.createChannelMerger(32));all.forEach((o,k)=>join(o,{w:m,i:k+1}));join(all[N-1],{w:m,i:0});join(m,out)};
   /* which copy of a node this context means. Empty for the one on screen */
   const mine=(v,x)=>{const L=[...x.m].filter(([S])=>VY.get(S)?.has(v));return L.some(e=>e[1])?v+'|'+L.map(e=>e.join(':')).join(','):''};
@@ -4596,7 +4598,7 @@ function zoneBuild(){const Z=ZC={cut:[],parts:[],seen:new Set()},VY=new Map(),CY
       const outs=[...new Set(B.to.map(t=>t.o.k))];outs.forEach((k,i)=>B.steps[k].o=i);const N=outs.length;if(!N)continue;
       B.w=part(new AudioWorkletNode(ctx,'ps-maths',{numberOfInputs:Math.max(1,B.from.length),numberOfOutputs:N,outputChannelCount:outs.map(k=>B.steps[k].snd&&wide(B.to.find(t=>t.o.k===k).o.n)?2:1),channelCount:2,channelCountMode:'clamped-max',processorOptions:{steps:L,nums:B.nums}}))}
     for(const B of BANK.values())if(B.w){B.from.forEach((o,i)=>{if(!o.B)plug(o,0,B.w,i)});B.to.forEach(({o,t})=>{const i=B.steps[o.k].o;if(t.B){const j=t.B.from.indexOf(o);if(j>=0&&t.B.w&&!o.did?.has(t.B)){(o.did??=new Set()).add(t.B);plug(B.w,i,t.B.w,j)}}else if(t.w)plug(B.w,i,t.w,t.i);else plug(B.w,i,t,0)})}};
-  for(const[S,E]of ZON)for(const it of itemsOf(node(S)))if(it.k!=='col'&&G.links.some(l=>l.from.n===E&&l.from.s==='v'+it.id)){const I=inst.get(E);I.used=true;finish(node(S),node(E),''+it.id,X0,I.outs['v'+it.id])}
+  for(const[S,E]of ZON)for(const it of itemsOf(node(S)))if(it.k!=='col'&&G.links.some(l=>l.from.n===E&&l.from.s==='v'+it.id)){const I=inst.get(E);I.used=true;finish(node(S),node(E),''+it.id,X0,I.outs['v'+it.id],I.flat?.['v'+it.id])}
   seal();
   Z.counts=()=>{num=new Map();return[...COUNT.values()].map(([S,x])=>node(S)&&node(node(S).pair)?count(node(S),x):0)};Z.was=Z.counts()+'';
   Z.fold=()=>{num=new Map();for(const f of FOLD){const v=f.get();if(v!==null&&v!==f.v){f.v=v;f.put(v)}}};Z.sig=zoneSig(Z);imgDirty=true}

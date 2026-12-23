@@ -49,7 +49,7 @@ Tie the dots together with **Springs** and they turn into cloth, rope or a swimm
 
 - **Feedback Zone** feeds each step into the next. Blur and Sharpen in a loop grow maze-like patterns out of your camera picture.
 - **Repeat Zone** runs its nodes many times over. The Julia fractal example is built from plain Math nodes this way. It works on sound too: build something for one note, and the zone makes 31 of them.
-- **Wires can carry many values.** Wire a Keyboard into an Oscillator, hold a chord, and it plays every note. Each node does its job once per value. These sockets are drawn as diamonds. Click one to make it a circle that carries a single value, and click again to bring them all back.
+- **Wires can carry many values.** Wire a Keyboard into an Oscillator, hold a chord, and it plays every note. Each node does its job once per value. These sockets are drawn as diamonds. Click one to make it a circle that carries only the newest value, and click again to bring them all back. On a loop, the circle is the last repeat and the diamond is every repeat.
 - **Curve Zone** draws a line from equations made of nodes.
 
 | | |
