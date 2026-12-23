@@ -10,7 +10,7 @@ Wire nodes together and hear or see the result live. Everything is generated fro
 
 ### Edit sound as if it were a picture
 
-Wire a piano into **Blur** and its notes smear together. Wire it into **Transform** and slide it up to raise the pitch. **Mirror** it to swap high and low.
+Wire a piano into **Blur** and its notes smear together. Wire it into **Transform** and slide it up to raise the pitch. Turn up **Mirror** Y and the low notes get an upside-down copy up high.
 
 The app draws the sound as a picture of its pitches, lets any image node change that picture, then plays it back. The two nodes that do the converting are added for you when you connect the wire, and they stay visible, so you can see how it works.
 
