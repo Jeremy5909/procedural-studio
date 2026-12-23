@@ -34,7 +34,8 @@ What Procedural Studio should be, as decided by its author. Check every change a
 ## Groups
 
 - Build bigger things as groups that can be opened and changed. A plain node is fine when a group gains nothing.
-- The inside should be easy to follow: left to right, about five named steps, on one screen. Put details in smaller groups.
+- The inside should be easy to follow: left to right, about five named steps, on one screen. Put a frame around a part that has a name.
+- A part used once is a frame, so there are few layers to open. Use a group inside a group only when the part is used several times or is in the Add menu.
 - Inside a group, use an existing node when there is one for the job.
 - Instruments copy how the real one works. They are judged by ear, one at a time.
 - Randomness comes from noise. Don't use the trick of scrambling numbers with a sine.

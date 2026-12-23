@@ -233,7 +233,7 @@ All registered nodes are stopped and disconnected by `killInst`.
   - `uAT` = that time; `uTime` = visual time `VT`, which advances by the frame dt unless paused.
 - **Space** toggles pause: suspend/resume the context, and stop VT and zones.
 - **Oscillator and Time never jump when their speed changes.** Time keeps `b` (value) and `t0`, and `at(t) = b + (t − t0)·speed`; changing Speed first sets `b = at(now)`. With Speed wired, a perception pin reads it every frame and adds `speed·dt`. In images an Oscillator's phase is a uniform advanced once per frame by `freq·dt` when its frequency is the same over the whole picture (a setting or a sound); if the frequency varies per pixel, the phase is `(uAT − t0)·freq`.
-- **R** resets time: VT = 0; oscillators and Time nodes are rebuilt; Feedback Zones are cleared.
+- **R** resets: VT = 0; oscillators and Time nodes are rebuilt; Feedback Zones are cleared, all their values together before any of them runs again, also while paused. The toast says "Reset".
 - Any pointerdown or keydown resumes a context that is not paused (autoplay policy).
 
 ### 7.2 Image engine (shader compiler)
@@ -279,6 +279,7 @@ fl(e) = {e,k:'flt'}, co(e) = {e,k:'col'}
 - Cache textures are sized to the target being drawn. `prepC` renders the cache passes recursively before each draw. A size not used for 3 frames is freed, so resizing the window does not pile them up.
 - Each cache is drawn once per pass (`PASS`), however many nodes read it. Without this, a Sharpen draws everything before it twice, and a chain of them doubles at every step.
 - **Wide blurs run on a smaller picture** (`blurLevel`, `shrink`): when Size is one number for the whole picture and covers 12 pixels or more (for Blur, the smaller of its two sizes), the source is halved until it covers 6 to 12, and both passes run at that size. The result is within 5/255 of the full-size one away from the borders. A Size that varies over the picture stays at full size.
+- **A picture that a Blur or Sharpen reads is read from their copy by other nodes too** (`copied`), so everything before it is drawn once. This holds only where each pixel looks at its own place (`inPlace`): not inside a loop, a Sample, particles or a curve. It needs float or half float copies.
 - A cache of a Blur's output is the Blur's own texture, and a loop's picture is halved straight from the loop (`loopTex`), so neither is copied at full size first.
 
 **Per frame (`renderImages`):**
@@ -295,6 +296,7 @@ fl(e) = {e,k:'flt'}, co(e) = {e,k:'col'}
 - A pair of nodes created together, 520 px apart.
 - `rstart` has an **Iterations** input (`iters`, up to 256) and a list of float **values** (items). Each item has an input `i<id>` (its initial value) and an output `v<id>` (its current value). It also outputs `i` (the iteration index).
 - `rend` has inputs `n<id>` (the next value of each item) and outputs `v<id>` (the final value).
+- **A steady loop is drawn once and kept** (`repeatSteady`): 12 or more iterations, set by a plain number, and nothing in it that depends on time, the mouse, sound, a texture or a Feedback Zone. Each value gets a full float texture (`rz<id>_v<item>`). It is drawn again when one of its settings changes, at 512² at most while the setting is still moving, then at full size after 10 frames of rest.
 - **Compiled as a real GLSL loop:**
 
   ```glsl
@@ -322,6 +324,7 @@ fl(e) = {e,k:'flt'}, co(e) = {e,k:'col'}
 
 - **Where they start:** Keyboard (Frequency, Gate, and Velocity of wired-in notes), and every output of Repeat End that was switched to a diamond.
 - **Format:** one signal with more than 2 channels. Channels 1 and up are one value each, channel 0 is the newest. 1 or 2 channels keep meaning mono or stereo sound.
+- **Unused places:** a chord has room for more values than it holds. An unused place carries `NIL` (−1e-30): so close to zero that every node treats it as zero, and an Oscillator plays it as silence. Repeat End, a Keyboard and a note that is over all send it. Math and Quantize look for exactly this value and pass it on, so adding 50 to a chord does not turn the unused places into 50 Hz notes. A real 0 is still a value like any other.
 - **How many (`widths`):** worked out on every `refresh` and on loading, before nodes are built. `WD` holds the count for each output, 0 for a single value. It follows wires through dots, groups, switches, Number and Feedback Zones until nothing changes. An output of a node that works once per value carries as many as its widest input.
 - **Once per value (`EACH`):** Oscillator, Noise, Filter, Delay, Envelope, Math, Quantize, Sound File, Index Switch. Math, Envelope and Sound File have a `many` build, one worklet that handles all channels. Filter and Delay work on all channels natively unless one of their settings carries several values. Everything else goes through `eachInst`: one instance per channel, split from the inputs and merged at the output. Panner runs once per Pan value and mixes to stereo. String reads all of its settings but Release and Pedal per note.
 - **Everything else** gets one signal (`via`): a sound arrives as all channels but 0 mixed together (`mixOut`), a number as channel 0, the newest. Speakers, Reverb, Oscilloscope and Sound to Spectrogram take the mix. So do the groups Level, Distortion and Echo, whose Audio input has `mix:1`, because they should hear a chord as one sound.
@@ -379,8 +382,10 @@ End's output is a texture from the last step, so it may be wired back into the z
 **Images:**
 - Each item is a pair of full-resolution float textures (ping-pong), keyed `startId_itemId`, at the current render size. They are resized by copying when the size changes.
 - **One-pixel values:** each zone value is judged on its own. If nothing in its shader depends on `uv` or `uPx`, apart from reading other such values, it is the same everywhere and is stored at 1×1 with the same result (`readsUv`, `flatZones`). Inside a Sample, `uv` is one fixed point, so reading a memory picture at one spot still counts as one value. Start only emits the values that are used. This keeps Smooth and Hold cheap.
+- **Order:** a zone that reads another zone runs after it (`orderZones`; the values of one zone stay together). A zone that has already run this frame has swapped, so for another zone its "before" value is in the older texture (`zOld`). Without this, a zone that follows a moving point would join places from two different frames.
 - Each frame, for `steps` iterations, render every item's next state into the back texture (a `st` compile), then swap.
-- `uZI…` is the "init" flag: 1 on the first frame, so the shader uses the initial-value input instead of the texture.
+- `uZI…` is the "init" flag: 1 on the first frame, so the shader uses the initial-value input instead of the texture. If that input takes work (more than one expression), it sits inside an `if`, so later frames don't pay for it.
+- All values of one step share the same copies (Blur, Sharpen), drawn once per step (`STEP`).
 - Viewers read the current texture.
 
 **Sound:** per item, two `ps-loop` audio worklet nodes that share a buffer: one writes what End receives in a block of 128 samples, the other plays it from Start in the next block. Blocks are stamped with their number, so the step is always exactly one block, whichever node runs first. Do not use a `DelayNode` here except as a fallback without worklets: Chrome adds a block of its own to any loop through one, so the loop splits into two that take turns (Hold flips between two values, Count runs two counts, Smooth takes twice as long). For 50 ms after the node is built and after Reset, only the initial value comes out and the loop's own way back is silent; then the loop carries on from what it made of it. The browser sometimes skips a worklet for one block. The two sides notice this and use the last block again, because one block of silence would turn a held number into 0 for good.
@@ -511,9 +516,10 @@ Many menu entries are **groups built from basic nodes** rather than code (Append
 
 **Template helpers:**
 - `T(label, io, list, links, at)` (`at` is only a starting position) builds `{nodes, links}`: node 1 is the group, 2 is `gin`, 3 is `gout`, and `list` items become nodes 4… (inside group 1). In `links`, `'I'` = gin, `'O'` = gout, and numbers index `list`.
-- `TN(..., subs)` = `T`, plus nested **subgroups**: each `[listIndex+4, templateKey, inputValues?]` replaces a placeholder `{type:'group'}` node with a copy of that template (`nestTpl`). Ids are renumbered; the group's insides are re-parented.
+- `TN(..., subs)` = `T`, plus nested **subgroups**: each `[listIndex+4, templateKey, inputValues?]` replaces a placeholder `{type:'group'}` node with a copy of that template (`nestTpl`). Ids are renumbered; the group's insides are re-parented. With `F:` before the key, the copy is then opened up into a frame (`openUp`): its nodes move to the parent's level, wires that went through Group Input and Group Output are joined, a set value goes onto the one node that uses it (or into a Value or Color node in the frame when several do), and a Frame with the group's name goes around them. In examples a node type `T:key` places a group and `F:key` a frame.
+- **Group or frame:** a part used once is a frame. A part used several times stays a group, and so does everything in the Add menu.
 - `TB(label, io, {name: node}, 'a.out>b.in …', subs)` and `EB(…)` write a group or an example with named nodes instead of numbers.
-- Small templates are reused as subgroups:
+- Small templates for the parts of bigger ones:
   - `polar` (Radius, Angle from a center);
   - `polygon` and `star` (signed distance);
   - `edge` (soft edge from distance);
@@ -553,7 +559,9 @@ Many menu entries are **groups built from basic nodes** rather than code (Append
 5. **Column spacing:** 70 px plus 6 px per wire source, up to 120 px. Nodes are centered in their column.
 6. **Reroute dots only where needed:** each long wire is tested against every node box. It stays direct when it is clear; otherwise it goes through the farthest placeholder it can reach cleanly, and so on. A dot sits in the middle, right or left of its column, whichever keeps its wires clearest.
 
-**Tidy (L, or the main menu):** works on the selected nodes, or on everything at the current level if fewer than two are selected. It removes the existing reroute dots, lays out again, keeps the top-left corner in place, and resizes frames around the nodes they held. It is one undo step, and running it twice changes nothing.
+**Frames (`arrangeIn`):** what is in a frame is laid out on its own first. The frame then takes part in the layout around it as one block, with a row on its edge for every wire that enters or leaves. Frames can sit in frames. The box leaves 30 px at the sides and 60 px at the top, so frames never overlap other nodes.
+
+**Tidy (L, or the main menu):** works on the selected nodes, or on everything at the current level if fewer than two are selected. It removes the existing reroute dots, lays out again, keeps the top-left corner in place, and keeps every node in the frame it was in (the smallest one around it). A frame that is only partly selected stays as it is. It is one undo step, and running it twice changes nothing.
 
 ## 10. Mute (M) and bypass
 
@@ -624,6 +632,8 @@ Many menu entries are **groups built from basic nodes** rather than code (Append
 - **Making room (`makeRoom`):** like Blender, the inserted node then moves right until it is 50 px clear of the node before it, and the node after it, with everything downstream of that at this level, moves right until it is 50 px clear of the inserted node. Nothing moves if there is already room, or if the wire ran backwards. A frame moves along when all its nodes do, and otherwise gets wider. The nodes glide there in 180 ms (`slide`). It is part of the same undo step as the drop.
 
 **Wiring:**
+- **Math set to Add takes any number of inputs.** Below A and B is an empty socket. A wire dropped there becomes C, then D and so on (`n.items`), each with a × to remove it. They are added to B, for numbers, colors, sounds and chords alike. Picking another operation removes them.
+- **Group sockets:** an output with `when:[input id,[values]]` shows only while that menu input has one of the values, or while it is wired. An input with `as:<input id>` has no field and uses that other input while nothing is wired into it (pictures only).
 - Drag from any socket. A temporary wire follows the pointer. Clicking a diamond switches it between several values and one (7.3c).
 - Dropping on a compatible socket links it.
 - Dropping on a node body picks that node's first free compatible socket, or its first compatible one.
@@ -649,7 +659,7 @@ Many menu entries are **groups built from basic nodes** rather than code (Append
 - New nodes appear at the menu's world position.
 
 **Main menu (☰, top-right):**
-- New patch, Open…, Save, Save as…, Projects folder…, Save group to Custom, Tidy, Reset time.
+- New patch, Open…, Save, Save as…, Projects folder…, Save group to Custom, Tidy, Reset.
 - An **Examples** submenu where each example shows a name and a one-line description. It opens on the left, so its arrow (‹) is on the left of the word. The list starts level with the top of the menu and scrolls, always ending 12 px above the bottom of the window.
 - Loading an example replaces the patch, fits the view, resumes audio, and clicks the Start buttons of camera and mic nodes.
 
@@ -699,7 +709,7 @@ Many menu entries are **groups built from basic nodes** rather than code (Append
 | F2 or double-click the title | Rename |
 | Ctrl S / Ctrl Shift S / Ctrl O | Save project / save as / open project |
 | Space | Pause or play sound and visuals |
-| R | Reset time |
+| R | Reset |
 | Home | Fit view |
 | Escape | Close the shortcuts panel, or clear the selection |
 | Keyboard node focused | A W S E D F T G Y H U J K O L P ; ' play semitones 0–17; Z / X shift the octave |
@@ -736,7 +746,7 @@ On a Mac, Cmd works wherever Ctrl is listed, except Cmd H. Shortcuts are ignored
 - **Mouse:** x and y in 0…1 over a square region centered in the editor (y up), plus button (0/1). Available to shaders as `uMouse`.
 - **Keyboard node:** clickable on-screen keys plus the computer keyboard while focused. Outputs Frequency, Gate (0/1; it drops for 5 ms when a new note is played while one is held), Velocity and Note (MIDI number). Params are Velocity (how hard your own keys are struck, 0.7 like the Piano's default; wireable), Octave, Octaves (how many are shown, 1–8) and Glide (wireable). Z/X change the octave.
 - **Notes into the Keyboard:** it also takes Frequency, Gate and Velocity, one note or many (channels as in Chords, up to 31). Each sounding note lights its key, stronger the louder it is (`--v` = √velocity mixes orange into the key's color), and fades over about 60 ms so fast notes stay visible. The notes are passed on to the outputs, so a Keyboard can sit between anything that makes notes and an instrument. You can play along: your key takes a channel that is silent just then (from 31 down; if none is, the highest one) and is the newest note while held. A wired Frequency without a Gate counts as on. This part is the `ps-keys` worklet; a Keyboard with nothing wired into Frequency or Gate keeps its native 11 channels. `ksig` rebuilds the node when that changes.
-- **Chords:** with nothing wired in, the Keyboard's Frequency and Gate are 11-channel signals. Channel 0 is the newest held key. Channels 1–10 are one held key each, taking the channel that has been free the longest. See **Several values in one wire** (7.3c) for what other nodes do with them. While nothing is wired to its Gate, a key that is let go gets a negative frequency, which an Oscillator plays as silence; the last key stays, so a patch with only Frequency wired keeps sounding as with one note.
+- **Chords:** with nothing wired in, the Keyboard's Frequency and Gate are 11-channel signals. Channel 0 is the newest held key. Channels 1–10 are one held key each, taking the channel that has been free the longest. See **Several values in one wire** (7.3c) for what other nodes do with them. While nothing is wired to its Gate, the place of a key that is let go becomes unused (`NIL`), which an Oscillator plays as silence; the last key stays, so a patch with only Frequency wired keeps sounding as with one note.
 - **Camera:** a "Start camera" button. Uses `getUserMedia({video})`; each frame the video is drawn mirrored and cover-cropped into a 512×512 canvas and uploaded as a texture. Before it starts, or if access is refused, the node shows a message and outputs black. Camera and microphone stop as soon as their node is gone.
 - **Microphone:** a "Start microphone" button. Uses `getUserMedia` with echo cancellation, noise suppression and auto gain all off → MediaStreamSource → Signal output.
 - **Sound File:** an "Open sound" button and the sound's outline, filled up to where it is playing. Any format the browser can decode; an unreadable file leaves the node as it was and shows a toast. `ps-sample` plays it (1 or 2 channels, smooth interpolation between samples).
@@ -773,7 +783,7 @@ They are in [RULES.md](RULES.md).
 - Kaleidoscope, Transform, Mirror and Mandelbrot produce stable images.
 - An LFO wired into a Number shows a moving value.
 - The Mouse into a Number shows 0.5 at the center.
-- All examples load with no console errors. Node counts after loading, dots and group insides included: synth 93, talk 122, gen 131, julia 64, marble 27, tape 66, rd 24, swarm 132, curve 18, words 11, cloth 28, eel 62, mpaint 177, spectro 47.
+- All examples load with no console errors. Node counts after loading, dots, frames and group insides included: synth 94, talk 105, gen 150, julia 54, marble 75, tape 167, rd 24, hole 341, pendulum 736, ink 482, swarm 119, curve 18, words 11, cloth 28, eel 61, mpaint 172, spectro 45.
 - In every example and group: no overlapping nodes, no wire running right to left.
 - A Repeat Zone of 4 with Oscillator (220 · (Iteration + 1)) × 0.1 added onto a carried value plays 220, 440, 660 and 880 Hz at 0.1 each; Iterations 2 leaves the first two. In the Talking Piano, a speech recognizer hears "what your country can do for you".
 - Opening all examples twice does not raise the number of zone textures held.
@@ -810,7 +820,7 @@ Categories in order, with header colors: Input `#b4553e`, Signal `#2b8790`, Text
 - **Oscillator** — node `osc`. "A repeating wave, from very slow to high pitched: sine, square, saw or triangle." _(search words: osc sine sin wave square saw sawtooth triangle tri tone audio)_
 - **Noise** — node `noise`. "A random signal: white, pink or brown." _(search words: white pink brown static hiss rain rumble audio)_
 - **Smooth** — group template `smooth`. "Follows its input gradually over a set time." _(search words: smooth lag slew glide ease inductor follow)_
-- **Change** — group template `change`. "How fast its input is changing, per second." _(search words: change rate derivative differentiator speed velocity difference)_
+- **Change** — group template `change`. "How fast its input is changing, per second or across a picture." _(search words: change rate derivative differentiator speed velocity acceleration difference slope gradient edge steepness)_
 - **Hold** — group template `hold`. "Keeps its input as it was, either while Gate is on or until Gate turns on again." _(search words: hold freeze latch register sample and hold s&h grab stepped steps memory remember store pause still stop capture picture snapshot)_
 - **LFO** — group template `lfo`. "A slow repeating wave." _(search words: low frequency oscillator wobble vibrato tremolo modulate animate)_
 - **Clock** — group template `clock`. "Pulses at a tempo: a gate on every step, the phase through the step and a running step count." _(search words: clock tempo bpm beat pulse metronome rhythm tick trigger)_
@@ -836,7 +846,7 @@ Categories in order, with header colors: Input `#b4553e`, Signal `#2b8790`, Text
 - **Combine Color** — node `combcol`. "Builds a color from Red, Green and Blue, or Hue, Saturation and Value." _(search words: join merge rgb hsv channels)_
 
 ### Math
-- **Math** — node `math`. "Adds, mixes, blends and compares numbers, sounds and colors." _(search words: add subtract multiply divide power sine min max gain vca ring mix blend color mixer crossfade lerp screen overlay difference darken lighten dodge burn invert negative opposite)_
+- **Math** — node `math`. "Adds, mixes, blends and compares numbers, sounds and colors." _(search words: add subtract multiply divide power sine min max gain vca ring mix blend color mixer crossfade lerp screen overlay difference darken lighten dodge burn invert negative opposite distance length hypotenuse pythagoras)_
 - **Quantize** — node `quant`. "Snaps a 0–1 value to the notes of a scale, as a frequency and a note number." _(search words: quantize scale note pitch musical key snap pentatonic major minor midi)_
 - **Map Range** — group template `maprange`. "Remaps its input from one range to another." _(search words: remap rescale range normalize lerp)_
 
@@ -886,8 +896,9 @@ Categories in order, with header colors: Input `#b4553e`, Signal `#2b8790`, Text
 ### Transform
 - **Sample** — node `sampleat`. "Its Color input at one point (X, Y), or averaged over the whole image." _(search words: sample at coordinates uv lookup move average mean overall brightness whole image)_
 - **Transform** — group template `transform`. "Moves, rotates and stretches an image." _(search words: move offset translate rotate scale zoom stretch squash)_
-- **Warp** — group template `warp`. "Moves parts of its input by a second input: sideways in a picture, in time in a sound." _(search words: warp distort displace bend ripple melt marble wobble vibrato displacement wavy fm phase modulation)_
+- **Warp** — group template `warp`. "Moves parts of its input by a second input. A picture moves by color, toward bright parts or around them; a sound moves in time." _(search words: warp distort displace bend twirl swirl flow pinch ripple melt marble wobble vibrato displacement wavy fm phase modulation)_
 - **Sharpen** — node `sharpen`. "Brings out edges and fine detail in a color by pushing it away from its blurred surroundings." _(search words: sharpen crisp detail unsharp mask edges enhance)_
+- **Emboss** — group template `emboss`. "Lights a picture as if it had bumps. Without a Height, its own brightness is the height." _(search words: emboss bump relief light lighting shade shadow height map 3d gloss shiny)_
 - **Blur** — node `blur`. "Softens a color by averaging it with its surroundings, with Gaussian or even (Box) weighting." _(search words: blur soft smooth gaussian defocus glow bokeh)_
 - **Tile** — group template `tile`. "Repeats an image in a grid." _(search words: repeat grid tiles wrap)_
 - **Mirror** — group template `mirror`. "Mirrors an image left-right and/or top-bottom." _(search words: reflect flip symmetry)_
@@ -1117,7 +1128,7 @@ build(n,R){const io=itemsOf(n),I={ins:{},ap:{},outs:{}};
 - Dynamic sockets source:
 ```js
 (io,n)=>({ins:io.ins.filter(i=>i.k==='sig'||i.k==='vec').map(i=>['i'+i.id,i.name,i.k]),
-    params:io.ins.filter(i=>i.k!=='sig'&&i.k!=='vec').map(i=>Object.assign(i.k==='menu'?S('i'+i.id,i.name,menuOpts(n,i.id,i.v),i.v):i.k==='col'&&!i.any?C('i'+i.id,i.name,i.v||'#808080'):F('i'+i.id,i.name,i.min??-10,i.max??10,i.v??0,{k:i.k==='col'?'col':'flt',...(i.min!=null?{int:i.int,log:i.log,u:i.u,sym:i.sym,curve:i.curve}:{sym:1,curve:2}),...(secOf(i,n)?{sec:secOf(i,n)}:{})}),i.when?{when:v=>i.when[1].includes(v('i'+i.when[0]))}:{})),
+    params:io.ins.filter(i=>i.k!=='sig'&&i.k!=='vec'&&!i.as).map(i=>Object.assign(i.k==='menu'?S('i'+i.id,i.name,menuOpts(n,i.id,i.v),i.v):i.k==='col'&&!i.any?C('i'+i.id,i.name,i.v||'#808080'):F('i'+i.id,i.name,i.min??-10,i.max??10,i.v??0,{k:i.k==='col'?'col':'flt',...(i.min!=null?{int:i.int,log:i.log,u:i.u,sym:i.sym,curve:i.curve}:{sym:1,curve:2}),...(secOf(i,n)?{sec:secOf(i,n)}:{})}),i.when?{when:v=>i.when[1].includes(v('i'+i.when[0]))}:{})),
     outs:io.outs.map(o=>['o'+o.id,o.name,o.k])})
 ```
 
@@ -1291,16 +1302,19 @@ glsl(c){const f=c.v('flt',c.in('fac','flt')).e,m=c.p.interp;let e=`${c.stop(0)}.
 - Tables and helpers:
 ```js
 const UNARY=new Set(['absolute','square root','floor','fraction','sine','cosine','logarithm','hyperbolic tangent','round','ceiling','sign','exponent','tangent','clamp 0 to 1','smoothstep']);
-const MATH={add:'A+B',subtract:'A-B',multiply:'A*B',divide:'A/(abs(B)<1e-6?1e-6:B)',power:'pow(abs(A),B)',minimum:'min(A,B)',maximum:'max(A,B)',modulo:'mod(A,B)','less than':'(A<B?1.:0.)','greater than':'(A>B?1.:0.)',absolute:'abs(A)','square root':'sqrt(max(A,0.))',floor:'floor(A)',fraction:'fract(A)',sine:'sin(A)',cosine:'cos(A)',arctan2:'atan(A,B)',logarithm:'log(max(A,1e-6))','hyperbolic tangent':'th(A)',round:'floor(A+.5)',ceiling:'ceil(A)',sign:'sign(A)',exponent:'exp(min(A,80.))',tangent:'tan(A)','clamp 0 to 1':'clamp(A,0.,1.)',smoothstep:'smoothstep(0.,1.,A)','ping-pong':'(abs(B)<1e-6?0.:abs(B)-abs(mod(A,2.*abs(B))-abs(B)))',mix:'B',difference:'abs(A-B)',screen:'1.-(1.-A)*(1.-B)',overlay:'(A<.5?2.*A*B:1.-2.*(1.-A)*(1.-B))','soft light':'(1.-2.*B)*A*A+2.*B*A','color dodge':'min(A/max(1.-B,1e-4),1.)','color burn':'1.-min((1.-A)/max(B,1e-4),1.)'};
+const MATH={add:'A+B',subtract:'A-B',multiply:'A*B',divide:'A/(abs(B)<1e-6?1e-6:B)',power:'pow(abs(A),B)',minimum:'min(A,B)',maximum:'max(A,B)',modulo:'mod(A,B)','less than':'(A<B?1.:0.)','greater than':'(A>B?1.:0.)',absolute:'abs(A)','square root':'sqrt(max(A,0.))',distance:'length(vec2(A,B))',floor:'floor(A)',fraction:'fract(A)',sine:'sin(A)',cosine:'cos(A)',arctan2:'atan(A,B)',logarithm:'log(max(A,1e-6))','hyperbolic tangent':'th(A)',round:'floor(A+.5)',ceiling:'ceil(A)',sign:'sign(A)',exponent:'exp(min(A,80.))',tangent:'tan(A)','clamp 0 to 1':'clamp(A,0.,1.)',smoothstep:'smoothstep(0.,1.,A)','ping-pong':'(abs(B)<1e-6?0.:abs(B)-abs(mod(A,2.*abs(B))-abs(B)))',mix:'B',difference:'abs(A-B)',screen:'1.-(1.-A)*(1.-B)',overlay:'(A<.5?2.*A*B:1.-2.*(1.-A)*(1.-B))','soft light':'(1.-2.*B)*A*A+2.*B*A','color dodge':'min(A/max(1.-B,1e-4),1.)','color burn':'1.-min((1.-A)/max(B,1e-4),1.)'};
 /* Math on colors works on red, green and blue separately; a plain number counts for all three. Type only shows once a color is involved */
-const colorIn=n=>G.links.some(l=>l.to.n===n.id&&(l.to.s==='a'||l.to.s==='b')&&srcKind(n.id,l.to.s)==='col');
+const colorIn=n=>G.links.some(l=>l.to.n===n.id&&(l.to.s==='a'||l.to.s==='b'||/^i\d/.test(l.to.s))&&srcKind(n.id,l.to.s)==='col');
 /* Factor fades from A to the result. It shows for mixing and blending, and for simple arithmetic on colors */
 const TINT=['screen','overlay','soft light','color dodge','color burn'],MIXES=new Set(['mix',...TINT]),FADES=new Set(['add','subtract','multiply','divide','minimum','maximum','difference']);
 const facOn=n=>MIXES.has(n.p.op)||n.p.type==='color'&&FADES.has(n.p.op)||isDriven(n.id,'fac'),facDef=op=>op==='mix'?0.5:1;
 const MATHOPS={flt:['add','subtract','multiply','divide','mix',...Object.keys(MATH).filter(o=>!FADES.has(o)&&!MIXES.has(o)||['minimum','maximum','difference'].includes(o))]};MATHOPS.col=[...MATHOPS.flt,...TINT];
 /* on colors, A and B are each a color or a plain number, whichever was picked */
 const MATHC={a:'#e8643c',b:'#3c7ee8'},isPick=(n,s)=>n?.p?.type==='color'&&(n.p[s]==null?MIXES.has(n.p.op):typeof n.p[s]==='string'),MIO={};
-const mathIO=n=>{const k=n?.p?.type==='color'?'col':'flt',pa=isPick(n,'a'),pb=isPick(n,'b');return MIO[k+pa+pb]??={outs:[['value','Value',k]],params:[{...S('type','Type',['value','color'],'value'),when:(v,w,n)=>!!n&&!n.any&&(n.p?.type==='color'||n.p?.op==='mix'&&!w('a')&&!w('b')||colorIn(n))},S('op','Operation',MATHOPS[k],'add'),
+/* Add takes as many inputs as there are wires for it. The ones after A and B are n.items, and they are added to B */
+const adds=n=>n?.type==='math'&&n.p?.op==='add',extraOf=n=>adds(n)&&n.items||[];
+const mathIO=n=>{const M=mathAB(n),X=extraOf(n);return X.length?{...M,ins:X.map((it,i)=>['i'+it.id,String.fromCharCode(67+i%24),M.outs[0][2]])}:M};
+const mathAB=n=>{const k=n?.p?.type==='color'?'col':'flt',pa=isPick(n,'a'),pb=isPick(n,'b');return MIO[k+pa+pb]??={outs:[['value','Value',k]],params:[{...S('type','Type',['value','color'],'value'),when:(v,w,n)=>!!n&&!n.any&&(n.p?.type==='color'||n.p?.op==='mix'&&!w('a')&&!w('b')||colorIn(n))},S('op','Operation',MATHOPS[k],'add'),
   ...[['a','A',pa],['b','B',pb]].map(([id,l,c])=>{const o=id==='b'?{when:v=>!UNARY.has(v('op'))}:{};return c?C(id,l,MATHC[id],o):F(id,l,-10,10,0.5,{sym:1,curve:2,k,...o})}),F('fac','Factor',0,1,1,{u:'%',when:(v,w,n)=>!!n&&facOn(n)})]}};
 /* mixing colors starts from colors, not numbers */
 const greyHex=v=>'#'+Math.round(clamp(+v||0,0,1)*255).toString(16).padStart(2,'0').repeat(3);
@@ -1310,18 +1324,18 @@ function mathPicks(n){if(n.any||n.p.type!=='color'||!MIXES.has(n.p.op))return fa
 ```js
 math:{name:'Math',cat:'Math',outs:[],params:[],rr:'type',dyn:(_,n)=>mathIO(n),
   build(n,R){if(MATHOK){const snd=isSound(n.id,'value'),w=R.add(new AudioWorkletNode(ctx,'ps-math',{numberOfInputs:snd?2:0,numberOfOutputs:1,outputChannelCount:[snd?2:1],...(snd?{channelCount:2,channelCountMode:'clamped-max'}:{})})),ga=snd&&R.gain(1),gb=snd&&R.gain(1);if(snd){ga.connect(w,0,0);gb.connect(w,0,1)}let was='';
-      const I={snd,ins:snd?{a:ga,b:gb}:{},ap:{a:w.parameters.get('a'),b:w.parameters.get('b'),fac:w.parameters.get('fac')},outs:{value:w},set(id){if(id==='op')I.sync()},sync(){const m={op:n.p.op,fac:facOn(n)},k=m.op+m.fac;if(k!==was){was=k;w.port.postMessage(m)}},kill(){w.port.postMessage('__stop')}};return I}
+      const I={snd,ins:{...(snd?{a:ga,b:gb}:{}),...more(n,R,snd?gb:w.parameters.get('b'))},ap:{a:w.parameters.get('a'),b:w.parameters.get('b'),fac:w.parameters.get('fac')},outs:{value:w},set(id){if(id==='op')I.sync()},sync(){const m={op:n.p.op,fac:facOn(n)},k=m.op+m.fac;if(k!==was){was=k;w.port.postMessage(m)}},kill(){w.port.postMessage('__stop')}};return I}
     if(ctx.createScriptProcessor){const ca=R.cs(0),cb=R.cs(0),cf=R.cs(1),mg=R.add(ctx.createChannelMerger(3)),sp=R.add(ctx.createScriptProcessor(256,3,1)),z=R.gain(0);let f=MOPS.add;
       ca.connect(mg,0,0);cb.connect(mg,0,1);cf.connect(mg,0,2);mg.connect(sp);sp.connect(z);z.connect(ctx.destination);
       sp.onaudioprocess=e=>{const A=e.inputBuffer.getChannelData(0),B=e.inputBuffer.getChannelData(1),F=e.inputBuffer.getChannelData(2),t=facOn(n),O=e.outputBuffer.getChannelData(0);for(let k=0;k<O.length;k++){let v=f(A[k],B[k]);if(t)v=A[k]+(v-A[k])*F[k];O[k]=v===v&&Math.abs(v)!==Infinity?v:0}};
-      return{ap:{a:ca.offset,b:cb.offset,fac:cf.offset},outs:{value:sp},set(id,v){if(id==='op')f=MOPS[v]||MOPS.add},kill(){sp.onaudioprocess=null}}}
+      return{ins:more(n,R,cb.offset),ap:{a:ca.offset,b:cb.offset,fac:cf.offset},outs:{value:sp},set(id,v){if(id==='op')f=MOPS[v]||MOPS.add},kill(){sp.onaudioprocess=null}}}
     const ca=R.cs(0),cb=R.cs(0),neg=R.gain(-1),mul=R.gain(0),out=R.gain(1);mul.connect(out);
     const re=op=>{[ca,cb,neg].forEach(x=>{try{x.disconnect()}catch(e){}});
       if(op==='add'){ca.connect(out);cb.connect(out)}else if(op==='subtract'){ca.connect(out);cb.connect(neg);neg.connect(out)}else if(op==='multiply'){ca.connect(mul);cb.connect(mul.gain)}};
-    return{ap:{a:ca.offset,b:cb.offset},outs:{value:out},set(id,v){if(id==='op')re(v)}}},
-  many(n,R,W){if(!MATHOK)return null;const w=R.add(new AudioWorkletNode(ctx,'ps-math',{numberOfInputs:3,numberOfOutputs:1,outputChannelCount:[W+1]})),ins={},ap={};['a','b','fac'].forEach((k,i)=>{(ins[k]=R.gain(1)).connect(w,0,i);ap[k]=w.parameters.get(k)});let was='';
+    return{ins:more(n,R,cb.offset),ap:{a:ca.offset,b:cb.offset},outs:{value:out},set(id,v){if(id==='op')re(v)}}},
+  many(n,R,W){if(!MATHOK)return null;const X=extraOf(n),w=R.add(new AudioWorkletNode(ctx,'ps-math',{numberOfInputs:3+X.length,numberOfOutputs:1,outputChannelCount:[W+1]})),ins={},ap={};['a','b','fac'].forEach((k,i)=>{(ins[k]=R.gain(1)).connect(w,0,i);ap[k]=w.parameters.get(k)});X.forEach((it,i)=>(ins['i'+it.id]=R.gain(1)).connect(w,0,3+i));let was='';
     const I={snd:isSound(n.id,'value'),ins,ap,outs:{value:w},set(id){if(id==='op')I.sync()},sync(){const m={op:n.p.op,fac:facOn(n)},k=m.op+m.fac;if(k!==was){was=k;w.port.postMessage(m)}},kill(){w.port.postMessage('__stop')}};return I},
-  glsl(c){const col=c.p.type==='color',k=col?'col':'flt',A=c.v(k,c.in('a',k)).e,B=c.v(k,c.in('b',k)).e,t=facOn(c.n)?c.v('flt',c.in('fac','flt')).e:null,f=x=>{const e=`(${MATH[c.p.op].replace(/A/g,A+x).replace(/B/g,B+x)})`;return t?`mix(${A+x},${e},${t})`:e};return{value:col?co(`vec3(${['.x','.y','.z'].map(f).join()})`):fl(f(''))}}}
+  glsl(c){const col=c.p.type==='color',k=col?'col':'flt',A=c.v(k,c.in('a',k)).e,B=c.v(k,[c.in('b',k),...extraOf(c.n).map(it=>c.in('i'+it.id,k))].join('+')).e,t=facOn(c.n)?c.v('flt',c.in('fac','flt')).e:null,f=x=>{const e=`(${MATH[c.p.op].replace(/A/g,A+x).replace(/B/g,B+x)})`;return t?`mix(${A+x},${e},${t})`:e};return{value:col?co(`vec3(${['.x','.y','.z'].map(f).join()})`):fl(f(''))}}}
 ```
 
 ### `rstart` — Repeat Start  (category: Utilities, width 210px)
@@ -1410,9 +1424,9 @@ its=>({params:its.map(it=>itemP('n',it)),outs:its.map(it=>['v'+it.id,it.name,it.
 ```js
 build(n,R){const sig=kbSig(n),hush=sig.includes('!'),slide=sig.includes('~');if(MATHOK&&/freq|gate/.test(sig))return kbThru(n,R,sig);
     const vc=R.cs(+n.p.vel),vg=R.gain(1);vc.connect(vg);const gd=probe(R,n.p.glide),f=R.cs(mtof(60)),g=R.cs(0),nt=R.cs(60),held=[],NV=10,mf=R.add(ctx.createChannelMerger(NV+1)),mg=R.add(ctx.createChannelMerger(NV+1));let el=null,turn=0;f.connect(mf,0,0);g.connect(mg,0,0);
-    const vo=Array.from({length:NV},(_,i)=>{const hz=hush&&!i?mtof(60):0,a=R.cs(hz),b=R.cs(0);a.connect(mf,0,i+1);b.connect(mg,0,i+1);return{f:a.offset,g:b.offset,k:null,t:0,hz,on:!!hz}});let last=vo[0],heard=mtof(60);
+    const vo=Array.from({length:NV},(_,i)=>{const hz=hush&&!i?mtof(60):0,a=R.cs(hz||NIL),b=R.cs(0);a.connect(mf,0,i+1);b.connect(mg,0,i+1);return{f:a.offset,g:b.offset,k:null,t:0,hz,on:!!hz}});let last=vo[0],heard=mtof(60);
     /* without Gate, only held keys sound, and the last one stays */
-    const still=()=>{if(!hush)return;const t=now(),any=vo.some(v=>v.k!==null);for(const v of vo){const on=any?v.k!==null:v===last;if(on!==v.on){v.on=on;v.f.cancelScheduledValues(t);v.f.setValueAtTime(on?v.hz:-v.hz,t)}}};
+    const still=()=>{if(!hush)return;const t=now(),any=vo.some(v=>v.k!==null);for(const v of vo){const on=any?v.k!==null:v===last;if(on!==v.on){v.on=on;v.f.cancelScheduledValues(t);v.f.setValueAtTime(on?v.hz:NIL,t)}}};
     const press=k=>{const free=vo.filter(v=>v.k===null),v=(free.length?free:vo).reduce((a,b)=>b.t<a.t?b:a),t=now(),busy=v.k!==null;v.k=k;v.t=++turn;v.g.cancelScheduledValues(t);if(busy)v.g.setValueAtTime(0,t);const hz=mtof(kbLow(n)+k),gt=!slide?0:isDriven(n.id,'glide')?gd.val():+n.p.glide;v.f.cancelScheduledValues(t);v.f.setValueAtTime(gt>0.001?heard:hz,t);if(gt>0.001)v.f.setTargetAtTime(hz,t,gt/3);v.hz=heard=hz;v.on=true;last=v;v.g.setValueAtTime(1,t+0.005);still()};
     const lift=k=>{const t=now();for(const v of vo)if(k==null||v.k===k){v.k=null;v.t=++turn;v.g.cancelScheduledValues(t);v.g.setValueAtTime(0,t)}still()};
     const paint=()=>el?.querySelectorAll('[data-k]').forEach(k=>k.classList.toggle('on',held.includes(+k.dataset.k)));
@@ -1930,15 +1944,14 @@ Each is a group node with its Group Input (IN) and Group Output (OUT) and the no
 - Links: IN.i1→#4.i1, #11.out→#6.a, #4.v1→#6.b, #4.dt→#7.a, #13.out→#7.b, #7.value→#8.a, #6.value→#9.a, #8.value→#9.b, #12.out→#10.a, #9.value→#10.b, #10.value→#5.n1, #10.value→OUT.o3, IN.i1→#11.in, #4.v1→#12.in, IN.i2→#13.in
 
 ### `change` — Change
-- Inputs: i1 `flt` *any* Value = 0 (-10…10)
-- Outputs: o2 `flt` *any* Rate
-- #4 `fstart` items [{"id":1,"name":"Previous","k":"flt","any":1}] pair #5
-- #5 `fend` pair #4
-- #6 `math` *any* {"op":"subtract"}
-- #7 `math` *any* {"op":"divide"}
-- #8 `reroute`
-- #9 `reroute`
-- Links: IN.i1→#4.i1, #8.out→#5.n1, #8.out→#6.a, #4.v1→#6.b, #6.value→#7.a, #9.out→#7.b, #7.value→OUT.o2, IN.i1→#8.in, #4.dt→#9.in
+Over is Time or Picture. Over Time, Rate is the change per second. Over a Picture, Rate is how steep the brightness is, and X and Y are its slope to the right and upward. X, Y and Distance show only for Picture.
+
+Written with `TB`:
+```js
+change:()=>TB('Change',{ins:[fr(1,'Value',0,-10,10,{any:1}),mi(3,'Over','Time'),fr(4,'Distance',0.004,0.0005,0.1,{curve:2,when:[3,['Picture']]})],outs:[{...fo(2,'Rate'),any:1},{...fo(5,'X'),when:[3,['Picture']]},{...fo(6,'Y'),when:[3,['Picture']]}]},{
+  Z:{type:'fstart',items:[{id:1,name:'Previous',k:'flt',any:1}],pair:'E'},E:{type:'fend',pair:'Z'},d:{...op('subtract'),any:1},r:{...op('divide',{},'Per second'),any:1},s:{type:'group'},m:{...MSW(0,0,['Time','Picture']),any:1}},`
+  I.i1>Z.i1 I.i1>E.n1 I.i1>d.a Z.v1>d.b d.value>r.a Z.dt>r.b I.i1>s.i1 I.i4>s.i2 r.value>m.i1 s.o5>m.i2 I.i3>m.menu m.out>O.o2 s.o3>O.o5 s.o4>O.o6`,[['s','F:slope']]),
+```
 
 ### `holdsnd` — Hold, while a sound is wired in
 - Inputs: i1 `sig` *any* *snd* Value; i2 `flt` Gate = 0 (0…1); i4 `menu` Hold = "while on"
@@ -2016,7 +2029,7 @@ Each is a group node with its Group Input (IN) and Group Output (OUT) and the no
 - Outputs: o9 `sig` Signal
 - #4 `string` {"how":"hammer"}
 - #5 `math` {"op":"multiply"}
-- #6 `group` “Knock” = template `burst`
+- #6 frame “Knock” = template `burst`, opened up
 - #7 `math` {"op":"add"}
 - #8 `reverb` “Soundboard” {"type":"soundboard","size":0.5,"mix":0.75}
 - #9 `reverb` “Room” {"type":"room","size":1.6,"mix":0.12}
@@ -2031,7 +2044,7 @@ Each is a group node with its Group Input (IN) and Group Output (OUT) and the no
 - Outputs: o11 `sig` Signal
 - #4 `string` {"how":"pluck","wire":"steel","det":0.6}
 - #5 `math` {"op":"multiply"}
-- #6 `group` “Pick click” = template `burst` {"i3":"bandpass","i4":3200,"i7":0.8,"i5":0.012}
+- #6 frame “Pick click” = template `burst`, opened up {"i3":"bandpass","i4":3200,"i7":0.8,"i5":0.012}
 - #7 `math` {"op":"add"}
 - #8 `reverb` “Body” {"type":"guitar","size":0.5,"mix":0.8}
 - #9 `reverb` “Room” {"type":"room","size":1.2,"mix":0.1}
@@ -2072,7 +2085,7 @@ Each is a group node with its Group Input (IN) and Group Output (OUT) and the no
 ### `match` — Color Match
 - Inputs: i1 `col` Color = "#000000"; i2 `col` Target = "#ff3030"; i3 `flt` Tolerance = 0.3 (0…1)
 - Outputs: o4 `flt` Factor
-- #4 `group` “Color Distance” = template `cdist`
+- #4 frame “Color Distance” = template `cdist`, opened up
 - #5 `math` “÷ Tolerance” {"op":"divide"}
 - #6 `math` “1 − Distance” {"op":"subtract","a":1}
 - #7 `math` “At least 0” {"op":"maximum","b":0}
@@ -2081,13 +2094,13 @@ Each is a group node with its Group Input (IN) and Group Output (OUT) and the no
 ### `locate` — Find Position
 - Inputs: i1 `flt` Factor = 0 (0…1); i2 `flt` Smallest = 0.002 (0…0.5, curve 3)
 - Outputs: o3 `flt` X; o4 `flt` Y; o5 `flt` Amount; o6 `flt` Found
-- #4 `group` “Weight by Brightness” = template `weigh`
+- #4 frame “Weight by Brightness” = template `weigh`, opened up
 - #5 `sampleat` “Average” {"mode":"average"}
 - #6 `sepcol` {"mode":"rgb"}
 - #7 `math` “Middle X” {"op":"divide"}
 - #8 `math` “Middle Y” {"op":"divide"}
 - #9 `math` “Found?” {"op":"greater than"}
-- #10 `group` “Keep Last” = template `keep`
+- #10 frame “Keep Last” = template `keep`, opened up
 - #34 `reroute`
 - #35 `reroute`
 - Links: IN.i1→#4.i1, #4.o2→#5.color, #5.color→#6.color, #6.r→#7.a, #6.b→#7.b, #6.g→#8.a, #6.b→#8.b, #6.b→#9.a, IN.i2→#9.b, #7.value→#10.i1, #8.value→#10.i2, #9.value→#10.i3, #10.o4→OUT.o3, #10.o5→OUT.o4, #35.out→OUT.o5, #9.value→OUT.o6, #6.b→#34.in, #34.out→#35.in
@@ -2137,16 +2150,14 @@ Each is a group node with its Group Input (IN) and Group Output (OUT) and the no
 - #4 `coords`
 - #5 `math` {"op":"subtract"}
 - #6 `math` {"op":"subtract"}
-- #7 `math` {"op":"power","b":2}
-- #8 `math` {"op":"power","b":2}
-- #9 `math` {"op":"add"}
-- #10 `math` {"op":"square root"}
-- #11 `math` {"op":"arctan2"}
-- #12 `math` “Degrees → radians” {"op":"multiply","b":0.0174533}
-- #13 `math` {"op":"subtract"}
-- #14 `reroute`
-- #15 `reroute`
-- Links: #4.x→#5.a, #14.out→#5.b, #4.y→#6.a, IN.i2→#6.b, #5.value→#7.a, #6.value→#8.a, #7.value→#9.a, #8.value→#9.b, #9.value→#10.a, #6.value→#11.a, #5.value→#11.b, IN.i3→#12.a, #11.value→#13.a, #15.out→#13.b, #10.value→OUT.o4, #13.value→OUT.o5, IN.i1→#14.in, #12.value→#15.in
+- #7 `math` {"op":"distance"}
+- #8 `math` {"op":"arctan2"}
+- #9 `math` “Degrees → radians” {"op":"multiply","b":0.0174533}
+- #10 `math` {"op":"subtract"}
+- #11 `reroute`
+- #12 `reroute`
+- #13 `reroute`
+- Links: #4.x→#5.a, #11.out→#5.b, #4.y→#6.a, #12.out→#6.b, #5.value→#7.a, #6.value→#7.b, #6.value→#8.a, #5.value→#8.b, IN.i3→#9.a, #8.value→#10.a, #13.out→#10.b, #7.value→OUT.o4, #10.value→OUT.o5, IN.i1→#11.in, IN.i2→#12.in, #9.value→#13.in
 
 ### `polygon` — Polygon
 - Inputs: i1 `flt` Radius = 0 (0…2); i2 `flt` Angle = 0 (-7…7); i3 `flt` Size = 0.25 (0…1); i4 `flt` Sides = 5 (3…16, integer)
@@ -2226,14 +2237,14 @@ Each is a group node with its Group Input (IN) and Group Output (OUT) and the no
 ### `shape` — Shape
 - Inputs: i1 `menu` Shape = "Circle"; i2 `flt` Center X = 0.5 (-1…2); i3 `flt` Center Y = 0.5 (-1…2); i4 `flt` Size = 0.25 (0…1); i5 `flt` Sides = 5 (3…16, integer, shown when i1 is Polygon or Star); i6 `flt` Rotation = 0 (-360…360, shown when i1 is Polygon or Star); i7 `flt` Thickness = 0.03 (0…0.5, shown when i1 is Ring); i8 `flt` Softness = 0.004 (0…0.2, curve 2)
 - Outputs: o9 `flt` Factor; o10 `flt` Distance
-- #4 `group` “Polar” = template `polar`
+- #4 frame “Polar” = template `polar`, opened up
 - #5 `math` “Circle” {"op":"subtract"}
 - #6 `math` {"op":"absolute"}
 - #7 `math` “Ring” {"op":"subtract"}
-- #8 `group` “Polygon” = template `polygon`
-- #9 `group` “Star” = template `star`
+- #8 frame “Polygon” = template `polygon`, opened up
+- #9 frame “Star” = template `star`, opened up
 - #10 `menusw` items Circle / Ring / Polygon / Star
-- #11 `group` “Soft Edge” = template `edge`
+- #11 frame “Soft Edge” = template `edge`, opened up
 - #73 `reroute`
 - #74 `reroute`
 - #75 `reroute`
@@ -2342,10 +2353,10 @@ Each is a group node with its Group Input (IN) and Group Output (OUT) and the no
 - Inputs: i1 `sig` Audio; i2 `menu` Type = "Soft clip"; i3 `flt` Drive = 4 (1…40, log, x); i4 `flt` Mix = 1 (0…1); i5 `flt` Level = 0.8 (0…1.5)
 - Outputs: o6 `sig` Signal
 - #4 `math` “× Drive” {"op":"multiply"}
-- #5 `group` “Soft Clip” = template `softc`
-- #6 `group` “Hard Clip” = template `hardc`
-- #7 `group` “Wavefold” = template `wavef`
-- #8 `group` “Tube” = template `tubec`
+- #5 frame “Soft Clip” = template `softc`, opened up
+- #6 frame “Hard Clip” = template `hardc`, opened up
+- #7 frame “Wavefold” = template `wavef`, opened up
+- #8 frame “Tube” = template `tubec`, opened up
 - #9 `menusw` items Soft clip / Hard clip / Wavefold / Tube
 - #10 `math` “Dry to wet” {"op":"mix"}
 - #11 `math` “× Level” {"op":"multiply"}
@@ -2396,10 +2407,15 @@ Each is a group node with its Group Input (IN) and Group Output (OUT) and the no
 ### `warp` and `warpsnd` — Warp, for pictures and while a sound is wired in
 Written with `TB` (Appendix F), named nodes and wires:
 ```js
-warp:()=>TB('Warp',{ins:[{...ci(1,'Input','#ffffff'),snd:1},ci(2,'Warp by','#808080'),fr(3,'Amount',0.2,0,1,{curve:2})],outs:[co_(4,'Output')]},{
-  xy:{type:'coords'},c:{type:'sepcol',p:{mode:'rgb'}},r:op('multiply',{b:2},'Red × 2'),g:op('multiply',{b:2},'Green × 2'),rx:op('subtract',{b:1},'−1 to 1'),gy:op('subtract',{b:1},'−1 to 1'),
-  ax:op('multiply',{},'× Amount'),ay:op('multiply',{},'× Amount'),x:op('add',{},'X, moved'),y:op('add',{},'Y, moved'),at:{type:'sampleat'}},`
-  I.i2>c.color c.r>r.a c.g>g.a r.value>rx.a g.value>gy.a rx.value>ax.a I.i3>ax.b gy.value>ay.a I.i3>ay.b xy.x>x.a ax.value>x.b xy.y>y.a ay.value>y.b x.value>at.x y.value>at.y I.i1>at.color at.color>O.o4`),
+warp:()=>TB('Warp',{ins:[{...ci(1,'Input','#ffffff'),snd:1},ci(2,'Warp by','#808080'),mi(5,'Direction','By color'),fr(3,'Amount',0.2,0,1,{curve:2})],outs:[co_(4,'Output')]},{
+  xy:{type:'coords'},w:{type:'group'},ax:op('multiply',{},'× Amount'),ay:op('multiply',{},'× Amount'),x:op('add',{},'X, moved'),y:op('add',{},'Y, moved'),at:{type:'sampleat'}},`
+  I.i2>w.i1 I.i5>w.i2 w.o3>ax.a I.i3>ax.b w.o4>ay.a I.i3>ay.b xy.x>x.a ax.value>x.b xy.y>y.a ay.value>y.b x.value>at.x y.value>at.y I.i1>at.color at.color>O.o4`,[['w','F:warpdir']]),
+warpdir:()=>TB('Which Way',{ins:[ci(1,'Warp by','#808080'),mi(2,'Direction','By color')],outs:[fo(3,'X'),fo(4,'Y')]},{
+  c:{type:'group'},s:{type:'group'},ux:op('multiply',{b:-0.1},'Uphill X'),uy:op('multiply',{b:-0.1},'Uphill Y'),ay:op('multiply',{b:0.1},'Around Y'),mx:MSW(0,0,['By color','Uphill','Around']),my:MSW(0,0,['By color','Uphill','Around'])},`
+  I.i1>c.i1 I.i1>s.i1 s.o5>ux.a s.o6>uy.a s.o5>ay.a c.o2>mx.i1 ux.value>mx.i2 uy.value>mx.i3 c.o3>my.i1 uy.value>my.i2 ay.value>my.i3 I.i2>mx.menu I.i2>my.menu mx.out>O.o3 my.out>O.o4`,[['c','F:warpcol'],['s','change',{i3:'Picture',i4:0.016}]]),
+warpcol:()=>TB('Red and Green',{ins:[ci(1,'Color','#808080')],outs:[fo(2,'X'),fo(3,'Y')]},{
+  c:{type:'sepcol',p:{mode:'rgb'}},r:op('multiply',{b:2},'Red × 2'),g:op('multiply',{b:2},'Green × 2'),x:op('subtract',{b:1},'−1 to 1'),y:op('subtract',{b:1},'−1 to 1')},`
+  I.i1>c.color c.r>r.a c.g>g.a r.value>x.a g.value>y.a x.value>O.o2 y.value>O.o3`),
 warpsnd:()=>TB('Warp',{ins:[{id:1,name:'Input',k:'sig',snd:1},si(2,'Warp by'),fr(3,'Amount',0.2,0,1,{curve:2})],outs:[{id:4,name:'Output',k:'sig'}]},{
   up:op('add',{b:1},'0 to 2'),a:op('multiply',{},'× Amount'),t:op('multiply',{b:0.01},'Up to 20 ms late'),d:{type:'delayline'}},`
   I.i2>up.a up.value>a.a I.i3>a.b a.value>t.a t.value>d.time I.i1>d.in d.out>O.o4`),
@@ -2425,7 +2441,7 @@ warpsnd:()=>TB('Warp',{ins:[{id:1,name:'Input',k:'sig',snd:1},si(2,'Warp by'),fr
 - #6 `math` “Y − Offset” {"op":"subtract"}
 - #7 `math` “− Center X” {"op":"subtract"}
 - #8 `math` “− Center Y” {"op":"subtract"}
-- #9 `group` “Rotate” = template `rotate2d`
+- #9 frame “Rotate” = template `rotate2d`, opened up
 - #10 `math` “÷ Scale X” {"op":"divide"}
 - #11 `math` “÷ Scale Y” {"op":"divide"}
 - #12 `math` “+ Center X” {"op":"add"}
@@ -2465,8 +2481,8 @@ warpsnd:()=>TB('Warp',{ins:[{id:1,name:'Input',k:'sig',snd:1},si(2,'Warp by'),fr
 - Inputs: i1 `col` Color = "#ffffff"; i2 `flt` Mirror X = 1 (0…1); i3 `flt` Mirror Y = 0 (0…1)
 - Outputs: o4 `col` Color
 - #4 `coords`
-- #5 `group` “Mirror Axis” = template `maxis`
-- #6 `group` “Mirror Axis” = template `maxis`
+- #5 frame “Mirror Axis” = template `maxis`, opened up
+- #6 frame “Mirror Axis” = template `maxis`, opened up
 - #7 `sampleat`
 - #34 `reroute`
 - #35 `reroute`
@@ -2475,9 +2491,9 @@ warpsnd:()=>TB('Warp',{ins:[{id:1,name:'Input',k:'sig',snd:1},si(2,'Warp by'),fr
 ### `kaleido` — Kaleidoscope
 - Inputs: i1 `col` Color = "#ffffff"; i2 `flt` Segments = 6 (1…32, integer); i3 `flt` Rotate = 0 (-360…360)
 - Outputs: o4 `col` Color
-- #4 `group` “Polar” = template `polar`
-- #5 `group` “Fold Angle” = template `fold`
-- #6 `group` “Polar to XY” = template `toxy`
+- #4 frame “Polar” = template `polar`, opened up
+- #5 frame “Fold Angle” = template `fold`, opened up
+- #6 frame “Polar to XY” = template `toxy`, opened up
 - #7 `sampleat`
 - #48 `reroute`
 - #49 `reroute`
@@ -2596,15 +2612,15 @@ warpsnd:()=>TB('Warp',{ins:[{id:1,name:'Input',k:'sig',snd:1},si(2,'Warp by'),fr
 ### `mandel` — Mandelbrot Fractal
 - Inputs: i1 `flt` Center X = -0.6; i2 `flt` Center Y = 0; i3 `flt` Size = 3; i6 `flt` Iterations = 80 (1…256, integer)
 - Outputs: o4 `col` Color; o5 `flt` Factor
-- #4 `group` “Zoom” = template `zoom`
+- #4 frame “Zoom” = template `zoom`, opened up
 - #5 `rstart` {"iters":80} items [{"id":1,"name":"X","k":"flt"},{"id":2,"name":"Y","k":"flt"},{"id":3,"name":"Count","k":"flt"}] pair #6
 - #6 `rend` pair #5
-- #7 `group` “Square + C” = template `zsq`
+- #7 frame “Square + C” = template `zsq`, opened up
 - #8 `math` “Still inside?” {"op":"less than","b":4}
 - #9 `math` “Count” {"op":"add"}
 - #10 `math` “Count ÷ Iterations” {"op":"divide"}
 - #11 `math` {"op":"square root"}
-- #12 `group` “Escape Colors” = template `ecol`
+- #12 frame “Escape Colors” = template `ecol`, opened up
 - #83 `reroute`
 - #84 `reroute`
 - #85 `reroute`
@@ -2707,6 +2723,500 @@ warpsnd:()=>TB('Warp',{ins:[{id:1,name:'Input',k:'sig',snd:1},si(2,'Warp by'),fr
 - #18 `reroute`
 - Links: #11.out→#6.i1, #4.i→#6.i2, #12.out→#7.i1, #6.o3→#7.i2, IN.i1→#8.i1, #6.o4→#8.i2, #13.out→#9.i1, #14.out→#9.i2, #15.out→#9.i3, #7.o3→#9.i4, #8.o3→#9.i5, #18.out→#9.i9, #9.o6→#10.i4, #9.o8→#10.i1, #9.o7→#10.i2, #10.o6→#5.n1, #10.o5→#5.n2, #10.o7→#5.n3, #17.out→#5.n4, #8.o3→#5.n5, #5.v1→OUT.o5, #5.v2→OUT.o6, #5.v3→OUT.o7, IN.i2→#11.in, IN.i1→#12.in, #6.o3→#13.in, #4.v4→#14.in, #4.v5→#15.in, #7.o3→#16.in, #16.out→#17.in, IN.i3→#18.in
 
+### `flow` — Flow
+Three sizes of Blur of Swirl, added up. Warp set to Around moves things around these hills, and that is the flow. Used by the Ink example, not in the Add menu.
+
+Written with `TB`:
+```js
+flow:()=>TB('Flow',{ins:[fr(1,'Swirl',0,-10,10)],outs:[fo(3,'Flow')]},{
+  s:{type:'blur',p:{size:0.03,sizey:0.03},label:'Small swirls'},m:{type:'blur',p:{size:0.08,sizey:0.08},label:'Medium swirls'},l:{type:'blur',p:{size:0.2,sizey:0.2},label:'Large swirls'},
+  sw:op('multiply',{b:0.005}),mw:op('multiply',{b:0.024}),lw:op('multiply',{b:0.096}),a:{...op('add',{},'All sizes'),items:[{id:1}]}},`
+  I.i1>s.color I.i1>m.color I.i1>l.color s.color>sw.a m.color>mw.a l.color>lw.a sw.value>a.a mw.value>a.b lw.value>a.i1 a.value>O.o3`),
+```
+
+### `slope` — Slope
+How steeply a picture gets brighter to the right and upward. Inside Change.
+
+Written with `TB`:
+```js
+slope:()=>TB('Slope',{ins:[fr(1,'Value',0,-10,10),fr(2,'Distance',0.004,0.0005,0.1)],outs:[fo(3,'X'),fo(4,'Y'),fo(5,'Steepness')]},{
+  c:{type:'coords'},r:op('add',{},'To the right'),l:op('subtract',{},'To the left'),u:op('add',{},'Above'),d:op('subtract',{},'Below'),R:{type:'sampleat'},L:{type:'sampleat'},U:{type:'sampleat'},D:{type:'sampleat'},
+  x:op('subtract',{},'Right − left'),y:op('subtract',{},'Above − below'),w:op('multiply',{b:2},'Distance × 2'),X:op('divide',{},'Slope X'),Y:op('divide',{},'Slope Y'),
+  q:op('distance')},`
+  c.x>r.a I.i2>r.b c.x>l.a I.i2>l.b c.y>u.a I.i2>u.b c.y>d.a I.i2>d.b r.value>R.x c.y>R.y l.value>L.x c.y>L.y c.x>U.x u.value>U.y c.x>D.x d.value>D.y I.i1>R.color I.i1>L.color I.i1>U.color I.i1>D.color
+  R.color>x.a L.color>x.b U.color>y.a D.color>y.b I.i2>w.a x.value>X.a w.value>X.b y.value>Y.a w.value>Y.b X.value>O.o3 Y.value>O.o4 X.value>q.a Y.value>q.b q.value>O.o5`),
+```
+
+### `grab` — Grab
+A soft circle at the mouse, there only while the button is held. Used by the Ink example, not in the Add menu.
+
+Written with `TB`:
+```js
+grab:()=>TB('Grab',{ins:[fr(1,'X',0.5,0,1),fr(2,'Y',0.5,0,1),fr(3,'Button',0,0,1),fr(4,'Size',0.05,0.01,0.5)],outs:[fo(5,'Grip')]},{
+  so:op('multiply',{b:2},'Soft edge'),br:{type:'group',label:'Near the mouse'},h:{type:'group',label:'Take hold gently'},g:op('multiply',{},'While held')},`
+  I.i1>br.i2 I.i2>br.i3 I.i4>br.i4 I.i4>so.a so.value>br.i8 I.i3>h.i1 br.o9>g.a h.o3>g.b g.value>O.o5`,[['br','shape'],['h','smooth',{i2:0.06}]]),
+```
+
+### `drag` — Drag
+While the button is held, the ink near the mouse moves as far as the mouse does, and Swirl is what that leaves behind. Used by the Ink example, not in the Add menu.
+
+Written with `TB`:
+```js
+drag:()=>TB('Drag',{ins:[fr(1,'Ink',0,0,1),fr(2,'X',0.5,0,1),fr(3,'Y',0.5,0,1),fr(4,'Button',0,0,1),fr(5,'Delta Time',0,0,1),fr(6,'Size',0.05,0.01,0.5),fr(9,'Swirl',12,0,100)],outs:[fo(7,'Ink'),fo(8,'Swirl')]},{
+  g:{type:'group'},vx:{type:'group',label:'Speed X'},vy:{type:'group',label:'Speed Y'},p:{type:'group'},s:{type:'group'}},`
+  I.i2>g.i1 I.i3>g.i2 I.i4>g.i3 I.i6>g.i4 I.i2>vx.i1 I.i3>vy.i1 I.i1>p.i1 g.o5>p.i2 vx.o2>p.i3 vy.o2>p.i4 I.i5>p.i5 g.o5>s.i1 vx.o2>s.i2 vy.o2>s.i3 I.i9>s.i4 I.i5>s.i5 p.o6>O.o7 s.o6>O.o8`,[['g','F:grab'],['vx','change'],['vy','change'],['p','F:pull'],['s','F:stir']]),
+```
+
+### `stir` — Stir
+The swirl at the edges of a moving grip. Inside Drag.
+
+Written with `TB`:
+```js
+stir:()=>TB('Stir',{ins:[fr(1,'Grip',0,0,1),fr(2,'Speed X',0,-10,10),fr(3,'Speed Y',0,-10,10),fr(4,'Strength',12,0,100),fr(5,'Delta Time',0,0,1)],outs:[fo(6,'Swirl')]},{
+  e:{type:'group',label:'Edge of the grip'},a:op('multiply'),b:op('multiply'),t:op('subtract',{},'Turn'),k:op('multiply',{},'× Strength'),d:op('multiply',{},'This frame')},`
+  I.i1>e.i1 e.o5>a.a I.i3>a.b e.o6>b.a I.i2>b.b a.value>t.a b.value>t.b t.value>k.a I.i4>k.b k.value>d.a I.i5>d.b d.value>O.o6`,[['e','change',{i3:'Picture'}]]),
+```
+
+### `drift` — Drift
+Slow random swirl from a noise texture, so the ink keeps moving. Used by the Ink example, not in the Add menu.
+
+Written with `TB`:
+```js
+drift:()=>TB('Drift',{ins:[fr(1,'Strength',6,0,50),fr(2,'Scale',3,0.1,20),fr(3,'Speed',0.15,0,5),fr(4,'Delta Time',0,0,1)],outs:[fo(5,'Swirl')]},{
+  t:{type:'time'},n:{type:'noisetex',p:{detail:2}},h:op('subtract',{b:0.5},'Both ways'),k:op('multiply',{},'× Strength'),d:op('multiply',{},'This frame')},`
+  I.i3>t.speed t.t>n.w I.i2>n.scale n.fac>h.a h.value>k.a I.i1>k.b k.value>d.a I.i4>d.b d.value>O.o5`),
+/* the Black Hole example. A color wire holds a 3D position or direction here: red is X, green is Y, blue is Z */
+length3:()=>TB('Length',{ins:[ci(1,'Position','#000000')],outs:[fo(2,'Length')]},{
+  c:{type:'sepcol',p:{mode:'rgb'}},a:op('distance',{},'X and Y'),b:op('distance',{},'and Z')},`
+  I.i1>c.color c.r>a.a c.g>a.b a.value>b.a c.b>b.b b.value>O.o2`),
+raycam:()=>TB('Camera',{ins:[fr(1,'Distance',15,2,100),fr(2,'Height',9,-90,90,{u:'°'}),fr(3,'View',1.25,0.1,4)],outs:[co_(4,'Position'),co_(5,'Direction'),fo(6,'Sideways')]},{
+  xy:{type:'coords'},x0:op('subtract',{b:0.5}),y0:op('subtract',{b:0.5}),x:op('multiply',{},'X × View'),y:op('multiply',{},'Y × View'),a:op('multiply',{b:0.0174533},'Degrees → radians'),c:op('cosine'),s:op('sine'),
+  py:op('multiply',{},'Up'),pb:op('multiply',{},'Back'),pz:op('multiply',{b:-1}),p:{type:'combcol',p:{mode:'rgb',r:0}},
+  yc:op('multiply'),dy:op('subtract',{},'Aim Y'),ys:op('multiply'),dz:op('add',{},'Aim Z'),d:{type:'combcol',p:{mode:'rgb'}},o:op('distance',{},'Off center'),l:op('distance',{b:1},'Length'),n:{type:'math',p:{type:'color',op:'divide'},label:'One long'},
+  h0:op('multiply'),h:op('divide',{},'Sideways')},`
+  xy.x>x0.a xy.y>y0.a x0.value>x.a I.i3>x.b y0.value>y.a I.i3>y.b I.i2>a.a a.value>c.a a.value>s.a I.i1>py.a s.value>py.b I.i1>pb.a c.value>pb.b pb.value>pz.a py.value>p.g pz.value>p.b
+  y.value>yc.a c.value>yc.b yc.value>dy.a s.value>dy.b y.value>ys.a s.value>ys.b ys.value>dz.a c.value>dz.b x.value>d.r dy.value>d.g dz.value>d.b x.value>o.a y.value>o.b o.value>l.a d.color>n.a l.value>n.b
+  I.i1>h0.a o.value>h0.b h0.value>h.a l.value>h.b p.color>O.o4 n.value>O.o5 h.value>O.o6`),
+bend:()=>TB('Bend Light',{ins:[ci(1,'Position','#000000'),ci(2,'Direction','#000000'),fr(3,'Sideways',0,0,100),fr(4,'Gravity',1,0,3),fr(5,'Step',0.1,0.01,0.5)],outs:[co_(6,'Position'),co_(7,'Direction')]},{
+  r:{type:'group',label:'Distance to the hole'},in:op('greater than',{b:1},'Not swallowed'),s0:op('multiply',{},'Closer is slower'),st:op('multiply',{},'Step'),
+  hh:op('power',{b:2},'Sideways²'),r5:op('power',{b:5},'Distance⁵'),q:op('divide'),g:op('multiply',{b:-1.5},'Pull'),gg:op('multiply',{},'× Gravity'),gs:op('multiply',{},'× Step'),
+  f:{type:'math',p:{type:'color',op:'multiply'},label:'Toward the hole'},v:{type:'math',p:{type:'color',op:'add'},label:'New direction'},m:{type:'math',p:{type:'color',op:'multiply'},label:'Move'},p:{type:'math',p:{type:'color',op:'add'},label:'New position'}},`
+  I.i1>r.i1 r.o2>in.a r.o2>s0.a I.i5>s0.b s0.value>st.a in.value>st.b I.i3>hh.a r.o2>r5.a hh.value>q.a r5.value>q.b q.value>g.a g.value>gg.a I.i4>gg.b gg.value>gs.a st.value>gs.b
+  I.i1>f.a gs.value>f.b I.i2>v.a f.value>v.b v.value>m.a st.value>m.b I.i1>p.a m.value>p.b p.value>O.o6 v.value>O.o7`,[['r','F:length3']]),
+crossing:()=>TB('Hit the Disk',{ins:[ci(1,'Before','#000000'),ci(2,'Position','#000000'),ci(3,'Direction','#000000'),fr(4,'Inner edge',2.6,0,50),fr(5,'Outer edge',9,0,50)],outs:[co_(6,'Hit')]},{
+  a:{type:'sepcol',p:{mode:'rgb'},label:'Before'},b:{type:'sepcol',p:{mode:'rgb'},label:'Now'},v:{type:'sepcol',p:{mode:'rgb'},label:'Direction'},yy:op('multiply',{},'Above × below'),c:op('less than',{b:0},'Went through'),
+  t:op('divide',{},'How far past'),bk:{type:'math',p:{type:'color',op:'multiply'},label:'Way back'},h:{type:'math',p:{type:'color',op:'subtract'},label:'Where it hit'},r:{type:'group'},i:op('greater than',{},'Outside the inner edge'),o:op('less than',{},'Inside the outer edge'),
+  io:op('multiply'),ok:op('multiply',{},'Hit the disk?'),w:{type:'math',p:{type:'color',op:'multiply'},label:'Only if it hit'}},`
+  I.i1>a.color I.i2>b.color I.i3>v.color a.g>yy.a b.g>yy.b yy.value>c.a b.g>t.a v.g>t.b I.i3>bk.a t.value>bk.b I.i2>h.a bk.value>h.b h.value>r.i1 r.o2>i.a I.i4>i.b r.o2>o.a I.i5>o.b i.value>io.a o.value>io.b io.value>ok.a c.value>ok.b
+  h.value>w.a ok.value>w.b w.value>O.o6`,[['r','F:length3']]),
+firsttwo:()=>TB('Keep Two Hits',{ins:[ci(1,'First','#000000'),ci(2,'Second','#000000'),ci(3,'Hit','#000000')],outs:[co_(4,'First'),co_(5,'Second')]},{
+  a:{type:'group',label:'First'},b:{type:'group',label:'Second'},ea:op('less than',{b:0.5},'First is empty'),eb:op('less than',{b:0.5},'Second is empty'),na:op('subtract',{a:1},'First is taken'),k:op('multiply'),
+  x:{type:'math',p:{type:'color',op:'multiply'}},y:{type:'math',p:{type:'color',op:'multiply'}},p:{type:'math',p:{type:'color',op:'add'}},q:{type:'math',p:{type:'color',op:'add'}}},`
+  I.i1>a.i1 I.i2>b.i1 a.o2>ea.a b.o2>eb.a ea.value>na.b na.value>k.a eb.value>k.b I.i3>x.a ea.value>x.b I.i3>y.a k.value>y.b I.i1>p.a x.value>p.b I.i2>q.a y.value>q.b p.value>O.o4 q.value>O.o5`,[['a','F:length3'],['b','F:length3']]),
+hotdisk:()=>TB('Glowing Disk',{ins:[ci(1,'Hit','#000000'),fr(2,'Inner edge',2.6,0,50),fr(3,'Outer edge',9,0,50),fr(4,'Speed',0.35,0,10),fr(5,'Brightness',1.8,0,10),fr(6,'Bright side',0.35,0,1)],outs:[co_(7,'Color'),fo(8,'Cover')]},{
+  c:{type:'sepcol',p:{mode:'rgb'}},r:op('distance',{},'Distance'),t0:op('subtract'),t1:op('subtract'),t:op('divide',{},'0 inside, 1 outside'),
+  g:{type:'group'},hs:{type:'ramp',stops:[{p:0,c:'#ffffff'},{p:.12,c:'#ffe9c4'},{p:.35,c:'#ffb25e'},{p:.65,c:'#e8641c'},{p:1,c:'#7a1d08'}]},e:{type:'group'},s1:op('multiply',{},'Gas × edges'),sd:op('divide',{},'Left to right'),sk:op('multiply',{},'× Bright side'),sa:op('subtract',{a:1}),sp:op('power',{b:3},'Coming toward us'),b0:op('multiply'),b:op('multiply',{},'Brightness'),o:{type:'math',p:{type:'color',op:'multiply'},label:'Color'},cv:op('multiply',{b:1.6}),cc:op('minimum',{b:1},'Cover')},`
+  I.i1>c.color c.r>r.a c.b>r.b r.value>t0.a I.i2>t0.b I.i3>t1.a I.i2>t1.b t0.value>t.a t1.value>t.b c.r>g.i1 c.b>g.i2 r.value>g.i3 I.i4>g.i4 t.value>hs.fac t.value>e.i1 g.o5>s1.a e.o2>s1.b
+  c.r>sd.a r.value>sd.b sd.value>sk.a I.i6>sk.b sk.value>sa.b sa.value>sp.a sp.value>b0.a I.i5>b0.b b0.value>b.a s1.value>b.b hs.color>o.a b.value>o.b s1.value>cv.a cv.value>cc.a o.value>O.o7 cc.value>O.o8`,[['g','F:gas'],['e','F:diskedge']]),
+gas:()=>TB('Swirling Gas',{ins:[fr(1,'X',0,-50,50),fr(2,'Z',0,-50,50),fr(3,'Distance',1,0,50),fr(4,'Speed',0.35,0,10)],outs:[fo(5,'Gas')]},{
+  an:op('arctan2',{},'Angle'),t:{type:'time'},tt:op('add',{},'Turning'),tw:op('multiply',{b:-0.45},'Twist'),aa:op('add'),c:op('cosine'),s:op('sine'),cs:op('multiply',{b:0.09}),ss:op('multiply',{b:0.09}),rr:op('multiply',{b:0.3},'Rings'),u:op('add'),
+  n:{type:'noisetex',p:{scale:9,detail:4,rough:0.65}},sm:{type:'sampleat',label:'Noise around the hole'},sc:{type:'sepcol',p:{mode:'rgb'}},m0:op('subtract',{b:0.3}),m1:op('multiply',{b:2.4},'More contrast'),m:op('clamp 0 to 1')},`
+  I.i2>an.a I.i1>an.b I.i4>t.speed an.value>tt.a t.t>tt.b I.i3>tw.a tt.value>aa.a tw.value>aa.b aa.value>c.a aa.value>s.a c.value>cs.a s.value>ss.a I.i3>rr.a rr.value>u.a cs.value>u.b n.fac>sm.color u.value>sm.x ss.value>sm.y sm.color>sc.color sc.r>m0.a m0.value>m1.a m1.value>m.a m.value>O.o5`),
+diskedge:()=>TB('Soft Edges',{ins:[fr(1,'Place',0,0,1)],outs:[fo(2,'Amount')]},{
+  a:op('multiply',{b:9}),as:op('smoothstep',{},'Inner edge'),b:op('subtract',{a:1}),bm:op('maximum',{b:0}),bp:op('power',{b:1.4},'Fades outward'),m:op('multiply')},`
+  I.i1>a.a a.value>as.a I.i1>b.b b.value>bm.a bm.value>bp.a as.value>m.a bp.value>m.b m.value>O.o2`),
+nightsky:()=>TB('Night Sky',{ins:[fr(1,'Stars',75,1,400),fr(2,'Milky Way',2,0,5)],outs:[co_(3,'Color')]},{
+  a:{type:'voronoi',p:{scale:160}},sc:{type:'sepcol',p:{mode:'rgb'}},br:op('power',{b:5},'Few are bright'),sz:op('multiply',{b:0.24},'Bigger if bright'),sz1:op('add',{b:0.07}),q:op('divide'),i:op('subtract',{a:1}),i0:op('maximum',{b:0}),ip:op('power',{b:2},'Star'),bb:op('add',{b:0.25}),st:op('multiply'),
+  tint:{type:'ramp',stops:[{p:0,c:'#9db8ff'},{p:.5,c:'#ffffff'},{p:1,c:'#ffc58a'}]},sl:{type:'math',p:{type:'color',op:'multiply'},label:'Star color'},
+  xy:{type:'coords'},n:{type:'noisetex',p:{scale:5,detail:4,rough:0.66}},y0:op('subtract',{b:0.5},'Off the middle'),yn:op('subtract',{b:0.5}),yw:op('multiply',{b:0.7},'Wavy'),ya:op('add'),yk:op('multiply',{b:2.6}),y2:op('power',{b:2}),yi:op('multiply',{b:-1}),ye:op('exponent',{},'Band'),mn:op('power',{b:4},'Clouds'),mb:op('multiply'),mm:op('multiply'),mc:{type:'ramp',stops:[{p:.3,c:'#16307a'},{p:.5,c:'#3f5fc4'},{p:.66,c:'#a08be0'},{p:.8,c:'#ffd9c2'}]},ml:{type:'math',p:{type:'color',op:'multiply'},label:'Milky Way'},o:{type:'math',p:{type:'color',op:'add'}}},`
+  I.i1>a.scale a.color>sc.color sc.r>br.a br.value>sz.a sz.value>sz1.a a.dist>q.a sz1.value>q.b q.value>i.b i.value>i0.a i0.value>ip.a br.value>bb.a ip.value>st.a bb.value>st.b sc.g>tint.fac tint.color>sl.a st.value>sl.b
+  xy.y>y0.a n.fac>yn.a yn.value>yw.a y0.value>ya.a yw.value>ya.b ya.value>yk.a yk.value>y2.a y2.value>yi.a yi.value>ye.a n.fac>mn.a mn.value>mb.a ye.value>mb.b mb.value>mm.a I.i2>mm.b n.fac>mc.fac mc.color>ml.a mm.value>ml.b sl.value>o.a ml.value>o.b o.value>O.o3`),
+skylook:()=>TB('Look at the Sky',{ins:[ci(1,'Sky','#000000'),ci(2,'Position','#000000'),ci(3,'Direction','#000000'),fr(4,'Speed',0.01,0,1)],outs:[co_(5,'Color')]},{
+  d:{type:'sepcol',p:{mode:'rgb'}},fl:op('add',{b:1},'Flatten the sky'),u0:op('divide',{},'Across'),v0:op('divide',{},'Up'),t:{type:'time'},u1:op('add',{b:0.5}),u:op('add',{},'Drifting'),v:op('add',{b:0.5}),at:{type:'sampleat',label:'The sky there'},
+  l:{type:'group'},g:op('greater than',{b:8},'Got away'),o:{type:'math',p:{type:'color',op:'multiply'},label:'Black if swallowed'}},`
+  I.i3>d.color d.b>fl.a d.r>u0.a fl.value>u0.b d.g>v0.a fl.value>v0.b I.i4>t.speed u0.value>u1.a u1.value>u.a t.t>u.b v0.value>v.a I.i1>at.color u.value>at.x v.value>at.y I.i2>l.i1 l.o2>g.a at.color>o.a g.value>o.b o.value>O.o5`,[['l','F:length3']]),
+```
+
+### `warp` — Warp
+Direction: By color moves by red (sideways) and green (up and down). Uphill moves the picture toward the brighter parts of Warp by, and Around moves it around them, counterclockwise around a bright spot.
+
+Written with `TB`:
+```js
+warp:()=>TB('Warp',{ins:[{...ci(1,'Input','#ffffff'),snd:1},ci(2,'Warp by','#808080'),mi(5,'Direction','By color'),fr(3,'Amount',0.2,0,1,{curve:2})],outs:[co_(4,'Output')]},{
+  xy:{type:'coords'},w:{type:'group'},ax:op('multiply',{},'× Amount'),ay:op('multiply',{},'× Amount'),x:op('add',{},'X, moved'),y:op('add',{},'Y, moved'),at:{type:'sampleat'}},`
+  I.i2>w.i1 I.i5>w.i2 w.o3>ax.a I.i3>ax.b w.o4>ay.a I.i3>ay.b xy.x>x.a ax.value>x.b xy.y>y.a ay.value>y.b x.value>at.x y.value>at.y I.i1>at.color at.color>O.o4`,[['w','F:warpdir']]),
+```
+
+### `warpdir` — Which Way
+Inside Warp.
+
+Written with `TB`:
+```js
+warpdir:()=>TB('Which Way',{ins:[ci(1,'Warp by','#808080'),mi(2,'Direction','By color')],outs:[fo(3,'X'),fo(4,'Y')]},{
+  c:{type:'group'},s:{type:'group'},ux:op('multiply',{b:-0.1},'Uphill X'),uy:op('multiply',{b:-0.1},'Uphill Y'),ay:op('multiply',{b:0.1},'Around Y'),mx:MSW(0,0,['By color','Uphill','Around']),my:MSW(0,0,['By color','Uphill','Around'])},`
+  I.i1>c.i1 I.i1>s.i1 s.o5>ux.a s.o6>uy.a s.o5>ay.a c.o2>mx.i1 ux.value>mx.i2 uy.value>mx.i3 c.o3>my.i1 uy.value>my.i2 ay.value>my.i3 I.i2>mx.menu I.i2>my.menu mx.out>O.o3 my.out>O.o4`,[['c','F:warpcol'],['s','change',{i3:'Picture',i4:0.016}]]),
+```
+
+### `warpcol` — Red and Green
+Inside Warp.
+
+Written with `TB`:
+```js
+warpcol:()=>TB('Red and Green',{ins:[ci(1,'Color','#808080')],outs:[fo(2,'X'),fo(3,'Y')]},{
+  c:{type:'sepcol',p:{mode:'rgb'}},r:op('multiply',{b:2},'Red × 2'),g:op('multiply',{b:2},'Green × 2'),x:op('subtract',{b:1},'−1 to 1'),y:op('subtract',{b:1},'−1 to 1')},`
+  I.i1>c.color c.r>r.a c.g>g.a r.value>x.a g.value>y.a x.value>O.o2 y.value>O.o3`),
+```
+
+### `emboss` — Emboss
+Light on a surface whose height is Height. Direction is where the light comes from (0° right, 90° top). With nothing wired into Height, the brightness of Color is the height (`as:1`).
+
+Written with `TB`:
+```js
+emboss:()=>TB('Emboss',{ins:[ci(1,'Color','#808080'),{id:5,name:'Height',k:'flt',as:1},fr(6,'Direction',135,-360,360,{u:'°'}),fr(2,'Depth',0.1,0,1,{curve:3}),fr(3,'Shine',0.2,0,2)],outs:[co_(4,'Color')]},{
+  g:{type:'group'},l:{type:'group'},d:op('multiply',{},'× Depth'),s:{type:'group'}},`
+  I.i5>g.i1 g.o5>l.i1 g.o6>l.i2 I.i6>l.i3 l.o4>d.a I.i2>d.b I.i1>s.i1 d.value>s.i2 I.i3>s.i3 s.o4>O.o4`,[['g','change',{i3:'Picture'}],['l','F:facing'],['s','F:shade']]),
+```
+
+### `facing` — Facing the Light
+Inside Emboss.
+
+Written with `TB`:
+```js
+facing:()=>TB('Facing the Light',{ins:[fr(1,'X',0,-10,10),fr(2,'Y',0,-10,10),fr(3,'Direction',135,-360,360,{u:'°'})],outs:[fo(4,'Light')]},{
+  a:op('multiply',{b:-0.0174533},'Degrees → radians'),c:op('cosine'),s:op('sine'),x:op('multiply'),y:op('multiply'),o:op('subtract')},`
+  I.i3>a.a a.value>c.a a.value>s.a I.i1>x.a c.value>x.b I.i2>y.a s.value>y.b y.value>o.a x.value>o.b o.value>O.o4`),
+```
+
+### `shade` — Light and Shade
+Inside Emboss.
+
+Written with `TB`:
+```js
+shade:()=>TB('Light and Shade',{ins:[ci(1,'Color','#808080'),fr(2,'Light',0,-10,10),fr(3,'Shine',0.2,0,2)],outs:[co_(4,'Color')]},{
+  lo:op('maximum',{b:-0.7}),hi:op('minimum',{b:1}),f:op('add',{b:1}),sh:{type:'math',p:{type:'color',op:'multiply'},label:'Light and shade'},p0:op('maximum',{b:0}),p:op('power',{b:3},'Only the brightest'),s:op('multiply',{},'× Shine'),o:{type:'math',p:{type:'color',op:'add'},label:'Highlight'}},`
+  I.i2>lo.a lo.value>hi.a hi.value>f.a I.i1>sh.a f.value>sh.b hi.value>p0.a p0.value>p.a p.value>s.a I.i3>s.b sh.value>o.a s.value>o.b o.value>O.o4`),
+```
+
+### `pull` — Pull Along
+Inside Drag.
+
+Written with `TB`:
+```js
+pull:()=>TB('Pull Along',{ins:[fr(1,'Ink',0,0,1),fr(2,'Grip',0,0,1),fr(3,'Speed X',0,-10,10),fr(4,'Speed Y',0,-10,10),fr(5,'Delta Time',0,0,1)],outs:[fo(6,'Ink')]},{
+  d:op('multiply',{},'Grip this frame'),x:op('multiply',{},'Move X'),y:op('multiply',{},'Move Y'),t:{type:'group'}},`
+  I.i2>d.a I.i5>d.b I.i3>x.a d.value>x.b I.i4>y.a d.value>y.b I.i1>t.i1 x.value>t.i2 y.value>t.i3 t.o6>O.o6`,[['t','transform']]),
+```
+
+### `length3` — Length
+The length of a color read as X, Y, Z: two Distances in a row.
+
+Written with `TB`:
+```js
+length3:()=>TB('Length',{ins:[ci(1,'Position','#000000')],outs:[fo(2,'Length')]},{
+  c:{type:'sepcol',p:{mode:'rgb'}},a:op('distance',{},'X and Y'),b:op('distance',{},'and Z')},`
+  I.i1>c.color c.r>a.a c.g>a.b a.value>b.a c.b>b.b b.value>O.o2`),
+```
+
+### `raycam` — Camera
+Where each pixel looks from (Position) and along which line (Direction). Distance is measured in sizes of the hole, Height is how far above the disk the camera is, and View is how wide it sees. Sideways is the squared length of position × direction. It stays the same along the whole path, so it is worked out once, here. Used by the Black Hole example, not in the Add menu.
+
+Written with `TB`:
+```js
+raycam:()=>TB('Camera',{ins:[fr(1,'Distance',15,2,100),fr(2,'Height',9,-90,90,{u:'°'}),fr(3,'View',1.25,0.1,4)],outs:[co_(4,'Position'),co_(5,'Direction'),fo(6,'Sideways')]},{
+  xy:{type:'coords'},x0:op('subtract',{b:0.5}),y0:op('subtract',{b:0.5}),x:op('multiply',{},'X × View'),y:op('multiply',{},'Y × View'),a:op('multiply',{b:0.0174533},'Degrees → radians'),c:op('cosine'),s:op('sine'),
+  py:op('multiply',{},'Up'),pb:op('multiply',{},'Back'),pz:op('multiply',{b:-1}),p:{type:'combcol',p:{mode:'rgb',r:0}},
+  yc:op('multiply'),dy:op('subtract',{},'Aim Y'),ys:op('multiply'),dz:op('add',{},'Aim Z'),d:{type:'combcol',p:{mode:'rgb'}},o:op('distance',{},'Off center'),l:op('distance',{b:1},'Length'),n:{type:'math',p:{type:'color',op:'divide'},label:'One long'},
+  h0:op('multiply'),h:op('divide',{},'Sideways')},`
+  xy.x>x0.a xy.y>y0.a x0.value>x.a I.i3>x.b y0.value>y.a I.i3>y.b I.i2>a.a a.value>c.a a.value>s.a I.i1>py.a s.value>py.b I.i1>pb.a c.value>pb.b pb.value>pz.a py.value>p.g pz.value>p.b
+  y.value>yc.a c.value>yc.b yc.value>dy.a s.value>dy.b y.value>ys.a s.value>ys.b ys.value>dz.a c.value>dz.b x.value>d.r dy.value>d.g dz.value>d.b x.value>o.a y.value>o.b o.value>l.a d.color>n.a l.value>n.b
+  I.i1>h0.a o.value>h0.b h0.value>h.a l.value>h.b p.color>O.o4 n.value>O.o5 h.value>O.o6`),
+```
+
+### `bend` — Bend Light
+One step of a ray. Gravity pushes its direction toward the hole by 1.5 · Sideways / r⁵ (the path of light around a black hole that does not spin, with the size of the hole as 1). The step is longer far from the hole. A ray closer than 1 stops. Used by the Black Hole example, not in the Add menu.
+
+Written with `TB`:
+```js
+bend:()=>TB('Bend Light',{ins:[ci(1,'Position','#000000'),ci(2,'Direction','#000000'),fr(3,'Sideways',0,0,100),fr(4,'Gravity',1,0,3),fr(5,'Step',0.1,0.01,0.5)],outs:[co_(6,'Position'),co_(7,'Direction')]},{
+  r:{type:'group',label:'Distance to the hole'},in:op('greater than',{b:1},'Not swallowed'),s0:op('multiply',{},'Closer is slower'),st:op('multiply',{},'Step'),
+  hh:op('power',{b:2},'Sideways²'),r5:op('power',{b:5},'Distance⁵'),q:op('divide'),g:op('multiply',{b:-1.5},'Pull'),gg:op('multiply',{},'× Gravity'),gs:op('multiply',{},'× Step'),
+  f:{type:'math',p:{type:'color',op:'multiply'},label:'Toward the hole'},v:{type:'math',p:{type:'color',op:'add'},label:'New direction'},m:{type:'math',p:{type:'color',op:'multiply'},label:'Move'},p:{type:'math',p:{type:'color',op:'add'},label:'New position'}},`
+  I.i1>r.i1 r.o2>in.a r.o2>s0.a I.i5>s0.b s0.value>st.a in.value>st.b I.i3>hh.a r.o2>r5.a hh.value>q.a r5.value>q.b q.value>g.a g.value>gg.a I.i4>gg.b gg.value>gs.a st.value>gs.b
+  I.i1>f.a gs.value>f.b I.i2>v.a f.value>v.b v.value>m.a st.value>m.b I.i1>p.a m.value>p.b p.value>O.o6 v.value>O.o7`,[['r','F:length3']]),
+```
+
+### `crossing` — Hit the Disk
+Whether this step went through the flat plane Y = 0 between Inner edge and Outer edge. Hit is that spot (red X, blue Z, green 1), or black. Used by the Black Hole example, not in the Add menu.
+
+Written with `TB`:
+```js
+crossing:()=>TB('Hit the Disk',{ins:[ci(1,'Before','#000000'),ci(2,'Position','#000000'),ci(3,'Direction','#000000'),fr(4,'Inner edge',2.6,0,50),fr(5,'Outer edge',9,0,50)],outs:[co_(6,'Hit')]},{
+  a:{type:'sepcol',p:{mode:'rgb'},label:'Before'},b:{type:'sepcol',p:{mode:'rgb'},label:'Now'},v:{type:'sepcol',p:{mode:'rgb'},label:'Direction'},yy:op('multiply',{},'Above × below'),c:op('less than',{b:0},'Went through'),
+  t:op('divide',{},'How far past'),bk:{type:'math',p:{type:'color',op:'multiply'},label:'Way back'},h:{type:'math',p:{type:'color',op:'subtract'},label:'Where it hit'},r:{type:'group'},i:op('greater than',{},'Outside the inner edge'),o:op('less than',{},'Inside the outer edge'),
+  io:op('multiply'),ok:op('multiply',{},'Hit the disk?'),w:{type:'math',p:{type:'color',op:'multiply'},label:'Only if it hit'}},`
+  I.i1>a.color I.i2>b.color I.i3>v.color a.g>yy.a b.g>yy.b yy.value>c.a b.g>t.a v.g>t.b I.i3>bk.a t.value>bk.b I.i2>h.a bk.value>h.b h.value>r.i1 r.o2>i.a I.i4>i.b r.o2>o.a I.i5>o.b i.value>io.a o.value>io.b io.value>ok.a c.value>ok.b
+  h.value>w.a ok.value>w.b w.value>O.o6`,[['r','F:length3']]),
+```
+
+### `firsttwo` — Keep Two Hits
+Keeps the first and the second spot where a ray went through the disk. The second one is mostly the far side, seen over and under the hole. Used by the Black Hole example, not in the Add menu.
+
+Written with `TB`:
+```js
+firsttwo:()=>TB('Keep Two Hits',{ins:[ci(1,'First','#000000'),ci(2,'Second','#000000'),ci(3,'Hit','#000000')],outs:[co_(4,'First'),co_(5,'Second')]},{
+  a:{type:'group',label:'First'},b:{type:'group',label:'Second'},ea:op('less than',{b:0.5},'First is empty'),eb:op('less than',{b:0.5},'Second is empty'),na:op('subtract',{a:1},'First is taken'),k:op('multiply'),
+  x:{type:'math',p:{type:'color',op:'multiply'}},y:{type:'math',p:{type:'color',op:'multiply'}},p:{type:'math',p:{type:'color',op:'add'}},q:{type:'math',p:{type:'color',op:'add'}}},`
+  I.i1>a.i1 I.i2>b.i1 a.o2>ea.a b.o2>eb.a ea.value>na.b na.value>k.a eb.value>k.b I.i3>x.a ea.value>x.b I.i3>y.a k.value>y.b I.i1>p.a x.value>p.b I.i2>q.a y.value>q.b p.value>O.o4 q.value>O.o5`,[['a','F:length3'],['b','F:length3']]),
+```
+
+### `hotdisk` — Glowing Disk
+The color and brightness of the disk at a hit. It is hotter near the hole, and Bright side lights the side that turns toward the camera. Used by the Black Hole example, not in the Add menu.
+
+Written with `TB`:
+```js
+hotdisk:()=>TB('Glowing Disk',{ins:[ci(1,'Hit','#000000'),fr(2,'Inner edge',2.6,0,50),fr(3,'Outer edge',9,0,50),fr(4,'Speed',0.35,0,10),fr(5,'Brightness',1.8,0,10),fr(6,'Bright side',0.35,0,1)],outs:[co_(7,'Color'),fo(8,'Cover')]},{
+  c:{type:'sepcol',p:{mode:'rgb'}},r:op('distance',{},'Distance'),t0:op('subtract'),t1:op('subtract'),t:op('divide',{},'0 inside, 1 outside'),
+  g:{type:'group'},hs:{type:'ramp',stops:[{p:0,c:'#ffffff'},{p:.12,c:'#ffe9c4'},{p:.35,c:'#ffb25e'},{p:.65,c:'#e8641c'},{p:1,c:'#7a1d08'}]},e:{type:'group'},s1:op('multiply',{},'Gas × edges'),sd:op('divide',{},'Left to right'),sk:op('multiply',{},'× Bright side'),sa:op('subtract',{a:1}),sp:op('power',{b:3},'Coming toward us'),b0:op('multiply'),b:op('multiply',{},'Brightness'),o:{type:'math',p:{type:'color',op:'multiply'},label:'Color'},cv:op('multiply',{b:1.6}),cc:op('minimum',{b:1},'Cover')},`
+  I.i1>c.color c.r>r.a c.b>r.b r.value>t0.a I.i2>t0.b I.i3>t1.a I.i2>t1.b t0.value>t.a t1.value>t.b c.r>g.i1 c.b>g.i2 r.value>g.i3 I.i4>g.i4 t.value>hs.fac t.value>e.i1 g.o5>s1.a e.o2>s1.b
+  c.r>sd.a r.value>sd.b sd.value>sk.a I.i6>sk.b sk.value>sa.b sa.value>sp.a sp.value>b0.a I.i5>b0.b b0.value>b.a s1.value>b.b hs.color>o.a b.value>o.b s1.value>cv.a cv.value>cc.a o.value>O.o7 cc.value>O.o8`,[['g','F:gas'],['e','F:diskedge']]),
+```
+
+### `gas` — Swirling Gas
+Noise stretched along the orbits, turning faster near the hole. Two copies fade into each other so the streaks never wind up. Inside Glowing Disk.
+
+Written with `TB`:
+```js
+gas:()=>TB('Swirling Gas',{ins:[fr(1,'X',0,-50,50),fr(2,'Z',0,-50,50),fr(3,'Distance',1,0,50),fr(4,'Speed',0.35,0,10)],outs:[fo(5,'Gas')]},{
+  an:op('arctan2',{},'Angle'),t:{type:'time'},tt:op('add',{},'Turning'),tw:op('multiply',{b:-0.45},'Twist'),aa:op('add'),c:op('cosine'),s:op('sine'),cs:op('multiply',{b:0.09}),ss:op('multiply',{b:0.09}),rr:op('multiply',{b:0.3},'Rings'),u:op('add'),
+  n:{type:'noisetex',p:{scale:9,detail:4,rough:0.65}},sm:{type:'sampleat',label:'Noise around the hole'},sc:{type:'sepcol',p:{mode:'rgb'}},m0:op('subtract',{b:0.3}),m1:op('multiply',{b:2.4},'More contrast'),m:op('clamp 0 to 1')},`
+  I.i2>an.a I.i1>an.b I.i4>t.speed an.value>tt.a t.t>tt.b I.i3>tw.a tt.value>aa.a tw.value>aa.b aa.value>c.a aa.value>s.a c.value>cs.a s.value>ss.a I.i3>rr.a rr.value>u.a cs.value>u.b n.fac>sm.color u.value>sm.x ss.value>sm.y sm.color>sc.color sc.r>m0.a m0.value>m1.a m1.value>m.a m.value>O.o5`),
+```
+
+### `diskedge` — Soft Edges
+Fades the disk at its inner and outer edge. Inside Glowing Disk.
+
+Written with `TB`:
+```js
+diskedge:()=>TB('Soft Edges',{ins:[fr(1,'Place',0,0,1)],outs:[fo(2,'Amount')]},{
+  a:op('multiply',{b:9}),as:op('smoothstep',{},'Inner edge'),b:op('subtract',{a:1}),bm:op('maximum',{b:0}),bp:op('power',{b:1.4},'Fades outward'),m:op('multiply')},`
+  I.i1>a.a a.value>as.a I.i1>b.b b.value>bm.a bm.value>bp.a as.value>m.a bp.value>m.b m.value>O.o2`),
+```
+
+### `nightsky` — Night Sky
+Stars and a band of light, as a flat picture. Used by the Black Hole example, not in the Add menu.
+
+Written with `TB`:
+```js
+nightsky:()=>TB('Night Sky',{ins:[fr(1,'Stars',75,1,400),fr(2,'Milky Way',2,0,5)],outs:[co_(3,'Color')]},{
+  a:{type:'voronoi',p:{scale:160}},sc:{type:'sepcol',p:{mode:'rgb'}},br:op('power',{b:5},'Few are bright'),sz:op('multiply',{b:0.24},'Bigger if bright'),sz1:op('add',{b:0.07}),q:op('divide'),i:op('subtract',{a:1}),i0:op('maximum',{b:0}),ip:op('power',{b:2},'Star'),bb:op('add',{b:0.25}),st:op('multiply'),
+  tint:{type:'ramp',stops:[{p:0,c:'#9db8ff'},{p:.5,c:'#ffffff'},{p:1,c:'#ffc58a'}]},sl:{type:'math',p:{type:'color',op:'multiply'},label:'Star color'},
+  xy:{type:'coords'},n:{type:'noisetex',p:{scale:5,detail:4,rough:0.66}},y0:op('subtract',{b:0.5},'Off the middle'),yn:op('subtract',{b:0.5}),yw:op('multiply',{b:0.7},'Wavy'),ya:op('add'),yk:op('multiply',{b:2.6}),y2:op('power',{b:2}),yi:op('multiply',{b:-1}),ye:op('exponent',{},'Band'),mn:op('power',{b:4},'Clouds'),mb:op('multiply'),mm:op('multiply'),mc:{type:'ramp',stops:[{p:.3,c:'#16307a'},{p:.5,c:'#3f5fc4'},{p:.66,c:'#a08be0'},{p:.8,c:'#ffd9c2'}]},ml:{type:'math',p:{type:'color',op:'multiply'},label:'Milky Way'},o:{type:'math',p:{type:'color',op:'add'}}},`
+  I.i1>a.scale a.color>sc.color sc.r>br.a br.value>sz.a sz.value>sz1.a a.dist>q.a sz1.value>q.b q.value>i.b i.value>i0.a i0.value>ip.a br.value>bb.a ip.value>st.a bb.value>st.b sc.g>tint.fac tint.color>sl.a st.value>sl.b
+  xy.y>y0.a n.fac>yn.a yn.value>yw.a y0.value>ya.a yw.value>ya.b ya.value>yk.a yk.value>y2.a y2.value>yi.a yi.value>ye.a n.fac>mn.a mn.value>mb.a ye.value>mb.b mb.value>mm.a I.i2>mm.b n.fac>mc.fac mc.color>ml.a mm.value>ml.b sl.value>o.a ml.value>o.b o.value>O.o3`),
+```
+
+### `skylook` — Look at the Sky
+Reads the sky in the direction a ray ended up going. Black for a ray that never got away (closer than 8 at the end). Used by the Black Hole example, not in the Add menu.
+
+Written with `TB`:
+```js
+skylook:()=>TB('Look at the Sky',{ins:[ci(1,'Sky','#000000'),ci(2,'Position','#000000'),ci(3,'Direction','#000000'),fr(4,'Speed',0.01,0,1)],outs:[co_(5,'Color')]},{
+  d:{type:'sepcol',p:{mode:'rgb'}},fl:op('add',{b:1},'Flatten the sky'),u0:op('divide',{},'Across'),v0:op('divide',{},'Up'),t:{type:'time'},u1:op('add',{b:0.5}),u:op('add',{},'Drifting'),v:op('add',{b:0.5}),at:{type:'sampleat',label:'The sky there'},
+  l:{type:'group'},g:op('greater than',{b:8},'Got away'),o:{type:'math',p:{type:'color',op:'multiply'},label:'Black if swallowed'}},`
+  I.i3>d.color d.b>fl.a d.r>u0.a fl.value>u0.b d.g>v0.a fl.value>v0.b I.i4>t.speed u0.value>u1.a u1.value>u.a t.t>u.b v0.value>v.a I.i1>at.color u.value>at.x v.value>at.y I.i2>l.i1 l.o2>g.a at.color>o.a g.value>o.b o.value>O.o5`,[['l','F:length3']]),
+```
+
+### `fallstack` — Falling Stack
+Four arms of length 1 with equal weights at the joints, hanging from a fixed point at 0, 0. Joints and speeds are colors: red is X, green is Y. A Feedback Zone keeps one value of each for the whole picture, and a Repeat Zone inside it takes 40 small steps per frame. Hold keeps the stack at the angle Lean. Grab the tip pulls the last joint to Hand. Used by the Falling Pendulum example, not in the Add menu.
+
+Written with `TB`:
+```js
+fallstack:()=>TB('Falling Stack',{ins:[fr(1,'Gravity',20,0,200),fr(2,'Lean',0,-90,90,{u:'°'}),fr(3,'Hold',0,0,1),ci(4,'Hand','#000000'),fr(5,'Grab the tip',0,0,1)],outs:[co_(6,'Joint 1'),co_(7,'Joint 2'),co_(8,'Joint 3'),co_(9,'Joint 4'),co_(10,'Speed of the tip')]},{
+  up:{type:'group'},Z:{type:'fstart',items:zi(...[['Joint 1','col'],['Joint 2','col'],['Joint 3','col'],['Joint 4','col'],['Speed 1','col'],['Speed 2','col'],['Speed 3','col'],['Speed 4','col']]),pair:'E'},h:op('divide',{b:40},'40 small steps'),R:{type:'rstart',p:{iters:40},items:zi(...[['Joint 1','col'],['Joint 2','col'],['Joint 3','col'],['Joint 4','col'],['Speed 1','col'],['Speed 2','col'],['Speed 3','col'],['Speed 4','col']]),pair:'Q'},
+  g:{type:'math',p:{type:'color',op:'mix'},label:'Goal of the tip'},gp:op('maximum',{},'Hold the tip'),st:{type:'group'},Q:{type:'rend',pair:'R'},E:{type:'fend',pair:'Z'}},`
+  I.i2>up.i1 Z.dt>h.a I.i1>st.i9 h.value>st.i10 I.i3>st.i15 gp.value>st.i16 up.o5>g.a I.i4>g.b I.i5>g.fac g.value>st.i14 I.i3>gp.a I.i5>gp.b
+  up.o2>Z.i1 E.v1>O.o6 up.o3>Z.i2 E.v2>O.o7 up.o4>Z.i3 E.v3>O.o8 up.o5>Z.i4 E.v4>O.o9 up.o2>st.i11 up.o3>st.i12 up.o4>st.i13 Z.v1>R.i1 R.v1>st.i1 st.o17>Q.n1 Q.v1>E.n1 Z.v2>R.i2 R.v2>st.i2 st.o18>Q.n2 Q.v2>E.n2 Z.v3>R.i3 R.v3>st.i3 st.o19>Q.n3 Q.v3>E.n3 Z.v4>R.i4 R.v4>st.i4 st.o20>Q.n4 Q.v4>E.n4 Z.v5>R.i5 R.v5>st.i5 st.o21>Q.n5 Q.v5>E.n5 Z.v6>R.i6 R.v6>st.i6 st.o22>Q.n6 Q.v6>E.n6 Z.v7>R.i7 R.v7>st.i7 st.o23>Q.n7 Q.v7>E.n7 Z.v8>R.i8 R.v8>st.i8 st.o24>Q.n8 Q.v8>E.n8 E.v8>O.o10`,[['up','F:upright'],['st','F:stackstep']]),
+```
+
+### `stackstep` — One Small Step
+Inside Falling Stack. Lets every joint fall freely, then puts the arms back to their length twice. The new speed is how far each joint really moved, divided by the time.
+
+Written with `TB`:
+```js
+stackstep:()=>TB('One Small Step',{ins:[ci(1,'Joint 1','#000000'),ci(2,'Joint 2','#000000'),ci(3,'Joint 3','#000000'),ci(4,'Joint 4','#000000'),ci(5,'Speed 1','#000000'),ci(6,'Speed 2','#000000'),ci(7,'Speed 3','#000000'),ci(8,'Speed 4','#000000'),fr(9,'Gravity',20,0,200),fr(10,'Time',0,0,0.1),ci(11,'Goal 1','#000000'),ci(12,'Goal 2','#000000'),ci(13,'Goal 3','#000000'),ci(14,'Goal 4','#000000'),fr(15,'Hold',0,0,1),fr(16,'Hold the tip',0,0,1)],outs:[co_(17,'Joint 1'),co_(18,'Joint 2'),co_(19,'Joint 3'),co_(20,'Joint 4'),co_(21,'Speed 1'),co_(22,'Speed 2'),co_(23,'Speed 3'),co_(24,'Speed 4')]},{
+  f1:{type:'group',label:'Joint 1 falls'},f2:{type:'group',label:'Joint 2 falls'},f3:{type:'group',label:'Joint 3 falls'},f4:{type:'group',label:'Joint 4 falls'},k1:{type:'group'},k2:{type:'group',label:'Once more, for precision'},
+  s1:{type:'group',label:'Speed 1'},s2:{type:'group',label:'Speed 2'},s3:{type:'group',label:'Speed 3'},s4:{type:'group',label:'Speed 4'}},`
+  I.i1>f1.i1 I.i5>f1.i2 I.i9>f1.i3 I.i10>f1.i4 I.i11>f1.i5 I.i15>f1.i6 f1.o7>k1.i1 I.i1>k1.i5 k1.o9>k2.i1 I.i1>k2.i5 k2.o9>O.o17 k2.o9>s1.i1 I.i1>s1.i2 I.i10>s1.i3 s1.o4>O.o21 I.i2>f2.i1 I.i6>f2.i2 I.i9>f2.i3 I.i10>f2.i4 I.i12>f2.i5 I.i15>f2.i6 f2.o7>k1.i2 I.i2>k1.i6 k1.o10>k2.i2 I.i2>k2.i6 k2.o10>O.o18 k2.o10>s2.i1 I.i2>s2.i2 I.i10>s2.i3 s2.o4>O.o22 I.i3>f3.i1 I.i7>f3.i2 I.i9>f3.i3 I.i10>f3.i4 I.i13>f3.i5 I.i15>f3.i6 f3.o7>k1.i3 I.i3>k1.i7 k1.o11>k2.i3 I.i3>k2.i7 k2.o11>O.o19 k2.o11>s3.i1 I.i3>s3.i2 I.i10>s3.i3 s3.o4>O.o23 I.i4>f4.i1 I.i8>f4.i2 I.i9>f4.i3 I.i10>f4.i4 I.i14>f4.i5 I.i16>f4.i6 f4.o7>k1.i4 I.i4>k1.i8 k1.o12>k2.i4 I.i4>k2.i8 k2.o12>O.o20 k2.o12>s4.i1 I.i4>s4.i2 I.i10>s4.i3 s4.o4>O.o24`,[['f1','fall'],['f2','fall'],['f3','fall'],['f4','fall'],['k1','F:keepall'],['k2','F:keepall'],['s1','speedof'],['s2','speedof'],['s3','speedof'],['s4','speedof']]),
+```
+
+### `fall` — Fall
+Inside One Small Step. New speed = speed + (weight + spring to the goal − brake) × time, new place = joint + new speed × time. A held joint has no weight.
+
+Written with `TB`:
+```js
+fall:()=>TB('Fall',{ins:[ci(1,'Joint','#000000'),ci(2,'Speed','#000000'),fr(3,'Gravity',20,0,200),fr(4,'Time',0,0,0.1),ci(5,'Goal','#000000'),fr(6,'Pull',0,0,1)],outs:[co_(7,'Joint')]},{
+  fre:op('subtract',{a:1},'Not held'),gh:op('multiply',{},'Weight'),gy:op('multiply',{b:-1},'Down'),gc:{type:'combcol',p:{mode:'rgb',r:0,b:0}},d:{type:'math',p:{type:'color',op:'subtract'},label:'Way to the goal'},k:{type:'math',p:{type:'color',op:'multiply',b:'#ffffff'},label:'Spring'},st:op('multiply',{a:900},'Strength'),br:op('multiply',{a:-45},'Brake'),bs:{type:'math',p:{type:'color',op:'multiply'},label:'Slows down'},f1:{type:'math',p:{type:'color',op:'add'},label:'Spring + brake'},f:{type:'math',p:{type:'color',op:'add'},label:'All forces'},ft:{type:'math',p:{type:'color',op:'multiply'},label:'× Time'},v:{type:'math',p:{type:'color',op:'add'},label:'New speed'},vt:{type:'math',p:{type:'color',op:'multiply'},label:'× Time'},p:{type:'math',p:{type:'color',op:'add'},label:'New place'}},`
+  I.i6>fre.b I.i3>gh.a fre.value>gh.b gh.value>gy.a gy.value>gc.g I.i5>d.a I.i1>d.b I.i6>st.b I.i6>br.b d.value>k.a st.value>k.b I.i2>bs.a br.value>bs.b k.value>f1.a bs.value>f1.b gc.color>f.a f1.value>f.b f.value>ft.a I.i4>ft.b I.i2>v.a ft.value>v.b v.value>vt.a I.i4>vt.b I.i1>p.a vt.value>p.b p.value>O.o7`),
+```
+
+### `keepall` — Keep All Lengths
+Inside One Small Step. Goes from the fixed end to the tip.
+
+Written with `TB`:
+```js
+keepall:()=>TB('Keep All Lengths',{ins:[ci(1,'Joint 1','#000000'),ci(2,'Joint 2','#000000'),ci(3,'Joint 3','#000000'),ci(4,'Joint 4','#000000'),ci(5,'Before 1','#000000'),ci(6,'Before 2','#000000'),ci(7,'Before 3','#000000'),ci(8,'Before 4','#000000')],outs:[co_(9,'Joint 1'),co_(10,'Joint 2'),co_(11,'Joint 3'),co_(12,'Joint 4')]},{
+  a:{type:'group',p:{i5:0},label:'Arm 1'},b:{type:'group',label:'Arm 2'},c:{type:'group',label:'Arm 3'},d:{type:'group',label:'Arm 4'}},`
+  I.i1>a.i2 I.i5>a.i4 a.o7>b.i1 I.i2>b.i2 I.i5>b.i3 I.i6>b.i4 b.o7>c.i1 I.i3>c.i2 I.i6>c.i3 I.i7>c.i4 c.o7>d.i1 I.i4>d.i2 I.i7>d.i3 I.i8>d.i4 b.o6>O.o9 c.o6>O.o10 d.o6>O.o11 d.o7>O.o12`,[['a','keeplen',{i5:0}],['b','keeplen'],['c','keeplen'],['d','keeplen']]),
+```
+
+### `keeplen` — Keep the Length
+Inside Keep All Lengths. Moves both ends along the direction the arm had **before** the step, by (length² − 1) ÷ (2 × old arm · new arm), shared between the ends that can move. Using the direction after the step looks the same but loses most of the energy within seconds, so the swinging dies.
+
+Written with `TB`:
+```js
+keeplen:()=>TB('Keep the Length',{ins:[ci(1,'Upper end','#000000'),ci(2,'Lower end','#000000'),ci(3,'Upper before','#000000'),ci(4,'Lower before','#000000'),fr(5,'Upper end moves',1,0,1)],outs:[co_(6,'Upper end'),co_(7,'Lower end')]},{
+  d:{type:'math',p:{type:'color',op:'subtract'},label:'Arm now'},n:{type:'math',p:{type:'color',op:'subtract'},label:'Arm before'},l:{type:'group',label:'Length²'},nd:{type:'group',label:'Along the old arm'},e:op('subtract',{b:1},'Too long by'),n2:op('multiply',{b:2}),q:op('divide'),w:op('add',{b:1},'Ends that move'),h:op('divide',{},'Share'),u:op('multiply',{},'Upper share'),fu:{type:'math',p:{type:'color',op:'multiply'},label:''},fl:{type:'math',p:{type:'color',op:'multiply'},label:''},a:{type:'math',p:{type:'color',op:'add'},label:'Upper end'},b:{type:'math',p:{type:'color',op:'subtract'},label:'Lower end'}},`
+  I.i2>d.a I.i1>d.b I.i4>n.a I.i3>n.b d.value>l.i1 d.value>l.i2 n.value>nd.i1 d.value>nd.i2 l.o3>e.a nd.o3>n2.a e.value>q.a n2.value>q.b I.i5>w.a q.value>h.a w.value>h.b h.value>u.a I.i5>u.b n.value>fu.a u.value>fu.b n.value>fl.a h.value>fl.b
+  I.i1>a.a fu.value>a.b I.i2>b.a fl.value>b.b a.value>O.o6 b.value>O.o7`,[['l','F:dot'],['nd','F:dot']]),
+```
+
+### `dot` — Dot Product
+X × X + Y × Y of two colors. Inside Keep the Length.
+
+Written with `TB`:
+```js
+dot:()=>TB('Dot Product',{ins:[ci(1,'A','#000000'),ci(2,'B','#000000')],outs:[fo(3,'Value')]},{m:{type:'math',p:{type:'color',op:'multiply'},label:''},s:{type:'sepcol',p:{mode:'rgb'}},a:op('add')},`I.i1>m.a I.i2>m.b m.value>s.color s.r>a.a s.g>a.b a.value>O.o3`),
+```
+
+### `speedof` — Speed
+Inside One Small Step.
+
+Written with `TB`:
+```js
+speedof:()=>TB('Speed',{ins:[ci(1,'Now','#000000'),ci(2,'Before','#000000'),fr(3,'Time',0.01,0,0.1)],outs:[co_(4,'Speed')]},{d:{type:'math',p:{type:'color',op:'subtract'},label:'How far'},s:{type:'math',p:{type:'color',op:'divide'},label:'Per second'}},`I.i1>d.a I.i2>d.b d.value>s.a I.i3>s.b s.value>O.o4`),
+```
+
+### `upright` — Leaning Tower
+Where the joints of a straight, leaning stack are. Inside Falling Stack.
+
+Written with `TB`:
+```js
+upright:()=>TB('Leaning Tower',{ins:[fr(1,'Lean',0.8,-90,90,{u:'°'})],outs:[co_(2,'Joint 1'),co_(3,'Joint 2'),co_(4,'Joint 3'),co_(5,'Joint 4')]},{a:{type:'group',label:'Arm 1'},b:{type:'group',label:'Arm 2'},c:{type:'group',label:'Arm 3'},d:{type:'group',label:'Arm 4'}},`
+  I.i1>a.i2 I.i1>b.i2 I.i1>c.i2 I.i1>d.i2 a.o3>b.i1 b.o3>c.i1 c.o3>d.i1 a.o3>O.o2 b.o3>O.o3 c.o3>O.o4 d.o3>O.o5`,[['a','leanarm'],['b','leanarm'],['c','leanarm'],['d','leanarm']]),
+```
+
+### `leanarm` — One More Arm
+Inside Leaning Tower.
+
+Written with `TB`:
+```js
+leanarm:()=>TB('One More Arm',{ins:[ci(1,'Standing on','#000000'),fr(2,'Lean',0,-90,90,{u:'°'})],outs:[co_(3,'Joint')]},{r:op('multiply',{b:0.0174533},'Degrees → radians'),s:op('sine'),c:op('cosine'),a:{type:'combcol',p:{mode:'rgb',b:0}},o:{type:'math',p:{type:'color',op:'add'},label:'On top'}},`I.i2>r.a r.value>s.a r.value>c.a s.value>a.r c.value>a.g I.i1>o.a a.color>o.b o.value>O.o3`),
+```
+
+### `rounds` — Rounds
+Counts the seconds of a round of 60. Hold is 1 for the first 2.6 seconds, while Lean grows slowly at first and then faster, and for the last 4, while the stack goes back up. Used by the Falling Pendulum example, not in the Add menu.
+
+Written with `TB`:
+```js
+rounds:()=>TB('Rounds',{ins:[fr(1,'Seconds',60,5,600),fr(2,'Stacking',4,0,60,{u:'s'}),fr(3,'Tipping over',2.6,0,60,{u:'s'})],outs:[fo(4,'Hold'),fo(5,'Lean')]},{Z:{type:'fstart',items:zi(['Seconds']),pair:'E'},t:op('add',{},'Time goes on'),f:op('modulo',{},'Second of this round'),E:{type:'fend',pair:'Z'},e:op('subtract',{},'Stacking starts'),g:op('greater than',{},'Stacking?'),b:op('less than',{},'Tipping?'),o:op('maximum',{},'Either one'),x:op('multiply',{b:2.1}),q:op('exponent',{},'Slow, then faster'),d:op('multiply',{b:0.2},'Degrees'),l:op('multiply',{},'Only while tipping')},`
+  Z.v1>t.a Z.dt>t.b t.value>f.a I.i1>f.b f.value>E.n1 I.i1>e.a I.i2>e.b E.v1>g.a e.value>g.b E.v1>b.a I.i3>b.b g.value>o.a b.value>o.b o.value>O.o4 E.v1>x.a x.value>q.a q.value>d.a d.value>l.a b.value>l.b l.value>O.o5`),
+```
+
+### `handat` — Mouse to Joint
+Turns the mouse position into the units of the joints. Used by the Falling Pendulum example, not in the Add menu.
+
+Written with `TB`:
+```js
+handat:()=>TB('Mouse to Joint',{ins:[fr(1,'X',0.5,0,1),fr(2,'Y',0.5,0,1),fr(3,'Size',0.07,0.001,1)],outs:[co_(4,'Place')]},{x:op('subtract',{b:0.5}),y:op('subtract',{b:0.5}),xs:op('divide'),ys:op('divide'),o:{type:'combcol',p:{mode:'rgb',b:0}}},`I.i1>x.a I.i2>y.a x.value>xs.a I.i3>xs.b y.value>ys.a I.i3>ys.b xs.value>o.r ys.value>o.g o.color>O.o4`),
+```
+
+### `drawstack` — Draw the Arms
+The arms are one Curve Zone with five points, picked with an Index Switch. A Repeat Zone draws the circles. Used by the Falling Pendulum example, not in the Add menu.
+
+Written with `TB`:
+```js
+drawstack:()=>TB('Draw the Arms',{ins:[ci(1,'Joint 1','#000000'),ci(2,'Joint 2','#000000'),ci(3,'Joint 3','#000000'),ci(4,'Joint 4','#000000'),fr(5,'Size',0.07,0,1),fr(6,'Thickness',0.003,0,0.1,{curve:2}),fr(7,'Weights',0.0075,0,0.1,{curve:2})],outs:[fo(8,'Factor')]},{
+  Z:{type:'cstart',p:{from:0,to:4,pts:4},pair:'E'},i:{type:'idxsw',p:{type:'color',i1:'#000000'},items:[1,2,3,4,5].map(id=>({id})),label:'Joint number T'},o:{type:'group'},x:{type:'sepcol',p:{mode:'rgb'}},E:{type:'cend',p:{soft:0.0008},pair:'Z'},
+  R:{type:'rstart',p:{iters:5},items:zi(['Circles']),pair:'Q'},ri:{type:'idxsw',p:{type:'color',i1:'#000000'},items:[1,2,3,4,5].map(id=>({id})),label:'Joint number'},ro:{type:'group'},rx:{type:'sepcol',p:{mode:'rgb'}},b:{type:'group',label:'Weight'},m:op('maximum',{},'Add this circle'),Q:{type:'rend',pair:'R'},all:op('maximum',{},'Arms and weights')},`
+  Z.t>i.index R.i>ri.index I.i1>i.i2 I.i1>ri.i2 I.i2>i.i3 I.i2>ri.i3 I.i3>i.i4 I.i3>ri.i4 I.i4>i.i5 I.i4>ri.i5 i.out>o.i1 I.i5>o.i2 o.o3>x.color x.r>E.x x.g>E.y I.i6>E.th ri.out>ro.i1 I.i5>ro.i2 ro.o3>rx.color rx.r>b.i2 rx.g>b.i3 I.i7>b.i4 R.v1>m.a b.o9>m.b m.value>Q.n1 E.fac>all.a Q.v1>all.b all.value>O.o8`,[['o','F:onscreen'],['ro','F:onscreen'],['b','shape',{i8:0.0008}]]),
+```
+
+### `onscreen` — Place on Screen
+Joint × Size + 0.5. Used by the Falling Pendulum example, not in the Add menu.
+
+Written with `TB`:
+```js
+onscreen:()=>TB('Place on Screen',{ins:[ci(1,'Joint','#000000'),fr(2,'Size',0.07,0,1)],outs:[co_(3,'Place')]},{m:{type:'math',p:{type:'color',op:'multiply'},label:'× Size'},a:{type:'math',p:{type:'color',op:'add',b:'#808080'},label:'From the middle'},h:{type:'value',p:{v:0.5}}},`I.i1>m.a I.i2>m.b m.value>a.a h.value>a.b a.value>O.o3`),
+```
+
+### `lightline` — Line of Light
+The line behind the tip, drawn into a Feedback Zone that fades slowly, plus a blurred copy added on top. Used by the Falling Pendulum example, not in the Add menu.
+
+Written with `TB`:
+```js
+lightline:()=>TB('Line of Light',{ins:[ci(1,'Joint','#000000'),ci(2,'Speed','#000000'),ci(3,'Color','#ffffff'),fr(4,'Size',0.07,0,1),fr(5,'Wipe',0,0,1)],outs:[co_(6,'Color')]},{
+  p:{type:'group',label:'Tip'},v:{type:'math',p:{type:'color',op:'multiply'},label:'Speed on screen'},l:{type:'group'},k:{type:'math',p:{op:'mix',a:0.9988,b:0.96},label:'How much stays'},f:{type:'group'},b:{type:'blur',p:{size:0.022,sizey:0.022},label:'Glow'},a:{type:'math',p:{type:'color',op:'add',fac:1.5},label:'Add glow'}},`
+  I.i1>p.i1 I.i4>p.i2 I.i2>v.a I.i4>v.b p.o3>l.i1 v.value>l.i2 I.i5>k.fac I.i3>f.i1 l.o4>f.i2 k.value>f.i3 f.o4>b.color f.o4>a.a b.color>a.b a.value>O.o6`,[['p','F:onscreen'],['l','F:tipline'],['f','F:paint']]),
+```
+
+### `tipline` — Line It Draws
+Remembers the place and speed of the last frame and draws the piece in between. Inside Line of Light.
+
+Written with `TB`:
+```js
+tipline:()=>TB('Line It Draws',{ins:[ci(1,'Place','#808080'),ci(2,'Speed','#000000'),fr(3,'Thickness',0.0021,0,0.1,{curve:2})],outs:[fo(4,'Factor')]},{
+  Z:{type:'fstart',items:zi(['Last place','col'],['Last speed','col']),pair:'E'},h:op('divide',{b:3},'A third of the way'),a:{type:'group',label:'Leaving'},b:{type:'group',label:'Arriving'},s:{type:'group'},E:{type:'fend',pair:'Z'},n:op('multiply',{b:-1})},`
+  I.i1>Z.i1 I.i2>Z.i2 I.i1>E.n1 I.i2>E.n2 Z.dt>h.a h.value>n.a Z.v1>a.i1 Z.v2>a.i2 h.value>a.i3 I.i1>b.i1 I.i2>b.i2 n.value>b.i3 Z.v1>s.i1 a.o4>s.i2 b.o4>s.i3 I.i1>s.i4 I.i3>s.i5 s.o6>O.o4`,[['a','F:ahead'],['b','F:ahead'],['s','F:stroke']]),
+```
+
+### `ahead` — Ahead
+Inside Line It Draws.
+
+Written with `TB`:
+```js
+ahead:()=>TB('Ahead',{ins:[ci(1,'Place','#808080'),ci(2,'Speed','#000000'),fr(3,'Time',0,-1,1)],outs:[co_(4,'Place')]},{m:{type:'math',p:{type:'color',op:'multiply'},label:'Speed × time'},a:{type:'math',p:{type:'color',op:'add'},label:''}},`I.i2>m.a I.i3>m.b I.i1>a.a m.value>a.b a.value>O.o4`),
+```
+
+### `stroke` — Smooth Stroke
+A Bézier curve through four points as a Curve Zone. The speeds at both ends set the middle points, so fast movement gives a smooth line instead of corners. Inside Line It Draws.
+
+Written with `TB`:
+```js
+stroke:()=>TB('Smooth Stroke',{ins:[ci(1,'From','#808080'),ci(2,'Leaving toward','#808080'),ci(3,'Arriving from','#808080'),ci(4,'To','#808080'),fr(5,'Thickness',0.0021,0,0.1,{curve:2})],outs:[fo(6,'Factor')]},{
+  Z:{type:'cstart',p:{from:0,to:1,pts:14},pair:'E'},a:{type:'math',p:{type:'color',op:'mix'},label:''},b:{type:'math',p:{type:'color',op:'mix'},label:''},d:{type:'math',p:{type:'color',op:'mix'},label:''},e:{type:'math',p:{type:'color',op:'mix'},label:''},f:{type:'math',p:{type:'color',op:'mix'},label:''},g:{type:'math',p:{type:'color',op:'mix'},label:'Point on the curve'},x:{type:'sepcol',p:{mode:'rgb'}},E:{type:'cend',p:{soft:0.0008},pair:'Z'}},`
+  I.i1>a.a I.i2>a.b I.i2>b.a I.i3>b.b I.i3>d.a I.i4>d.b a.value>e.a b.value>e.b b.value>f.a d.value>f.b e.value>g.a f.value>g.b Z.t>a.fac Z.t>b.fac Z.t>d.fac Z.t>e.fac Z.t>f.fac Z.t>g.fac g.value>x.color x.r>E.x x.g>E.y I.i5>E.th E.fac>O.o6`),
+```
+
+### `paint` — Fading Paint
+New paint replaces old paint only where it is brighter, so the pieces of a line join without dots. Inside Line of Light and Veil.
+
+Written with `TB`:
+```js
+paint:()=>TB('Fading Paint',{ins:[ci(1,'Color','#ffffff'),fr(2,'Factor',0,0,1),fr(3,'Keep',0.997,0,1)],outs:[co_(4,'Color')]},{
+  Z:{type:'fstart',items:zi(['Paint','col']),pair:'E'},f:{type:'math',p:{type:'color',op:'multiply'},label:'Fades slowly'},n:{type:'math',p:{type:'color',op:'multiply'},label:'New paint'},m:{type:'math',p:{type:'color',op:'maximum'},label:'The brighter one'},E:{type:'fend',pair:'Z'}},`
+  Z.v1>f.a I.i3>f.b I.i1>n.a I.i2>n.b f.value>m.a n.value>m.b m.value>E.n1 E.v1>O.o4`),
+```
+
+### `veil` — Veil
+The area the last arm passes over, fading quickly. Used by the Falling Pendulum example, not in the Add menu.
+
+Written with `TB`:
+```js
+veil:()=>TB('Veil',{ins:[ci(1,'Joint','#000000'),ci(2,'Tip','#000000'),ci(3,'Color','#ffffff'),fr(4,'Size',0.07,0,1),fr(5,'Strength',0.2,0,1),fr(6,'Keep',0.965,0,1)],outs:[co_(7,'Color')]},{
+  p:{type:'group',label:'Joint before the tip'},q:{type:'group',label:'Tip'},s:{type:'group'},m:op('multiply',{},'See-through'),f:{type:'group'}},`
+  I.i1>p.i1 I.i4>p.i2 I.i2>q.i1 I.i4>q.i2 p.o3>s.i1 q.o3>s.i2 s.o3>m.a I.i5>m.b I.i3>f.i1 m.value>f.i2 I.i6>f.i3 f.o4>O.o7`,[['p','F:onscreen'],['q','F:onscreen'],['s','F:sweep'],['f','F:paint']]),
+```
+
+### `sweep` — Area It Sweeps
+A filled Curve Zone with four corners: both ends of the arm now and one frame ago. Inside Veil.
+
+Written with `TB`:
+```js
+sweep:()=>TB('Area It Sweeps',{ins:[ci(1,'One end','#808080'),ci(2,'Other end','#808080')],outs:[fo(3,'Factor')]},{
+  Z:{type:'fstart',items:zi(['One end before','col'],['Other end before','col']),pair:'E'},E:{type:'fend',pair:'Z'},C:{type:'cstart',p:{from:0,to:3,pts:3},pair:'D'},i:{type:'idxsw',p:{type:'color'},items:[1,2,3,4].map(id=>({id})),label:'Four corners'},x:{type:'sepcol',p:{mode:'rgb'}},D:{type:'cend',p:{draw:'filled',soft:0.0001},pair:'C'}},`
+  I.i1>Z.i1 I.i2>Z.i2 I.i1>E.n1 I.i2>E.n2 C.t>i.index Z.v1>i.i1 Z.v2>i.i2 I.i2>i.i3 I.i1>i.i4 i.out>x.color x.r>D.x x.g>D.y D.fac>O.o3`),
+```
+
 ## D. Examples (main menu → Examples)
 
 The top level of each example. Positions are left out because the automatic layout sets them.
@@ -2791,12 +3301,12 @@ The top level of each example. Positions are left out because the automatic layo
 "A Julia set that morphs as its constant circles around the origin."
 
 - Shown as background: #19
-- #1 `group` “Zoom” = template `zoom` {"i1":0,"i2":0,"i3":3.2}
+- #1 frame “Zoom” = template `zoom`, opened up {"i1":0,"i2":0,"i3":3.2}
 - #2 `time`
 - #3 `math` {"op":"multiply","b":0.13}
-- #4 `group` “C” = template `toxy` {"i1":0.7885,"i3":0,"i4":0}
+- #4 frame “C” = template `toxy`, opened up {"i1":0.7885,"i3":0,"i4":0}
 - #5 `rstart` {"iters":110} items [{"id":1,"name":"X"},{"id":2,"name":"Y"},{"id":3,"name":"Count"}] pair #9
-- #6 `group` “Square + C” = template `zsq`
+- #6 frame “Square + C” = template `zsq`, opened up
 - #7 `math` “Still inside?” {"op":"less than","b":4}
 - #8 `math` {"op":"add"}
 - #9 `rend` pair #5
@@ -2853,6 +3363,10 @@ tape:()=>EB({kb:{type:'keyboard',p:{oct:4}},pn:{type:'T:piano'},m:{type:'mouse'}
   col:{type:'ramp',stops:[{p:0,c:'#120d1f'},{p:1,c:'#ff9d5c'}]},w2:{type:'T:warp'},img:{type:'imgout'}},`
   kb.freq>pn.i1 kb.gate>pn.i2 pn.o9>w.i1 slow.out>w.i2 m.x>w.i3 w.o4>out.in
   c.x>f.a f.value>s.a s.value>col.fac c.y>cy.a cy.value>ph.a t.t>ph.b ph.value>wy.a wy.value>wh.a wh.value>wo.a col.color>w2.i1 wo.value>w2.i2 m.x>w2.i3 w2.o4>img.color`,'img'),
+hole:()=>EB({cam:{type:'T:raycam'},Z:{type:'rstart',p:{iters:70},items:[{id:1,name:'Position',k:'col'},{id:2,name:'Direction',k:'col'},{id:3,name:'First hit',k:'col'},{id:4,name:'Second hit',k:'col'}],pair:'E'},b:{type:'T:bend'},h:{type:'T:crossing'},k:{type:'T:firsttwo'},E:{type:'rend',pair:'Z'},
+  sky:{type:'T:nightsky'},look:{type:'T:skylook'},d2:{type:'T:hotdisk',label:'Second hit'},d1:{type:'T:hotdisk',label:'First hit'},m2:{type:'math',p:{type:'color',op:'mix'},label:'Second in front of sky'},m1:{type:'math',p:{type:'color',op:'mix'},label:'First in front'},gl:{type:'blur',p:{size:0.05,sizey:0.05},label:'Glow'},o:{type:'math',p:{type:'color',op:'add',fac:0.5},label:'Add glow'},img:{type:'imgout'}},`
+  cam.o4>Z.i1 cam.o5>Z.i2 Z.v1>b.i1 Z.v2>b.i2 cam.o6>b.i3 Z.v1>h.i1 b.o6>h.i2 b.o7>h.i3 Z.v3>k.i1 Z.v4>k.i2 h.o6>k.i3 b.o6>E.n1 b.o7>E.n2 k.o4>E.n3 k.o5>E.n4
+  sky.o3>look.i1 E.v1>look.i2 E.v2>look.i3 E.v4>d2.i1 E.v3>d1.i1 look.o5>m2.a d2.o7>m2.b d2.o8>m2.fac m2.value>m1.a d1.o7>m1.b d1.o8>m1.fac m1.value>gl.color m1.value>o.a gl.color>o.b o.value>img.color`,'img'),
 ```
 
 ### `rd` — Reaction Diffusion
@@ -2870,6 +3384,46 @@ tape:()=>EB({kb:{type:'keyboard',p:{oct:4}},pn:{type:'T:piano'},m:{type:'mouse'}
 - #9 `imgout`
 - #10 `imgout`
 - Links: #1.color→#2.i1, #2.v1→#3.color, #3.color→#4.color, #1.color→#5.i1, #5.o4→#6.fac, #4.color→#6.a, #1.color→#6.b, #6.value→#7.n1, #7.v1→#8.fac, #8.color→#9.color, #5.o4→#10.color
+
+### `hole` — Black Hole
+"Light bending around a black hole. Each pixel follows a ray of light, and gravity turns it a little at every step."
+
+Colors carry positions and directions here: red is X, green is Y, blue is Z. A Repeat Zone moves each ray 70 steps and carries four of them: Position, Direction, First hit and Second hit. After it, the sky is read in the bent direction, the two disk hits are laid over it, and a wide Blur adds the glow. The zone depends only on settings that stay put, so it is drawn once and kept (7.3). Only the gas and the sky are worked out every frame. Groups `raycam`, `bend`, `crossing`, `firsttwo`, `hotdisk`, `nightsky` and `skylook` are in Appendix C.
+
+Written with `EB` (Appendix F):
+```js
+hole:()=>EB({cam:{type:'T:raycam'},Z:{type:'rstart',p:{iters:70},items:[{id:1,name:'Position',k:'col'},{id:2,name:'Direction',k:'col'},{id:3,name:'First hit',k:'col'},{id:4,name:'Second hit',k:'col'}],pair:'E'},b:{type:'T:bend'},h:{type:'T:crossing'},k:{type:'T:firsttwo'},E:{type:'rend',pair:'Z'},
+  sky:{type:'T:nightsky'},look:{type:'T:skylook'},d2:{type:'T:hotdisk',label:'Second hit'},d1:{type:'T:hotdisk',label:'First hit'},m2:{type:'math',p:{type:'color',op:'mix'},label:'Second in front of sky'},m1:{type:'math',p:{type:'color',op:'mix'},label:'First in front'},gl:{type:'blur',p:{size:0.05,sizey:0.05},label:'Glow'},o:{type:'math',p:{type:'color',op:'add',fac:0.5},label:'Add glow'},img:{type:'imgout'}},`
+  cam.o4>Z.i1 cam.o5>Z.i2 Z.v1>b.i1 Z.v2>b.i2 cam.o6>b.i3 Z.v1>h.i1 b.o6>h.i2 b.o7>h.i3 Z.v3>k.i1 Z.v4>k.i2 h.o6>k.i3 b.o6>E.n1 b.o7>E.n2 k.o4>E.n3 k.o5>E.n4
+  sky.o3>look.i1 E.v1>look.i2 E.v2>look.i3 E.v4>d2.i1 E.v3>d1.i1 look.o5>m2.a d2.o7>m2.b d2.o8>m2.fac m2.value>m1.a d1.o7>m1.b d1.o8>m1.fac m1.value>gl.color m1.value>o.a gl.color>o.b o.value>img.color`,'img'),
+```
+
+### `pendulum` — Falling Pendulum
+"Four arms stacked straight up tip over and swing. The tip traces a glowing line. Hold the mouse button to pull the tip."
+
+One round takes 60 seconds. Once the stack is let go, its energy stays within about 0.3%, so it keeps swinging at full strength. The groups are in Appendix C.
+
+Written with `EB` (Appendix F):
+```js
+pendulum:()=>EB({m:{type:'mouse'},sz:{type:'value',p:{v:0.07},label:'Size'},h:{type:'F:handat'},r:{type:'F:rounds'},st:{type:'T:fallstack'},t:{type:'time',p:{speed:0.035},label:'Color changes'},fr:op('fraction'),rp:{type:'ramp',stops:[{p:0,c:'#ff4f8b'},{p:.17,c:'#ff8a4c'},{p:.33,c:'#ffd86b'},{p:.5,c:'#45e6c4'},{p:.67,c:'#3b8dff'},{p:.84,c:'#9a5cff'},{p:1,c:'#ff4f8b'}]},
+  ve:{type:'T:veil'},ln:{type:'T:lightline'},dr:{type:'T:drawstack'},a:{type:'math',p:{type:'color',op:'add',fac:1},label:'Line over veil'},o:{type:'math',p:{type:'color',op:'mix',b:'#fbf7ef'},label:'Arms on top'},img:{type:'imgout'}},`
+  m.x>h.i1 m.y>h.i2 sz.value>h.i3 h.o4>st.i4 m.down>st.i5 r.o4>st.i3 r.o5>st.i2 t.t>fr.a fr.value>rp.fac st.o8>ve.i1 st.o9>ve.i2 rp.color>ve.i3 sz.value>ve.i4 st.o9>ln.i1 st.o10>ln.i2 rp.color>ln.i3 sz.value>ln.i4 r.o4>ln.i5
+  st.o6>dr.i1 st.o7>dr.i2 st.o8>dr.i3 st.o9>dr.i4 sz.value>dr.i5 ln.o6>a.a ve.o7>a.b a.value>o.a dr.o8>o.fac o.value>img.color`,'img'),
+```
+
+### `ink` — Ink
+"Ink that drifts and curls like a real liquid. Hold the mouse button and drag to pull it around."
+
+A Feedback Zone keeps two values: Swirl, how fast each spot turns, and Ink, one smooth number per spot. Every frame Drag pulls the ink along with the mouse, and two Warps set to Around move both values with the flow. The Color Ramp comes after the zone, so the color bands stay sharp however long the ink has been mixed. Groups `flow`, `drag` and `drift` are in Appendix C.
+
+Written with `EB` (Appendix F):
+```js
+ink:()=>EB({m:{type:'mouse'},nt:{type:'noisetex',p:{scale:4,detail:3,rough:0.55}},Z:{type:'fstart',items:zi(['Swirl'],['Ink']),pair:'E'},fl:{type:'F:flow'},dg:{type:'T:drag'},dr:{type:'F:drift'},
+  ws:{type:'T:warp',p:{i5:'Around'},label:'Swirl flows'},wi:{type:'T:warp',p:{i5:'Around'},label:'Ink flows'},a:{...op('add'),items:[{id:1}]},k:op('multiply',{b:0.998},'Slow down'),fr:{type:'math',p:{op:'mix',fac:0.004},label:'Fresh ink'},E:{type:'fend',pair:'Z'},
+  rp:{type:'ramp',stops:[{p:0.22,c:'#05030f'},{p:0.32,c:'#19c3c9'},{p:0.37,c:'#0b0820'},{p:0.43,c:'#3a1c8c'},{p:0.48,c:'#e0246a'},{p:0.52,c:'#ff9a3d'},{p:0.55,c:'#ffd09a'},{p:0.58,c:'#c2185b'},{p:0.64,c:'#12082e'},{p:0.7,c:'#1f7fd6'},{p:0.78,c:'#d8fff4'}]},em:{type:'T:emboss',p:{i2:0.03,i3:0.1}},img:{type:'imgout'}},`
+  nt.fac>Z.i2 Z.v1>fl.i1 Z.v2>dg.i1 m.x>dg.i2 m.y>dg.i3 m.down>dg.i4 Z.dt>dg.i5 Z.dt>dr.i4 Z.v1>ws.i1 fl.o3>ws.i2 Z.dt>ws.i3 dg.o7>wi.i1 fl.o3>wi.i2 Z.dt>wi.i3
+  ws.o4>a.a dg.o8>a.b dr.o5>a.i1 a.value>k.a k.value>E.n1 wi.o4>fr.a nt.fac>fr.b fr.value>E.n2 E.v2>rp.fac rp.color>em.i1 E.v2>em.i5 em.o4>img.color`,'img'),
+```
 
 ### `swarm` — Swarm
 "Glowing dots appear near the mouse and swarm after it. Hold the mouse button to push them apart."
@@ -2966,7 +3520,7 @@ tape:()=>EB({kb:{type:'keyboard',p:{oct:4}},pn:{type:'T:piano'},m:{type:'mouse'}
 - #8 `group` “Smooth” = template `smooth` {"i2":0.4}
 - #9 `math` “Faster while the button is down” {"op":"multiply","b":12}
 - #10 `math` “Swim speed” {"op":"add","b":6}
-- #11 `group` “Travelling Wave” = template `wave` {"i4":0.45}
+- #11 frame “Travelling Wave” = template `wave`, opened up {"i4":0.45}
 - #12 `group` “Thin tail” = template `maprange` {"i4":0.05,"i5":0.026}
 - #13 `group` “Color along the body” = template `maprange` {"i4":0.45,"i5":0.8}
 - #14 `combcol` {"mode":"hsv","g":0.7,"b":1}
@@ -3033,12 +3587,12 @@ tape:()=>EB({kb:{type:'keyboard',p:{oct:4}},pn:{type:'T:piano'},m:{type:'mouse'}
 
 ### MATH (Math operations as GLSL)
 ```js
-const MATH={add:'A+B',subtract:'A-B',multiply:'A*B',divide:'A/(abs(B)<1e-6?1e-6:B)',power:'pow(abs(A),B)',minimum:'min(A,B)',maximum:'max(A,B)',modulo:'mod(A,B)','less than':'(A<B?1.:0.)','greater than':'(A>B?1.:0.)',absolute:'abs(A)','square root':'sqrt(max(A,0.))',floor:'floor(A)',fraction:'fract(A)',sine:'sin(A)',cosine:'cos(A)',arctan2:'atan(A,B)',logarithm:'log(max(A,1e-6))','hyperbolic tangent':'th(A)',round:'floor(A+.5)',ceiling:'ceil(A)',sign:'sign(A)',exponent:'exp(min(A,80.))',tangent:'tan(A)','clamp 0 to 1':'clamp(A,0.,1.)',smoothstep:'smoothstep(0.,1.,A)','ping-pong':'(abs(B)<1e-6?0.:abs(B)-abs(mod(A,2.*abs(B))-abs(B)))',mix:'B',difference:'abs(A-B)',screen:'1.-(1.-A)*(1.-B)',overlay:'(A<.5?2.*A*B:1.-2.*(1.-A)*(1.-B))','soft light':'(1.-2.*B)*A*A+2.*B*A','color dodge':'min(A/max(1.-B,1e-4),1.)','color burn':'1.-min((1.-A)/max(B,1e-4),1.)'};
+const MATH={add:'A+B',subtract:'A-B',multiply:'A*B',divide:'A/(abs(B)<1e-6?1e-6:B)',power:'pow(abs(A),B)',minimum:'min(A,B)',maximum:'max(A,B)',modulo:'mod(A,B)','less than':'(A<B?1.:0.)','greater than':'(A>B?1.:0.)',absolute:'abs(A)','square root':'sqrt(max(A,0.))',distance:'length(vec2(A,B))',floor:'floor(A)',fraction:'fract(A)',sine:'sin(A)',cosine:'cos(A)',arctan2:'atan(A,B)',logarithm:'log(max(A,1e-6))','hyperbolic tangent':'th(A)',round:'floor(A+.5)',ceiling:'ceil(A)',sign:'sign(A)',exponent:'exp(min(A,80.))',tangent:'tan(A)','clamp 0 to 1':'clamp(A,0.,1.)',smoothstep:'smoothstep(0.,1.,A)','ping-pong':'(abs(B)<1e-6?0.:abs(B)-abs(mod(A,2.*abs(B))-abs(B)))',mix:'B',difference:'abs(A-B)',screen:'1.-(1.-A)*(1.-B)',overlay:'(A<.5?2.*A*B:1.-2.*(1.-A)*(1.-B))','soft light':'(1.-2.*B)*A*A+2.*B*A','color dodge':'min(A/max(1.-B,1e-4),1.)','color burn':'1.-min((1.-A)/max(B,1e-4),1.)'};
 ```
 
 ### MOPS (the same operations for sound, in JS)
 ```js
-const MOPS={'add':(a,b)=>a+b,'subtract':(a,b)=>a-b,'multiply':(a,b)=>a*b,'divide':(a,b)=>a/(Math.abs(b)<1e-6?1e-6:b),'power':(a,b)=>Math.pow(Math.abs(a),b),'minimum':(a,b)=>Math.min(a,b),'maximum':(a,b)=>Math.max(a,b),'modulo':(a,b)=>b?a-b*Math.floor(a/b):0,'less than':(a,b)=>a<b?1:0,'greater than':(a,b)=>a>b?1:0,'absolute':a=>Math.abs(a),'square root':a=>Math.sqrt(Math.max(a,0)),'floor':a=>Math.floor(a),'fraction':a=>a-Math.floor(a),'sine':a=>Math.sin(a),'cosine':a=>Math.cos(a),'arctan2':(a,b)=>Math.atan2(a,b),'logarithm':a=>Math.log(Math.max(a,1e-6)),'hyperbolic tangent':a=>Math.tanh(a),round:a=>Math.floor(a+.5),ceiling:a=>Math.ceil(a),sign:a=>Math.sign(a),exponent:a=>Math.exp(Math.min(a,80)),tangent:a=>Math.tan(a),'clamp 0 to 1':a=>Math.min(1,Math.max(0,a)),smoothstep:a=>{const t=Math.min(1,Math.max(0,a));return t*t*(3-2*t)},'ping-pong':(a,b)=>{const p=Math.abs(b);return p<1e-6?0:p-Math.abs(a-2*p*Math.floor(a/(2*p))-p)},mix:(a,b)=>b,difference:(a,b)=>Math.abs(a-b),screen:(a,b)=>1-(1-a)*(1-b),overlay:(a,b)=>a<.5?2*a*b:1-2*(1-a)*(1-b),'soft light':(a,b)=>(1-2*b)*a*a+2*b*a,'color dodge':(a,b)=>Math.min(a/Math.max(1-b,1e-4),1),'color burn':(a,b)=>1-Math.min((1-a)/Math.max(b,1e-4),1)};
+const MOPS={'add':(a,b)=>a+b,'subtract':(a,b)=>a-b,'multiply':(a,b)=>a*b,'divide':(a,b)=>a/(Math.abs(b)<1e-6?1e-6:b),'power':(a,b)=>Math.pow(Math.abs(a),b),'minimum':(a,b)=>Math.min(a,b),'maximum':(a,b)=>Math.max(a,b),'modulo':(a,b)=>b?a-b*Math.floor(a/b):0,'less than':(a,b)=>a<b?1:0,'greater than':(a,b)=>a>b?1:0,'absolute':a=>Math.abs(a),'square root':a=>Math.sqrt(Math.max(a,0)),distance:(a,b)=>Math.hypot(a,b),'floor':a=>Math.floor(a),'fraction':a=>a-Math.floor(a),'sine':a=>Math.sin(a),'cosine':a=>Math.cos(a),'arctan2':(a,b)=>Math.atan2(a,b),'logarithm':a=>Math.log(Math.max(a,1e-6)),'hyperbolic tangent':a=>Math.tanh(a),round:a=>Math.floor(a+.5),ceiling:a=>Math.ceil(a),sign:a=>Math.sign(a),exponent:a=>Math.exp(Math.min(a,80)),tangent:a=>Math.tan(a),'clamp 0 to 1':a=>Math.min(1,Math.max(0,a)),smoothstep:a=>{const t=Math.min(1,Math.max(0,a));return t*t*(3-2*t)},'ping-pong':(a,b)=>{const p=Math.abs(b);return p<1e-6?0:p-Math.abs(a-2*p*Math.floor(a/(2*p))-p)},mix:(a,b)=>b,difference:(a,b)=>Math.abs(a-b),screen:(a,b)=>1-(1-a)*(1-b),overlay:(a,b)=>a<.5?2*a*b:1-2*(1-a)*(1-b),'soft light':(a,b)=>(1-2*b)*a*a+2*b*a,'color dodge':(a,b)=>Math.min(a/Math.max(1-b,1e-4),1),'color burn':(a,b)=>1-Math.min((1-a)/Math.max(b,1e-4),1)};
 ```
 
 ### SCALES (Quantize scales, in semitones)
@@ -3214,16 +3768,18 @@ process(i,o,p){const I=i[0]||[],O=o[0],G=p.gate,n=O[0].length,st=1/(.015*sampleR
  if(this.busy){let done=true;for(const v of this.v)if(v.job){if(v.job.next().done)v.job=null;else done=false}if(done){this.busy=false;if(this.g||this.next)this.held=true}}
  return this.live}});
 })();
-const O={'add':(a,b)=>a+b,'subtract':(a,b)=>a-b,'multiply':(a,b)=>a*b,'divide':(a,b)=>a/(Math.abs(b)<1e-6?1e-6:b),'power':(a,b)=>Math.pow(Math.abs(a),b),'minimum':(a,b)=>Math.min(a,b),'maximum':(a,b)=>Math.max(a,b),'modulo':(a,b)=>b?a-b*Math.floor(a/b):0,'less than':(a,b)=>a<b?1:0,'greater than':(a,b)=>a>b?1:0,'absolute':a=>Math.abs(a),'square root':a=>Math.sqrt(Math.max(a,0)),'floor':a=>Math.floor(a),'fraction':a=>a-Math.floor(a),'sine':a=>Math.sin(a),'cosine':a=>Math.cos(a),'arctan2':(a,b)=>Math.atan2(a,b),'logarithm':a=>Math.log(Math.max(a,1e-6)),'hyperbolic tangent':a=>Math.tanh(a),'round':a=>Math.floor(a+.5),'ceiling':a=>Math.ceil(a),'sign':a=>Math.sign(a),'exponent':a=>Math.exp(Math.min(a,80)),'tangent':a=>Math.tan(a),'clamp 0 to 1':a=>Math.min(1,Math.max(0,a)),'smoothstep':a=>{const t=Math.min(1,Math.max(0,a));return t*t*(3-2*t)},'ping-pong':(a,b)=>{const p=Math.abs(b);return p<1e-6?0:p-Math.abs(a-2*p*Math.floor(a/(2*p))-p)},'mix':(a,b)=>b,'difference':(a,b)=>Math.abs(a-b),'screen':(a,b)=>1-(1-a)*(1-b),'overlay':(a,b)=>a<.5?2*a*b:1-2*(1-a)*(1-b),'soft light':(a,b)=>(1-2*b)*a*a+2*b*a,'color dodge':(a,b)=>Math.min(a/Math.max(1-b,1e-4),1),'color burn':(a,b)=>1-Math.min((1-a)/Math.max(b,1e-4),1)};
+const O={'add':(a,b)=>a+b,'subtract':(a,b)=>a-b,'multiply':(a,b)=>a*b,'divide':(a,b)=>a/(Math.abs(b)<1e-6?1e-6:b),'power':(a,b)=>Math.pow(Math.abs(a),b),'minimum':(a,b)=>Math.min(a,b),'maximum':(a,b)=>Math.max(a,b),'modulo':(a,b)=>b?a-b*Math.floor(a/b):0,'less than':(a,b)=>a<b?1:0,'greater than':(a,b)=>a>b?1:0,'absolute':a=>Math.abs(a),'square root':a=>Math.sqrt(Math.max(a,0)),distance:(a,b)=>Math.hypot(a,b),'floor':a=>Math.floor(a),'fraction':a=>a-Math.floor(a),'sine':a=>Math.sin(a),'cosine':a=>Math.cos(a),'arctan2':(a,b)=>Math.atan2(a,b),'logarithm':a=>Math.log(Math.max(a,1e-6)),'hyperbolic tangent':a=>Math.tanh(a),'round':a=>Math.floor(a+.5),'ceiling':a=>Math.ceil(a),'sign':a=>Math.sign(a),'exponent':a=>Math.exp(Math.min(a,80)),'tangent':a=>Math.tan(a),'clamp 0 to 1':a=>Math.min(1,Math.max(0,a)),'smoothstep':a=>{const t=Math.min(1,Math.max(0,a));return t*t*(3-2*t)},'ping-pong':(a,b)=>{const p=Math.abs(b);return p<1e-6?0:p-Math.abs(a-2*p*Math.floor(a/(2*p))-p)},'mix':(a,b)=>b,'difference':(a,b)=>Math.abs(a-b),'screen':(a,b)=>1-(1-a)*(1-b),'overlay':(a,b)=>a<.5?2*a*b:1-2*(1-a)*(1-b),'soft light':(a,b)=>(1-2*b)*a*a+2*b*a,'color dodge':(a,b)=>Math.min(a/Math.max(1-b,1e-4),1),'color burn':(a,b)=>1-Math.min((1-a)/Math.max(b,1e-4),1)};
+const NIL=Math.fround(-1e-30); // also needed on the main thread, for Repeat End and Keyboard
+const NO=new Float32Array(128).fill(NIL);
 class P extends AudioWorkletProcessor{static get parameterDescriptors(){return[{name:'a',defaultValue:0},{name:'b',defaultValue:0},{name:'fac',defaultValue:1}]}
 constructor(){super();this.f=O.add;this.t=false;this.on=true;this.port.onmessage=e=>{if(e.data==='__stop')this.on=false;else{this.f=O[e.data.op]||O.add;this.t=e.data.fac}}}
 /* sounds come in through the inputs, left and right apart; numbers through a and b */
-process(i,o,p){const A=p.a,B=p.b,F=p.fac,f=this.f,t=this.t,a1=A.length>1,b1=B.length>1,f1=F.length>1,X=i[0]||[],Y=i[1]||[],U=i[2]||[],many=o[0].length>2,at=(X,c)=>many&&X.length>2?X[c]:many?X[0]:X[c]||X[0];
-for(let c=0;c<o[0].length;c++){const out=o[0][c],x=at(X,c),y=at(Y,c),u=at(U,c);if(!many&&c&&!X[c]&&!Y[c]){out.set(o[0][0]);continue}
-for(let k=0;k<out.length;k++){const a=(a1?A[k]:A[0])+(x?x[k]:0);let v=f(a,(b1?B[k]:B[0])+(y?y[k]:0));if(t)v=a+(v-a)*((f1?F[k]:F[0])+(u?u[k]:0));out[k]=v===v&&v!==Infinity&&v!==-Infinity?v:0}}return this.on}}
+process(i,o,p){const A=p.a,B=p.b,F=p.fac,f=this.f,t=this.t,a1=A.length>1,b1=B.length>1,f1=F.length>1,X=i[0]||[],Y=i[1]||[],U=i[2]||[],many=o[0].length>2,at=(X,c)=>many&&X.length>2?X[c]||NO:many?X[0]:X[c]||X[0];
+for(let c=0;c<o[0].length;c++){const out=o[0][c],x=at(X,c),y=at(Y,c),u=at(U,c),E=i.slice(3).map(X=>at(X,c)).filter(Boolean);if(!many&&c&&!X[c]&&!Y[c]){out.set(o[0][0]);continue}
+for(let k=0;k<out.length;k++){if(many&&(x&&x[k]===NIL||y&&y[k]===NIL||E.some(e=>e[k]===NIL))){out[k]=NIL;continue}const a=(a1?A[k]:A[0])+(x?x[k]:0);let b=(b1?B[k]:B[0])+(y?y[k]:0);for(const e of E)b+=e[k];let v=f(a,b);if(t)v=a+(v-a)*((f1?F[k]:F[0])+(u?u[k]:0));out[k]=v===v&&v!==Infinity&&v!==-Infinity?v:0}}return this.on}}
 registerProcessor('ps-math',P);
 /* the Math of every repeat of a Repeat Zone, all in one go. A step is [operation, A, B, factor, output], and A, B or the factor is a plain number (n), an input (i) or an earlier step (s). Plain numbers glide over one block when they change */
-const L={'add':(y,x,z,a,da,b,db)=>{const f=(a,b)=>a+b;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'subtract':(y,x,z,a,da,b,db)=>{const f=(a,b)=>a-b;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'multiply':(y,x,z,a,da,b,db)=>{const f=(a,b)=>a*b;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'divide':(y,x,z,a,da,b,db)=>{const f=(a,b)=>a/(Math.abs(b)<1e-6?1e-6:b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'power':(y,x,z,a,da,b,db)=>{const f=(a,b)=>Math.pow(Math.abs(a),b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'minimum':(y,x,z,a,da,b,db)=>{const f=(a,b)=>Math.min(a,b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'maximum':(y,x,z,a,da,b,db)=>{const f=(a,b)=>Math.max(a,b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'modulo':(y,x,z,a,da,b,db)=>{const f=(a,b)=>b?a-b*Math.floor(a/b):0;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'less than':(y,x,z,a,da,b,db)=>{const f=(a,b)=>a<b?1:0;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'greater than':(y,x,z,a,da,b,db)=>{const f=(a,b)=>a>b?1:0;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'absolute':(y,x,z,a,da,b,db)=>{const f=a=>Math.abs(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'square root':(y,x,z,a,da,b,db)=>{const f=a=>Math.sqrt(Math.max(a,0));for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'floor':(y,x,z,a,da,b,db)=>{const f=a=>Math.floor(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'fraction':(y,x,z,a,da,b,db)=>{const f=a=>a-Math.floor(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'sine':(y,x,z,a,da,b,db)=>{const f=a=>Math.sin(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'cosine':(y,x,z,a,da,b,db)=>{const f=a=>Math.cos(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'arctan2':(y,x,z,a,da,b,db)=>{const f=(a,b)=>Math.atan2(a,b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'logarithm':(y,x,z,a,da,b,db)=>{const f=a=>Math.log(Math.max(a,1e-6));for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'hyperbolic tangent':(y,x,z,a,da,b,db)=>{const f=a=>Math.tanh(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'round':(y,x,z,a,da,b,db)=>{const f=a=>Math.floor(a+.5);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'ceiling':(y,x,z,a,da,b,db)=>{const f=a=>Math.ceil(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'sign':(y,x,z,a,da,b,db)=>{const f=a=>Math.sign(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'exponent':(y,x,z,a,da,b,db)=>{const f=a=>Math.exp(Math.min(a,80));for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'tangent':(y,x,z,a,da,b,db)=>{const f=a=>Math.tan(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'clamp 0 to 1':(y,x,z,a,da,b,db)=>{const f=a=>Math.min(1,Math.max(0,a));for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'smoothstep':(y,x,z,a,da,b,db)=>{const f=a=>{const t=Math.min(1,Math.max(0,a));return t*t*(3-2*t)};for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'ping-pong':(y,x,z,a,da,b,db)=>{const f=(a,b)=>{const p=Math.abs(b);return p<1e-6?0:p-Math.abs(a-2*p*Math.floor(a/(2*p))-p)};for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'mix':(y,x,z,a,da,b,db)=>{const f=(a,b)=>b;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'difference':(y,x,z,a,da,b,db)=>{const f=(a,b)=>Math.abs(a-b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'screen':(y,x,z,a,da,b,db)=>{const f=(a,b)=>1-(1-a)*(1-b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'overlay':(y,x,z,a,da,b,db)=>{const f=(a,b)=>a<.5?2*a*b:1-2*(1-a)*(1-b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'soft light':(y,x,z,a,da,b,db)=>{const f=(a,b)=>(1-2*b)*a*a+2*b*a;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'color dodge':(y,x,z,a,da,b,db)=>{const f=(a,b)=>Math.min(a/Math.max(1-b,1e-4),1);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'color burn':(y,x,z,a,da,b,db)=>{const f=(a,b)=>1-Math.min((1-a)/Math.max(b,1e-4),1);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}}};
+const L={'add':(y,x,z,a,da,b,db)=>{const f=(a,b)=>a+b;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'subtract':(y,x,z,a,da,b,db)=>{const f=(a,b)=>a-b;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'multiply':(y,x,z,a,da,b,db)=>{const f=(a,b)=>a*b;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'divide':(y,x,z,a,da,b,db)=>{const f=(a,b)=>a/(Math.abs(b)<1e-6?1e-6:b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'power':(y,x,z,a,da,b,db)=>{const f=(a,b)=>Math.pow(Math.abs(a),b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'minimum':(y,x,z,a,da,b,db)=>{const f=(a,b)=>Math.min(a,b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'maximum':(y,x,z,a,da,b,db)=>{const f=(a,b)=>Math.max(a,b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'modulo':(y,x,z,a,da,b,db)=>{const f=(a,b)=>b?a-b*Math.floor(a/b):0;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'less than':(y,x,z,a,da,b,db)=>{const f=(a,b)=>a<b?1:0;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'greater than':(y,x,z,a,da,b,db)=>{const f=(a,b)=>a>b?1:0;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'absolute':(y,x,z,a,da,b,db)=>{const f=a=>Math.abs(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'square root':(y,x,z,a,da,b,db)=>{const f=a=>Math.sqrt(Math.max(a,0));for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},distance:(y,x,z,a,da,b,db)=>{const f=(a,b)=>Math.hypot(a,b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'floor':(y,x,z,a,da,b,db)=>{const f=a=>Math.floor(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'fraction':(y,x,z,a,da,b,db)=>{const f=a=>a-Math.floor(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'sine':(y,x,z,a,da,b,db)=>{const f=a=>Math.sin(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'cosine':(y,x,z,a,da,b,db)=>{const f=a=>Math.cos(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'arctan2':(y,x,z,a,da,b,db)=>{const f=(a,b)=>Math.atan2(a,b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'logarithm':(y,x,z,a,da,b,db)=>{const f=a=>Math.log(Math.max(a,1e-6));for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'hyperbolic tangent':(y,x,z,a,da,b,db)=>{const f=a=>Math.tanh(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'round':(y,x,z,a,da,b,db)=>{const f=a=>Math.floor(a+.5);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'ceiling':(y,x,z,a,da,b,db)=>{const f=a=>Math.ceil(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'sign':(y,x,z,a,da,b,db)=>{const f=a=>Math.sign(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'exponent':(y,x,z,a,da,b,db)=>{const f=a=>Math.exp(Math.min(a,80));for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'tangent':(y,x,z,a,da,b,db)=>{const f=a=>Math.tan(a);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'clamp 0 to 1':(y,x,z,a,da,b,db)=>{const f=a=>Math.min(1,Math.max(0,a));for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'smoothstep':(y,x,z,a,da,b,db)=>{const f=a=>{const t=Math.min(1,Math.max(0,a));return t*t*(3-2*t)};for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'ping-pong':(y,x,z,a,da,b,db)=>{const f=(a,b)=>{const p=Math.abs(b);return p<1e-6?0:p-Math.abs(a-2*p*Math.floor(a/(2*p))-p)};for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'mix':(y,x,z,a,da,b,db)=>{const f=(a,b)=>b;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'difference':(y,x,z,a,da,b,db)=>{const f=(a,b)=>Math.abs(a-b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'screen':(y,x,z,a,da,b,db)=>{const f=(a,b)=>1-(1-a)*(1-b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'overlay':(y,x,z,a,da,b,db)=>{const f=(a,b)=>a<.5?2*a*b:1-2*(1-a)*(1-b);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'soft light':(y,x,z,a,da,b,db)=>{const f=(a,b)=>(1-2*b)*a*a+2*b*a;for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'color dodge':(y,x,z,a,da,b,db)=>{const f=(a,b)=>Math.min(a/Math.max(1-b,1e-4),1);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}},'color burn':(y,x,z,a,da,b,db)=>{const f=(a,b)=>1-Math.min((1-a)/Math.max(b,1e-4),1);for(let j=0;j<128;j++){const r=f(x?x[j]:a+da*j,z?z[j]:b+db*j);y[j]=r-r===0?r:0}}};
 const Z0=new Float32Array(128);
 class M extends AudioWorkletProcessor{constructor(o){super();const p=o.processorOptions;this.S=p.steps;this.v=Float64Array.from(p.nums);this.w=Float64Array.from(p.nums);this.b=this.S.map(()=>[new Float32Array(128),new Float32Array(128)]);this.c=new Uint8Array(this.S.length);this.on=true;
 this.port.onmessage=e=>{const m=e.data;if(m==='__stop')this.on=false;else if(m.op)for(const k of m.steps){this.S[k].op=m.op;this.S[k].t=m.t}else{this.w[m.i]=m.v;if(m.now)this.v[m.i]=m.v}}}
@@ -3244,7 +3800,7 @@ const qcalc=function qcalc(sc,root,oct,rng,v){const L=sc.length,R=Math.max(1,Mat
 class Q extends AudioWorkletProcessor{static get parameterDescriptors(){return[{name:'value',defaultValue:.5},{name:'oct',defaultValue:3},{name:'range',defaultValue:2}]}
 constructor(){super();this.sc=[0,2,4,7,9];this.root=9;this.on=true;this.port.onmessage=e=>{if(e.data==='__stop')this.on=false;else{this.sc=e.data.sc;this.root=e.data.root}}}
 process(i,o,p){const F=o[0]&&o[0][0],M=o[1]&&o[1][0];if(!F)return this.on;const V=p.value,Oc=p.oct,Rg=p.range;
-for(let k=0;k<F.length;k++){const m=qcalc(this.sc,this.root,Oc.length>1?Oc[k]:Oc[0],Rg.length>1?Rg[k]:Rg[0],V.length>1?V[k]:V[0]);F[k]=440*Math.pow(2,(m-69)/12);if(M)M[k]=m}return this.on}}
+for(let k=0;k<F.length;k++){if((V.length>1?V[k]:V[0])===NIL){F[k]=NIL;if(M)M[k]=NIL;continue}const m=qcalc(this.sc,this.root,Oc.length>1?Oc[k]:Oc[0],Rg.length>1?Rg[k]:Rg[0],V.length>1?V[k]:V[0]);F[k]=440*Math.pow(2,(m-69)/12);if(M)M[k]=m}return this.on}}
 registerProcessor('ps-quant',Q);
 const stringCore=function stringCore(sr){
   const V=[],TAU=2*Math.PI,at=(m,X,Y)=>{let i=0;while(i<X.length-2&&m>X[i+1])i++;const t=Math.min(1.3,Math.max(-0.7,(m-X[i])/(X[i+1]-X[i])));return Math.exp(Math.log(Y[i])*(1-t)+Math.log(Y[i+1])*t)};
@@ -3295,8 +3851,8 @@ voice(q,G,S,O,mix){const D=this.d,N=D[0].length,v=this.V[q]||(this.V[q]={pos:0,r
   for(let c=0;c<L;c++){const x=D[c]||D[0],a=x[w(f-1)],b=x[w(f)],d=x[w(f+1)],e=x[w(f+2)],y=v.lv*(b+.5*t*(d-a+t*(2*a-5*b+4*d-e+t*(3*(b-d)+e-a))));if(mix)O[0][k]+=y/L;else O[c][k]=y}
   v.pos+=Math.max(.001,S.length>1?S[k]:S[0]);if(v.pos>=N){if(this.loop)v.pos-=N;else{v.run=false;v.lv=0}}}}}
 registerProcessor('ps-sample',T);
-/* when nobody listens to Gate, a note that is over gets a negative pitch, which an Oscillator plays as silence */
-const hush=(F,G)=>{for(let c=1;c<F.length;c++)for(let k=0;k<128;k++)if(G[c][k]<.5)F[c][k]=-Math.abs(F[c][k])};
+/* when nobody listens to Gate, a note that is over leaves its place unused, which an Oscillator plays as silence */
+const hush=(F,G)=>{for(let c=1;c<F.length;c++)for(let k=0;k<128;k++)if(G[c][k]<.5)F[c][k]=NIL};
 /* a Keyboard with notes wired in: passes them on, adds the keys you play yourself, and tells which keys sound */
 class K extends AudioWorkletProcessor{static get parameterDescriptors(){return[{name:'glide',defaultValue:0,automationRate:'k-rate'}]}
 constructor(o){super();const p=o.processorOptions;this.w=p.wired;this.hush=p.hush;this.slide=p.slide;this.vel=p.vel;this.on=true;this.own=[];this.rest=new Uint8Array(32);this.lf=new Float32Array(32);this.cur=0;this.lv=new Float32Array(128);this.n=0;this.last='';
@@ -3305,7 +3861,7 @@ process(i,o,p){const[F,G,W]=i,[oF,oG,oV,oN]=o,many=F.length>2&&G.length>2,src=c=
  for(const v of this.own)if(!v.c){const used=c=>this.own.some(x=>x!==v&&x.c===c);let c=31;while(c>0&&(used(c)||has(c)))c--;if(!c){c=31;while(c>1&&used(c))c--}v.c=c}
  for(let c=31;c>=0;c--){const top=this.own[this.own.length-1],v=c?this.own.find(x=>x.c===c):top,f=oF[c],g=oG[c],w=oV[c],k=src(c);
   if(v){const gl=p.glide[0],go=x=>x&&gl>.001?v.f+(x-v.f)*Math.exp(-384/(sampleRate*gl)):v.f;if(c){v.h=this.slide?go(v.h):v.f;this.lf[c]=v.h}else this.cur=go(this.cur);f.fill(c?v.h:this.cur);g.fill(v.t>0?0:1);w.fill(this.vel)}
-  else if(this.rest[c]||k<0){if(this.rest[c])this.rest[c]--;f.fill(this.lf[c]);g.fill(0);w.fill(0)}
+  else if(this.rest[c]||k<0){if(this.rest[c])this.rest[c]--;f.fill(this.lf[c]||NIL);g.fill(0);w.fill(0)}
   else{const a=F[k],b=G[k],d=W.length>2?W[k]:W[0];if(this.w.freq&&a)f.set(a);else f.fill(261.6256);if(!this.w.gate)for(let q=0;q<128;q++)g[q]=f[q]>0?1:0;else if(b)g.set(b);else g.fill(0);if(!this.w.vel)w.fill(this.vel);else if(d)w.set(d);else w.fill(0);this.lf[c]=f[127]}
   if(c)for(let q=15;q<128;q+=16)if(g[q]>=.5){const m=Math.round(69+12*Math.log2(f[q]/440));if(m>=0&&m<128&&w[q]>this.lv[m])this.lv[m]=w[q]}}
  for(const v of this.own)if(v.t)v.t--;
@@ -3620,7 +4176,7 @@ const helpShow=on=>{$('#hint').classList.toggle('show',on);$('[data-fab=help]').
 {const K=s=>s.split(/ ([/,]) /).map((x,i)=>i%2?`<i>${x==='/'?'or':''}</i>`:x.split(' ').map(k=>`<kbd>${k}</kbd>`).join('')).join(''),T=[
   ['Nodes',[['Shift A / Right-click','Add'],['X','Delete'],['Shift X','Delete, keep wires'],['M','Mute'],[MOD+' D / Shift D','Duplicate'],[`${MOD} C , ${MOD} X , ${MOD} V`,'Copy, cut, paste'],['F2 / Double-click','Rename'],[MOD+' G','Group'],[MOD+' Shift Click','Show a node\'s output'],['Tab / Double-click','Open or close a group']]],
   ['Layout',[['L','Tidy'],['H','Collapse'],['Shift H / Ctrl H','Hide unused sockets'],['Home','Fit view'],['Shift Drag','Box select'],['Ctrl Drag','Cut wires'],[(MAC?'Option':'Alt')+' Drag','Add reroutes'],[MOD+' A','Select all']]],
-  ['Play',[['Space','Pause or play'],['R','Reset time'],['A … K','Piano keys, once the Keyboard node is clicked'],['Z , X','Piano octave down, up']]],
+  ['Play',[['Space','Pause or play'],['R','Reset'],['A … K','Piano keys, once the Keyboard node is clicked'],['Z , X','Piano octave down, up']]],
   ['Project',[[MOD+' Z','Undo'],[MOD+' Shift Z','Redo'],[MOD+' S','Save'],[MOD+' Shift S','Save as'],[MOD+' O','Open']]]];
   $('#hint').innerHTML=T.map(([h,L])=>`<section><h4>${h}</h4>${L.map(([k,t])=>`<div><span>${t}</span><b>${K(k)}</b></div>`).join('')}</section>`).join('');
   document.querySelectorAll('#fab [title]').forEach(b=>b.title=b.title.replace('Ctrl',MOD));
@@ -3642,7 +4198,7 @@ const OWNMUTE=new Set(['output','imgout','scope']);
 const canMute=n=>{const d=DEFS[n.type];return!!d&&!d.frame&&!OWNMUTE.has(n.type)};
 function passSock(n,o){if((n.type==='fstart'&&o.id==='dt')||(n.type==='rstart'&&o.id==='i'))return null;
   if(n.type==='i2s')return G.links.some(l=>l.to.n===n.id&&l.to.s==='color')?sockList(n,'in').find(x=>x.id==='color'):null;
-  const ins=sockList(n,'in').filter(x=>x.k!=='menu'&&G.links.some(l=>l.to.n===n.id&&l.to.s===x.id)),num=k=>k==='sig'||k==='flt'||k==='ctl',ok=x=>x.k===o.k||(num(x.k)&&num(o.k)),dg=o.id.replace(/\D/g,''),same=dg&&ins.find(x=>x.id.replace(/\D/g,'')===dg&&ok(x));
+  const ins=sockList(n,'in').filter(x=>x.k!=='menu'&&G.links.some(l=>l.to.n===n.id&&l.to.s===x.id)).sort((p,q)=>n.type==='math'?(q.id==='a')-(p.id==='a'):0),num=k=>k==='sig'||k==='flt'||k==='ctl',ok=x=>x.k===o.k||(num(x.k)&&num(o.k)),dg=o.id.replace(/\D/g,''),same=dg&&ins.find(x=>x.id.replace(/\D/g,'')===dg&&ok(x));
   return same||ins.find(x=>x.id===o.id&&ok(x))||ins.find(x=>x.k===o.k)||ins.find(x=>num(x.k)&&num(o.k))||(o.k==='col'?ins.find(x=>num(x.k)):null)||null}
 /* a real sound that reaches this output through nothing but muted nodes, even where the wires between them are picture wires */
 function soundThrough(id,s,k=0){const n=node(id);if(!n||k>60)return false;const o=sockList(n,'out').find(x=>x.id===s);if(!o)return false;if(!(n.mute&&canMute(n)))return KK(o.k)!=='col'&&isSound(id,s);const i=passSock(n,o),l=i&&srcOf(id,i.id);return!!l&&soundThrough(l.from.n,l.from.s,k+1)}
@@ -3657,6 +4213,8 @@ function toggleMute(){const ns=[...new Set([...SEL].flatMap(id=>{const n=node(id
    A chord from a Keyboard, or all results of a Repeat Zone, travel as channels: 1 and up are one value each, 0 is the newest. A node that is given several values does its job once for each.
    WD says how many an output carries (0 for one). A node that can only use one sound gets them mixed, and one that can only use one number gets the newest */
 let WD=new Map(),INZ=new Set();const wdAll=(id,s)=>WD.get(id+'.'+s)||0;
+/* the extra inputs of Add, for sound */
+const more=(n,R,to)=>Object.fromEntries(extraOf(n).map(it=>{const g=R.gain(1);g.connect(to);return['i'+it.id,g]}));
 /* a click on a diamond makes it a circle: that socket carries only the newest value, until it is clicked again */
 const isOne=(id,d,s)=>!!node(id)?.one?.includes(d+s),wd=(id,s)=>isOne(id,'o',s)?0:wdAll(id,s),lw=l=>isOne(l.to.n,'i',l.to.s)?0:wd(l.from.n,l.from.s);
 const EACH=new Set(['osc','noise','filter','delayline','env','math','quant','sfile','idxsw']),THRU=new Set(['reroute','gin','gout','menusw','number','keyboard','fstart','fend']);
@@ -3677,7 +4235,7 @@ function widths(){WD=new Map();INZ=new Set();const q=G.nodes.filter(n=>n.type===
     if(n.type==='reroute'||n.type==='menusw'||n.type==='number')return most(n,ins(n));
     if(!EACH.has(n.type)||n.type==='math'&&n.p.type==='color')return 0;
     /* one sound joined with many: the many are mixed first, or the one would be heard once for each of them */
-    if(n.type==='math'&&['add','subtract','mix'].includes(n.p.op)&&!most(n,['fac'])){const A=linkTo(n.id,'a'),B=linkTo(n.id,'b');if(A&&B&&!wdIn(n.id,'a')!==!wdIn(n.id,'b')&&[A,B].every(l=>tone(l.from.n,l.from.s)))return 0}
+    if(n.type==='math'&&['add','subtract','mix'].includes(n.p.op)&&!most(n,['fac'])){const A=['a','b',...extraOf(n).map(i=>'i'+i.id)].map(s=>linkTo(n.id,s)).filter(Boolean);if(A.some(l=>lw(l))&&A.some(l=>!lw(l))&&A.every(l=>tone(l.from.n,l.from.s)))return 0}
     return most(n,ins(n))};
   for(let k=0;q.length&&k<20000;k++){const n=q.shift();let ch=false;for(const o of sockList(n,'out')){const w=calc(n,o),key=n.id+'.'+o.id;if(w!==wdAll(n.id,o.id)){w?WD.set(key,w):WD.delete(key);ch=true}}if(!ch)continue;
     for(const l of G.links){if(l.from.n!==n.id)continue;const t=node(l.to.n);if(!t)continue;q.push(t);if(t.type==='group'){const i=G.nodes.find(x=>x.type==='gin'&&x.g===t.id);if(i)q.push(i)}else if(t.type==='gout'){const g=node(t.g);if(g)q.push(g)}else if(t.type==='fend'&&node(t.pair))q.push(node(t.pair))}
@@ -3721,8 +4279,9 @@ function setP(n,I,p,v,init){const was=n.p[p.id];n.p[p.id]=v;if(n.type==='ramp'&&
   if(a&&!(p.mod&&isDriven(n.id,p.id))){const val=p.col?lumHex(v):p.map?p.map(v):v;if(init){a.cancelScheduledValues(0);a.value=val}else smooth(a,val)}
   if(p.sel){imgDirty=true;paintShown(n);if(n.type==='pstart'&&node(n.pair))paintShown(node(n.pair));if(!init)queueMicrotask(()=>{const el=els.get(n.id);if(el){colRows(el,!!n.col);drawWires()}})}
   I?.set?.(p.id,v,init);if(ZC)zoneSet(n,p,v,init);
+  if(n.type==='math'&&p.id==='op'&&!init&&was!==v&&(was==='add'||v==='add')){if(n.items){G.links.filter(l=>l.to.n===n.id&&/^i\d/.test(l.to.s)).forEach(rmLink);delete n.items}queueMicrotask(()=>{rebuildNode(n);refresh()})}
   if(n.type==='math'&&!init&&was!==v&&(p.id==='op'||p.id==='type')){if(p.id==='op'&&n.p.fac===facDef(was)&&facDef(v)!==facDef(was)){const f=paramsOf(n).find(q=>q.id==='fac');setP(n,I,f,facDef(v));showP(n,f)}if(mathPicks(n)&&p.id==='op')queueMicrotask(()=>{rebuildNode(n);refresh()})}
-  if(p.sel&&!init){if(DEFS[n.type].rr===p.id)queueMicrotask(()=>{rebuildNode(n);refresh()});else if(n.type==='group')queueMicrotask(applyMenus)}}
+  if(p.sel&&!init){if(DEFS[n.type].rr===p.id)queueMicrotask(()=>{rebuildNode(n);refresh()});else if(n.type==='group')queueMicrotask(()=>{if(n.io?.outs.some(o=>o.when))rebuildNode(n);applyMenus();refresh()})}}
 const VIA=new WeakMap();
 function wire(l,on){const A=inst.get(l.from.n),B=inst.get(l.to.n);if(!A||!B)return;let o=A.outs[l.from.s];const i=B.ins[l.to.s]||B.ap[l.to.s];if(!o||!i)return;if(!o.L){if(on){const v=via(l);o=cutOut(A,l.from.s,v);VIA.set(l,{o,v})}else o=VIA.get(l)?.o||o}
   if(o.L){if(i.trig)on?o.L.add(i.trig):o.L.delete(i.trig);return}
@@ -3889,7 +4448,7 @@ function zoneBuild(){const Z=ZC={cut:[],parts:[],seen:new Set()},VY=new Map(),CY
     else if(n.type==='group'){const o=goutOf(n);v=!o||o.mute?0:inNum0(o,s,x)}
     else if(n.type==='gin')v=inNum(node(n.g),s,x);
     else if(n.type==='value')v=+n.p.v;
-    else if(n.type==='math'&&n.p.type!=='color'){const a=inNum(n,'a',x),b=a===null||UNARY.has(n.p.op)?0:inNum(n,'b',x),f=a===null||b===null?null:facOn(n)?inNum(n,'fac',x):1;if(f!==null&&a!==null&&b!==null){v=MOPS[n.p.op](a,b);if(facOn(n))v=a+(v-a)*f;if(!isFinite(v))v=0}}
+    else if(n.type==='math'&&n.p.type!=='color'){const a=inNum(n,'a',x),b=a===null||UNARY.has(n.p.op)?0:extraOf(n).reduce((t,i)=>{const v=t===null?null:inNum(n,'i'+i.id,x);return v===null?null:t+v},inNum(n,'b',x)),f=a===null||b===null?null:facOn(n)?inNum(n,'fac',x):1;if(f!==null&&a!==null&&b!==null){v=MOPS[n.p.op](a,b);if(facOn(n))v=a+(v-a)*f;if(!isFinite(v))v=0}}
     num.set(key,v);return v};
   const inNum0=(n,s,x)=>{const l=src(n.id,s);return l?numOf(l.from.n,l.from.s,x):0};
   const count=(S,x)=>zoneCount(S,node(S.pair),inNum(S,'iters',x)),every=(S,x)=>{const y=put(x,S.id),N=count(S,y);COUNT.set(S.id+'|'+y.k,[S.id,y]);return[N,y]};
@@ -3914,7 +4473,7 @@ function zoneBuild(){const Z=ZC={cut:[],parts:[],seen:new Set()},VY=new Map(),CY
   const finish=(S,E,d,x,out,flat)=>{const[N,y]=every(S,x);if(!N)return join(inLive(S,'i'+d,y),out);
     if(!allOf(E,'v'+d)){for(let k=0;k<N;k++){const l=src(E.id,'n'+d),z=put(y,S.id,k);if(l&&numOf(l.from.n,l.from.s,z)===null)live(l.from.n,l.from.s,z)}return join(inLive(E,'n'+d,put(y,S.id,N-1)),out)}
     const all=Array.from({length:N},(_,k)=>inLive(E,'n'+d,put(y,S.id,k)));const snd=isTone(E.id,'v'+d)||tone(E.id,'v'+d);if(snd){all.forEach(o=>join(o,flat||out));if(!flat)return}
-    const m=part(ctx.createChannelMerger(32));all.forEach((o,k)=>join(o,{w:m,i:k+1}));join(all[N-1],{w:m,i:0});join(m,out)};
+    const m=part(ctx.createChannelMerger(32));all.forEach((o,k)=>join(o,{w:m,i:k+1}));join(all[N-1],{w:m,i:0});if(!snd&&N<31){const z=cst(NIL);for(let k=N+1;k<32;k++)join(z,{w:m,i:k})}join(m,out)};
   /* which copy of a node this context means. Empty for the one on screen */
   const mine=(v,x)=>{const L=[...x.m].filter(([S])=>VY.get(S)?.has(v));return L.some(e=>e[1])?v+'|'+L.map(e=>e.join(':')).join(','):''};
   const copy=(n,x)=>{const key=mine('n'+n.id,x),d=DEFS[n.type];if(!key||n.type==='i2s'){const I=inst.get(n.id);if(I)I.used=true;return I}let I=INS.get(key);if(I)return I;
@@ -3925,7 +4484,7 @@ function zoneBuild(){const Z=ZC={cut:[],parts:[],seen:new Set()},VY=new Map(),CY
     if((n.type==='fstart'||n.type==='fend')&&node(n.pair))copy(node(n.pair),x);return I};
   /* Math that no repeat hands on to the next is not copied. All repeats of it are worked out by one processor, together with the Math around it. Steps that have to wait for something else in between (Math, then a Filter, then Math) go to the next processor, or the wires would run in a circle */
   const frames=(n,x)=>[...x.m].filter(([S])=>VY.get(S)?.has('n'+n.id)),zonesIn=n=>[...VY].filter(([,V])=>V.has('n'+n.id)).map(e=>e[0]).join();
-  const inZone=n=>{for(const[S,V]of CY)if(V.has('n'+n.id))return S;return null},bankable=n=>MATHOK&&n.type==='math'&&!n.mute&&n.p.type!=='color'&&zonesIn(n)!==''&&inZone(n)===null;
+  const inZone=n=>{for(const[S,V]of CY)if(V.has('n'+n.id))return S;return null},bankable=n=>MATHOK&&n.type==='math'&&!n.mute&&!extraOf(n).length&&n.p.type!=='color'&&zonesIn(n)!==''&&inZone(n)===null;
   /* the real nodes behind an output, whatever the repeat */
   const roots=(id,s,seen=new Set())=>{const k=id+'.'+s,n=node(id);if(!n||seen.has(k))return[];seen.add(k);const into=(m,so)=>{const l=srcOf(m,so);return l?roots(l.from.n,l.from.s,seen):[]};
     if(zoned(n)){const S=n.type==='rstart'?n:node(n.pair),d=s.slice(1);return s==='i'?[]:[...into(S.id,'i'+d),...into(S.pair,'n'+d)]}if(n.type==='group'){const o=goutOf(n);return n.mute?sockList(n,'in').flatMap(i=>into(id,i.id)):o?into(o.id,s):[]}if(n.type==='gin')return into(n.g,s);return n.mute&&canMute(n)?sockList(n,'in').flatMap(i=>into(id,i.id)):[n]};
@@ -3965,12 +4524,15 @@ const liveSize=n=>{const el=els.get(n.id),z={w:el.offsetWidth,h:el.offsetHeight,
   el.querySelectorAll('.sock').forEach(s=>{const w=s.closest('.row');if(w.offsetHeight)z[s.dataset.d][s.dataset.s]=1+w.offsetTop+w.offsetHeight/2});return z};
 function tidyNow(){const plain=n=>n&&vis(n)&&!DEFS[n.type].frame,some=[...SEL].map(node).filter(plain),all=some.length<2;let N=all?G.nodes.filter(plain):some;if(N.length<2)return;pushUndo();
   const box=n=>{const e=els.get(n.id);return[n.x,n.y,n.x+e.offsetWidth,n.y+e.offsetHeight]},span=L=>L.map(box).reduce((a,b)=>[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])]),at=span(N);
-  const frames=G.nodes.filter(f=>vis(f)&&DEFS[f.type].frame).map(f=>{const F=box(f);return{f,ids:N.filter(n=>{const b=box(n);return b[0]>=F[0]&&b[1]>=F[1]&&b[2]<=F[2]&&b[3]<=F[3]}).map(n=>n.id)}});
+  /* a node belongs to the smallest frame around it. A frame that is only partly selected stays as it is */
+  const inside=(n,f)=>{const b=box(n),F=box(f);return n!==f&&b[0]>=F[0]&&b[1]>=F[1]&&b[2]<=F[2]&&b[3]<=F[3]},area=n=>{const b=box(n);return(b[2]-b[0])*(b[3]-b[1])},pick=new Set(N);
+  const FR=G.nodes.filter(f=>vis(f)&&DEFS[f.type].frame&&G.nodes.filter(n=>plain(n)&&inside(n,f)).every(n=>pick.has(n))).sort((a,b)=>area(a)-area(b)),par=new Map();
+  for(const n of[...N,...FR]){const f=FR.find(f=>inside(n,f)&&(!DEFS[n.type].frame||area(f)>area(n)));if(f)par.set(n.id,f.id)}
   dissolve(N.filter(n=>n.type==='reroute').map(n=>n.id));N=N.filter(n=>node(n.id));
-  const{pos,dots}=arrange(N,G.links,liveSize),P=[...pos.values()],dx=at[0]-Math.min(...P.map(p=>p.x)),dy=at[1]-Math.min(...P.map(p=>p.y));
+  const{pos,dots,box:fb}=arrangeIn(N,G.links,liveSize,par),P=[...pos.values(),...fb.values()],dx=at[0]-Math.min(...P.map(p=>p.x)),dy=at[1]-Math.min(...P.map(p=>p.y));
   for(const n of N){const p=pos.get(n.id);n.x=p.x+dx;n.y=p.y+dy;place(n)}
   for(const q of dots){const n=addNode('reroute',{},q.x+dx,q.y+dy);q.id=n.id;if(!all)SEL.add(n.id);addLink(q.via==null?q.from:{n:dots[q.via].id,s:'out'},{n:n.id,s:'in'});for(const l of q.links)addLink({n:n.id,s:'out'},l.to)}
-  for(const{f,ids}of frames){const L=ids.map(node).filter(Boolean);if(!L.length)continue;const b=span(L);f.x=b[0]-30;f.y=b[1]-60;f.fw=b[2]-b[0]+60;f.fh=b[3]-b[1]+60;rerender(f)}
+  for(const[id,b]of fb){const f=node(id);f.x=b.x+dx;f.y=b.y+dy;f.fw=b.w;f.fh=b.h-30;rerender(f)}
   paintSel();refresh();if(all)fit()}
 ```
 
@@ -3979,7 +4541,7 @@ function tidyNow(){const plain=n=>n&&vis(n)&&!DEFS[n.type].frame,some=[...SEL].m
 const T=(label,io,list,links,at)=>{const nodes=[{id:1,type:'group',x:0,y:0,label,p:{},io},{id:2,type:'gin',g:1,x:at[0],y:at[1],p:{}},{id:3,type:'gout',g:1,x:at[2],y:at[3],p:{}}];
   list.forEach((o,i)=>nodes.push({...o,id:i+4,g:1,p:{...(o.p||{})}}));const ref=x=>x==='I'?2:x==='O'?3:x+4;
   return{nodes,links:links.map(([a,s,b,t])=>({from:{n:ref(a),s},to:{n:ref(b),s:t}}))}};
-const TN=(label,io,list,links,at,subs)=>{const g=T(label,io,list,links,at);for(const[id,key,p]of subs){nestTpl(g,id,key,{},{});if(p)Object.assign(g.nodes.find(n=>n.id===id).p,p)}return g};
+const TN=(label,io,list,links,at,subs)=>{const g=T(label,io,list,links,at);for(const[id,key,p]of subs){const open=key.startsWith('F:');nestTpl(g,id,open?key.slice(2):key,{},{});if(p)Object.assign(g.nodes.find(n=>n.id===id).p,p);if(open)openUp(g,id)}return g};
 const fi=(id,name,v)=>({id,name,k:'flt',v}),ci=(id,name,v)=>({id,name,k:'col',v}),fo=(id,name)=>({id,name,k:'flt'}),co_=(id,name)=>({id,name,k:'col'});
 const MN=(x,y,op,p={},label)=>({type:'math',x,y,p:{op,...p},...(label?{label}:{})});
 const AN=(...a)=>({...MN(...a),any:1});
@@ -3991,6 +4553,21 @@ function nestTpl(g,id,key,inm,outm){const old=g.nodes.find(n=>n.id===id),t=TPL[k
   g.nodes.splice(g.nodes.indexOf(old),1,...t.nodes);
   for(const l of g.links){if(l.from.n===id)l.from.s=outm[l.from.s]??l.from.s;if(l.to.n===id)l.to.s=inm[l.to.s]??l.to.s}
   g.links.push(...t.links);return g}
+/* takes the nodes out of a group and puts a frame around them. FIN: node → its frame, for the layout. A setting that one node uses goes onto that node, one that several use becomes a Value or Color node in the frame */
+const FIN=new WeakMap();
+function openUp(g,id){const old=g.nodes.find(n=>n.id===id),gi=g.nodes.find(n=>n.type==='gin'&&n.g===id),go=g.nodes.find(n=>n.type==='gout'&&n.g===id),F={id,type:'frame',x:0,y:0,p:{},label:old.label||old.base,...(old.g!=null?{g:old.g}:{})},gone=new Set([old,gi,go]);
+  for(const d of g.nodes)if(d.type==='reroute'&&d.g===id){const l=g.links.find(l=>l.to.n===d.id);for(const m of g.links)if(m.from.n===d.id)m.from={...l.from};g.links.splice(g.links.indexOf(l),1);gone.add(d)}
+  let nid=Math.max(...g.nodes.map(n=>n.id))+1;
+  for(const i of old.io.ins){const L=g.links.filter(l=>l.from.n===gi.id&&l.from.s==='i'+i.id),ext=g.links.find(l=>l.to.n===id&&l.to.s==='i'+i.id);if(!L.length)continue;
+    if(ext){for(const l of L)l.from={...ext.from};continue}
+    const v=old.p['i'+i.id]??i.v,holds=l=>{const n=g.nodes.find(n=>n.id===l.to.n);if(n.type==='math')return l.to.s==='fac'||(n.p.type==='color')===(i.k==='col');if(n.type==='group')return n.io.ins.some(x=>'i'+x.id===l.to.s&&x.k===i.k);if(n.type==='menusw')return l.to.s==='menu';const p=(DEFS[n.type].params||[]).find(p=>p.id===l.to.s);return!!p&&!!p.col===(i.k==='col')};
+    if(i.k==='menu'||L.length===1&&holds(L[0])){for(const l of L){g.nodes.find(n=>n.id===l.to.n).p[l.to.s]=v;g.links.splice(g.links.indexOf(l),1)}continue}
+    if(i.k!=='flt'&&i.k!=='col')throw Error('nothing wired to '+F.label+' '+i.name);
+    const c=i.k==='col',n={id:nid++,type:c?'icolor':'value',x:0,y:0,p:c?{color:v}:{v},label:i.name,g:id};g.nodes.push(n);for(const l of L)l.from={n:n.id,s:c?'color':'value'}}
+  for(const l of g.links)if(l.from.n===id){const o=g.links.find(m=>m.to.n===go.id&&m.to.s===l.from.s);l.from={...o.from}}
+  g.links=g.links.filter(l=>l.to.n!==id&&l.to.n!==go.id);
+  for(const n of g.nodes)if(n.g===id&&!gone.has(n)){if(old.g!=null)n.g=old.g;else delete n.g;if(!FIN.has(n))FIN.set(n,F)}
+  g.nodes=g.nodes.filter(n=>!gone.has(n));g.nodes.push(F);return g}
 const relink=g=>{g.links.forEach((l,i)=>l.id=i+1);g.lid=g.links.length+1;g.nid=Math.max(...g.nodes.map(n=>n.id))+1;return g};
 const mi=(id,name,v)=>({id,name,k:'menu',v}),si=(id,name)=>({id,name,k:'sig'}),/* takes a chord mixed into one sound, the way a pedal does */mx=(id,name)=>({id,name,k:'sig',mix:1});
 const MSW=(x,y,names,p={})=>({type:'menusw',x,y,p:{type:'value',menu:names[0],...p},items:names.map((name,i)=>({id:i+1,name}))});
@@ -4009,8 +4586,8 @@ function rowsY(n,t){const d=DEFS[n.type]||{},grp=id=>t.nodes.find(x=>x.id===id),
   const o={},i={};let y=35;const add=(m,id,h)=>{if(m)m[id]=y+h/2;y+=h};
   for(const x of r.outs||d.outs||[])add(o,x[0],28);if(d.virt===1||d.virt==='o')add(null,0,28);
   if(d.ui)add(null,0,n.type==='imgtex'&&n.img?250:UIH[n.type]||0);
-  for(const x of r.ins||d.ins||[])add(i,x[0],28);for(const p of r.params||d.params||[])if(shown(n,p,t.links))add(i,p.id,p.sel?30:28);
-  if(n.type==='fstart')add(null,0,42);if(d.virt===1||d.virt==='i')add(null,0,28);
+  const more=()=>{for(const x of r.ins||d.ins||[])add(i,x[0],28)};if(n.type!=='math')more();for(const p of r.params||d.params||[])if(shown(n,p,t.links))add(i,p.id,p.sel?30:28);if(n.type==='math')more();
+  if(n.type==='fstart')add(null,0,42);if(d.virt===1||d.virt==='i'||adds(n))add(null,0,28);
   return{o,i,h:y+9}}
 const sizeOf=(n,t)=>{const d=DEFS[n.type]||{};return d.dot?{w:22,h:16,o:{out:8},i:{in:8}}:{w:n.nw||d.w||200,...rowsY(n,t)}};
 /* N: nodes, links: their wires, size(n) → {w,h,o:{socket:y},i:{socket:y}}. Returns positions, plus the dots to add and which wires go through them */
@@ -4027,6 +4604,29 @@ function arrange(N,links,size){
     for(const n of ns){const p=R.pos.get(n.id);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y+by.get(n.id).h)}for(const d of R.dots){y0=Math.min(y0,d.y);y1=Math.max(y1,d.y+16)}
     for(const[id,p]of R.pos)pos.set(id,{x:Math.round(p.x),y:Math.round(p.y-y0+top)});for(const d of R.dots)dots.push({...d,x:Math.round(d.x),y:Math.round(d.y-y0+top)});top+=y1-y0+90}
   return{pos,dots}}
+/* the same with frames: what is in a frame is laid out on its own, then the frame takes part as one block. Wires that enter or leave get a row on its edge. par: node or frame id → the frame it is in */
+function arrangeIn(N,links,size,par){
+  const ALL='all',IN='in',OUT='out',up=x=>par.get(x)??ALL,frames=new Set(),kids=new Map([[ALL,[]]]),LV=new Map(),box=new Map();
+  for(const n of N)for(let f=par.get(n.id);f!=null&&!frames.has(f);f=par.get(f))frames.add(f);if(!frames.size)return{...arrange(N,links,size),box};
+  for(const f of frames)kids.set(f,[]);for(const n of N)kids.get(up(n.id)).push(n);for(const f of frames)kids.get(up(f)).push({id:f,type:'frame'});
+  const own=new Set(N.map(n=>n.id)),LK=links.filter(l=>own.has(l.from.n)&&own.has(l.to.n)&&l.from.n!==l.to.n),rep=(U,id)=>{for(let x=id;x!==ALL;x=up(x))if(up(x)===U)return x;return null},K=l=>l.from.n+'|'+l.from.s;
+  const ends=(U,l)=>{const a=rep(U,l.from.n),b=rep(U,l.to.n);return a===b?null:[a===null?[IN,K(l)]:frames.has(a)?[a,K(l)]:[a,l.from.s],b===null?[OUT,K(l)]:frames.has(b)?[b,K(l)]:[b,l.to.s]]},key=([a,b])=>a.join('|')+'>'+b.join('|');
+  const solve=U=>{for(const k of kids.get(U))if(frames.has(k.id))solve(k.id);const M=new Map(),rows={[IN]:{},[OUT]:{}},n={[IN]:0,[OUT]:0};
+    for(const l of LK){const e=ends(U,l);if(!e)continue;const k=key(e);if(M.has(k))continue;M.set(k,{from:{n:e[0][0],s:e[0][1]},to:{n:e[1][0],s:e[1][1]}});for(const[a,s]of e)if(rows[a]&&!(s in rows[a]))rows[a][s]=8+24*n[a]++}
+    const L=[...kids.get(U)];if(n[IN])L.unshift({id:IN,type:'gin'});if(n[OUT])L.push({id:OUT,type:'gout'});
+    const R=arrange(L,[...M.values()],x=>rows[x.id]?{w:1,h:24*n[x.id],o:rows[x.id],i:rows[x.id]}:LV.has(x.id)?LV.get(x.id).z:size(x));
+    let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;for(const k of kids.get(U)){const p=R.pos.get(k.id),z=LV.get(k.id)?.z||size(k);x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x+z.w);y1=Math.max(y1,p.y+z.h)}
+    for(const d of R.dots){x0=Math.min(x0,d.x);y0=Math.min(y0,d.y);x1=Math.max(x1,d.x+22);y1=Math.max(y1,d.y+16)}
+    const z={w:x1-x0+60,h:y1-y0+90,i:{},o:{}},edge=(id,to)=>{const p=R.pos.get(id);if(p)for(const k in rows[id])to[k]=Math.max(40,Math.min(z.h-12,p.y+rows[id][k]-y0+60))};edge(IN,z.i);edge(OUT,z.o);
+    const D=R.dots.map(d=>({d,U,links:[]}));R.dots.forEach((d,i)=>d.links.forEach(u=>u.dot=D[i]));LV.set(U,{M,R,D,z,x0,y0})};
+  solve(ALL);
+  const pos=new Map(),put=(U,ox,oy)=>{const{R,D,x0,y0}=LV.get(U);if(U!==ALL){ox+=30-x0;oy+=60-y0}for(const k of kids.get(U)){const p=R.pos.get(k.id),x=p.x+ox,y=p.y+oy;if(frames.has(k.id)){const{w,h}=LV.get(k.id).z;box.set(k.id,{x,y,w,h});put(k.id,x,y)}else pos.set(k.id,{x,y})}for(const q of D){q.x=q.d.x+ox;q.y=q.d.y+oy}};put(ALL,0,0);
+  /* where a wire comes from: a dot on this level or outside or inside the frame, else the node itself */
+  const to=(U,n,s)=>[...LV.get(U).M.values()].find(u=>u.to.n===n&&u.to.s===s),from=(U,f)=>f.n===IN?src(up(U),to(up(U),U,f.s)):frames.has(f.n)?src(f.n,to(f.n,OUT,f.s)):{f},src=(U,u)=>u.dot?{q:u.dot}:from(U,u.from);
+  const Q=[...LV.values()].flatMap(L=>L.D);for(const q of Q)q.src=q.d.via!=null?{q:LV.get(q.U).D[q.d.via]}:from(q.U,q.d.from);
+  for(const l of LK){const U=up(l.to.n),o=src(U,LV.get(U).M.get(key(ends(U,l))));if(o.q)o.q.links.push(l)}
+  const deep=q=>q.src.q?deep(q.src.q)+1:0;Q.sort((a,b)=>deep(a)-deep(b));
+  return{pos,box,dots:Q.map(q=>({x:q.x,y:q.y,from:q.src.f,via:q.src.q?Q.indexOf(q.src.q):null,links:q.links}))}}
 function lay(ns,E,P,by){
   /* columns */
   const all=[...E,...P],col=new Map(),st=new Map(),drop=new Set();const inE=new Map(ns.map(n=>[n.id,[]])),outE=new Map(ns.map(n=>[n.id,[]]));for(const e of all){outE.get(e.a).push(e);inE.get(e.b).push(e)}
@@ -4074,8 +4674,8 @@ function lay(ns,E,P,by){
       v.x=v.xs.reduce((a,X)=>{const c=cost(X);return c<a[1]?[X,c]:a},[v.x,Infinity])[0];dots.push({x:v.x,y:v.y,from:{n:ch.a,s:ch.s},via:from.ref,links:[]});from={pt:[v.x+11,v.y+8],j,ref:dots.length-1}}}
   return{pos:new Map(real.map(v=>[v.id,{x:v.x,y:v.y}])),dots}}
 /* group templates and examples: g is the group whose inside is laid out (undefined for the top level) */
-function layoutInside(t,g){const N=t.nodes.filter(n=>(n.g??null)===(g??null)&&!DEFS[n.type]?.frame);if(N.length<2)return;
-  const{pos,dots}=arrange(N,t.links,n=>sizeOf(n,t));for(const n of N)Object.assign(n,pos.get(n.id));let id=Math.max(...t.nodes.map(n=>n.id))+1;
+function layoutInside(t,g){const here=t.nodes.filter(n=>(n.g??null)===(g??null)),N=here.filter(n=>!DEFS[n.type]?.frame);if(N.length<2)return;
+  const{pos,dots,box}=arrangeIn(N,t.links,n=>sizeOf(n,t),new Map(here.filter(n=>FIN.has(n)).map(n=>[n.id,FIN.get(n).id])));for(const n of N)Object.assign(n,pos.get(n.id));for(const[id,b]of box)Object.assign(t.nodes.find(n=>n.id===id),{x:b.x,y:b.y,fw:b.w,fh:b.h-30});let id=Math.max(...t.nodes.map(n=>n.id))+1;
   for(const d of dots){const n={id:id++,type:'reroute',x:d.x,y:d.y,p:{},...(g!=null?{g}:{})};d.id=n.id;t.nodes.push(n);t.links.push({from:d.via==null?{...d.from}:{n:dots[d.via].id,s:'out'},to:{n:n.id,s:'in'}});for(const l of d.links)l.from={n:n.id,s:'out'}}}
 const LAID=new WeakSet();function tidyTop(t){layoutInside(t);return relink(t)}
 function tidy(t){for(const g of t.nodes)if(g.type==='group'&&g.label&&!g.base)g.base=g.label;for(const g of t.nodes.filter(n=>n.type==='group'&&!LAID.has(n))){layoutInside(t,g.id);LAID.add(g)}return t}
@@ -4096,21 +4696,29 @@ function curveSteady(E){const F=cfmt();if(CVB||F.type===gl.UNSIGNED_BYTE||!F.lin
 function onDots(P,...at){const seen=new Set(),into=(id,s)=>G.links.some(l=>l.to.n===id&&(s==null||l.to.s===s)&&from(l.from.n,l.from.s)),from=(id,s)=>{if(id===P)return true;const n=node(id),key=id+'.'+s;if(!n||seen.has(key))return false;seen.add(key);const d=DEFS[n.type];
     if(n.type==='pstart'||n.type==='pend'||(d.percept&&n.type!=='sampleat'&&(!d.pon||d.pon(n))))return false;if(n.type==='gin')return into(n.g,s);if(n.type==='group'){const o=G.nodes.find(x=>x.type==='gout'&&x.g===id);return!!o&&into(o.id,s)}return into(id)||(n.pair!=null&&into(n.pair))};
   return at.some(a=>into(...a))}
+/* a Repeat Zone whose result only depends on settings that stay put is drawn once and kept, until one of them changes. A few repeats are quicker to just do again */
+let RKB=false;
+function repeatSteady(E,S,s){if(RKB||!zfmt().full||!(fixedNum(S,'iters')>=12))return false;RKB=true;try{const c=compileImg(null,null,null,{n:E.id,s,rz:1});return!c.smp.length&&!c.zones.length&&!c.uni.some(([,x])=>x.samp)&&!/\bu(Time|Dt|AT|Mouse|Px)\b/.test(c.body.join('\n'))}finally{RKB=false}}
+/* a picture that a Blur or Sharpen already keeps a copy of is read from there, or everything before it would be drawn twice */
+const NOCOPY=new Set(['fstart','fend','blur','sharpen','imgtex','camera','text','icolor','reroute','gin','group']),copied=l=>!NOCOPY.has(node(l.from.n)?.type)&&G.links.some(m=>m.from.n===l.from.n&&m.from.s===l.from.s&&m.to.s==='color'&&['blur','sharpen'].includes(node(m.to.n)?.type)&&!node(m.to.n).mute);
 const TY={col:'vec3',flt:'float',v2:'vec2',v3:'vec3',v4:'vec4'};
-function compileImg(out,val,st,cc){const smp=new Map(),zones=new Set(),lines=[],uni=new Map(),memo=new Map(),busy=new Set(),loops=new Map();let k=0,bsize=null,sharp=cc?.part!=null?1:0;
+function compileImg(out,val,st,cc){const smp=new Map(),zones=new Set(),lines=[],uni=new Map(),memo=new Map(),busy=new Set(),loops=new Map();let k=0,bsize=null,moved=0,sharp=cc?.part!=null?1:0;
+  /* a copy only fits where each pixel looks at its own place */
+  const inPlace=()=>!loops.size&&!moved&&!sharp&&cc?.part==null&&cc?.cv==null&&cc?.snd==null;
   const conv=(e,from,to)=>from===to?e:to==='col'?`vec3(${e})`:`lum(${e})`;
   const U=(n,pid)=>{const p=paramsOf(n).find(p=>p.id===pid),u=`u${n.id}_${pid}`;uni.set(u,{n,p});return u};
   const inp=(n,pid,to)=>{const l=G.links.find(l=>l.to.n===n.id&&l.to.s===pid);
-    if(l){const src=node(l.from.n);if(DEFS[src.type].glsl&&!(src.type==='rend'&&zoned(src))){const o=emit(src)?.[l.from.s];if(o)return conv(o.e,o.k,to)}
+    if(l){const src=node(l.from.n);if(to==='col'&&DEFS[src.type].glsl&&!(cc&&cc.n===src.id&&cc.s===l.from.s)&&!RKB&&!CVB&&inPlace()&&!memo.has(src.id)&&cfmt().type!==gl.UNSIGNED_BYTE&&srcKind(n.id,pid)==='col'&&copied(l))return`texture2D(${cacheRead(n,pid)},uv).rgb`;
+      if(DEFS[src.type].glsl&&!(src.type==='rend'&&zoned(src))){const o=emit(src)?.[l.from.s];if(o)return conv(o.e,o.k,to)}
       else{const u=`s${src.id}_${l.from.s}`;uni.set(u,{samp:[src.id,l.from.s]});return conv(u,'flt',to)}}
-    const p=paramsOf(n).find(p=>p.id===pid);if(!p)return conv('0.','flt',to);return conv(U(n,pid),p.col?'col':'flt',to)};
+    const p=paramsOf(n).find(p=>p.id===pid);if(!p){/* a group input with `as` uses another input while nothing is wired in */const as=n.type==='group'&&n.io?.ins.find(i=>'i'+i.id===pid)?.as;return as?inp(n,'i'+as,to):conv('0.','flt',to)}return conv(U(n,pid),p.col?'col':'flt',to)};
   const emit=n=>{if(memo.has(n.id))return memo.get(n.id);if(busy.has(n.id)||!DEFS[n.type].glsl)return null;busy.add(n.id);
     const goM=n.type==='group'&&!n.mute&&G.nodes.some(x=>x.type==='gout'&&x.g===n.id&&x.mute);
     const o=goM?Object.fromEntries(sockList(n,'out').map(s=>{const c=KK(s.k);return[s.id,{e:c==='col'?'vec3(0.)':'0.',k:c}]})):n.mute&&canMute(n)&&n.type!=='rend'&&n.type!=='cend'?Object.fromEntries(sockList(n,'out').map(s=>{const c=KK(s.k),src=n.type==='s2i'?null:passSock(n,s);return[s.id,{e:src?inp(n,src.id,c):(c==='col'?'vec3(0.)':'0.'),k:c}]})):n.type==='rend'?repeat(n):n.type==='cend'?curve(n):n.type==='fstart'?fzS(n):n.type==='fend'?fzE(n):n.type==='sampleat'?sampleAt(n):n.type==='blur'?blur(n):n.type==='sharpen'?sharpen(n):DEFS[n.type].glsl({n,p:n.p,t:nid=>{const nm='uImg'+nid;smp.set(nm,{kind:'img',nid});return nm},rep:()=>{const nm='uRep'+n.id;smp.set(nm,{kind:'rep',nid:n.id});return nm},spec:()=>{const a='uSp'+n.id,h='uSh'+n.id;smp.set(a,{kind:'spec',nid:n.id});smp.set(h,{kind:'spech',nid:n.id});return[a,h]},cam:nid=>{const nm='uCam'+nid;smp.set(nm,{kind:'cam',nid});return nm},pv:k=>{const nm='uP'+n.id+'_'+k;smp.set(nm,{kind:'val',nid:n.id,k});return nm},in:(pid,to)=>inp(n,pid,to),from:(m,pid,to)=>inp(m,pid,to),u:pid=>U(n,pid),stop:i=>{const nm='uRs'+n.id+'_'+i;smp.set(nm,{kind:'stop',nid:n.id,i});return nm},dot:cc?.part??null,sharp,at:(pid,x,y,kd='flt')=>{const sv='q'+(k++),o='q'+(k++),b=new Map(memo);lines.push(`vec2 ${sv}=uv;uv=vec2(${x},${y});`);memo.clear();loops.forEach((v,key)=>memo.set(key,v));sharp++;lines.push(`${TY[kd]} ${o}=${inp(n,pid,kd)};uv=${sv};`);sharp--;memo.clear();b.forEach((v,key)=>memo.set(key,v));return o},nb:(pid,x,y)=>{const q='q'+(k++),b=new Map(memo),at0=lines.length;lines.push(`vec4 ${q}s=st,${q}d=sd;float ${q}c=gc,${q}r=gr,${q}j=(gr+${y}.)*uG.x+gc+${x}.;if(gc+${x}.>-.5&&gc+${x}.<uG.x-.5&&gr+${y}.>-.5&&${q}j<uG.y-.5){vec2 ${q}p=vec2(${q}j-floor((${q}j+.5)/uG.z)*uG.z+.5,floor((${q}j+.5)/uG.z)+.5)/uG.z;me=${q}p;st=texture2D(uSt,${q}p);sd=texture2D(uSd,${q}p);gc+=${x}.;gr+=${y}.;}uv=st.xy;`);memo.clear();loops.forEach((v,key)=>memo.set(key,v));const os=pid.map(p=>{const o='q'+(k++),e=inp(n,p,'flt');lines.push(`${o}=${e};`);return o});lines.splice(at0,0,`float ${os.join(',')};`);lines.push(`st=${q}s;sd=${q}d;gc=${q}c;gr=${q}r;me=vUV;uv=st.xy;`);memo.clear();b.forEach((v,key)=>memo.set(key,v));return os},k:kind=>{const nm='uK'+n.id+'_'+kind;smp.set(nm,{kind,nid:n.id});return nm},phase:f=>{if(!/^[us]\d+_\w+$/.test(f))return null;const nm='uH'+n.id;smp.set(nm,{kind:'phase',nid:n.id,src:uni.get(f)});return nm},v:(t,e)=>{const nm='v'+(k++);lines.push(`${TY[t]} ${nm}=${e};`);return{e:nm,k:t}}});
     busy.delete(n.id);memo.set(n.id,o);return o};
   function sampleAt(n){if(n.p.mode==='average'){/* the average over one dot is its own value */if(cc?.part!=null&&onDots(cc.part,[n.id,'color']))return{color:co(inp(n,'color','col'))};const P=k=>{const nm='uP'+n.id+'_'+k;smp.set(nm,{kind:'val',nid:n.id,k});return nm};return{color:co(`vec3(${P('r')},${P('g')},${P('b')})`)}}const X=inp(n,'x','flt'),Y=inp(n,'y','flt'),sv='q'+(k++),r='q'+(k++),before=new Map(memo);
     lines.push(`vec2 ${sv}=uv;uv=vec2(${X},${Y});`);memo.clear();loops.forEach((v,key)=>memo.set(key,v));
-    const c=inp(n,'color','col');lines.push(`vec3 ${r}=${c};uv=${sv};`);
+    moved++;const c=inp(n,'color','col');moved--;lines.push(`vec3 ${r}=${c};uv=${sv};`);
     memo.clear();before.forEach((v,key)=>memo.set(key,v));return{color:co(r)}}
   function cacheRead(n,pid){const l=G.links.find(l=>l.to.n===n.id&&l.to.s===pid);if(!l)return null;const key=l.from.n+'_'+l.from.s,nm='uC'+key;smp.set(nm,{kind:'cache',key,src:{n:l.from.n,s:l.from.s}});return nm}
   function bspec(n){return n.type==='sharpen'?{h:12,g:true}:{h:64,g:n.p.kind!=='box'}}
@@ -4125,7 +4733,10 @@ function compileImg(out,val,st,cc){const smp=new Map(),zones=new Set(),lines=[],
   const own=new Map(),mine=S=>{if(cc?.part==null||S.mute||node(S.pair)?.mute)return false;if(!own.has(S.id))own.set(S.id,onDots(cc.part,[S.id],[S.pair]));return own.get(S.id)},memTex=(S,it)=>{const key=S.id+'_'+it.id,nm='uM'+key;smp.set(nm,{kind:'mem',key});return`texture2D(${nm},me)${it.k==='col'?'.rgb':'.r'}`};
   function fzS(S){if(mine(S)){const o={dt:fl('uDt')};for(const it of itemsOf(S)){const kk=it.k==='col'?'col':'flt';Object.defineProperty(o,'v'+it.id,{enumerable:true,get:()=>({e:cc.pass==='mem'?`(nu?${inp(S,'i'+it.id,kk)}:${memTex(S,it)})`:memTex(S,it),k:kk})})}return o}if(S.mute||node(S.pair)?.mute){const o={dt:fl('0.')};for(const it of itemsOf(S)){const kk=it.k==='col'?'col':'flt';o['v'+it.id]={e:inp(S,'i'+it.id,kk),k:kk}}return o}zones.add(S.id);const o={dt:fl('uDt')};for(const it of itemsOf(S)){const kk=it.k==='col'?'col':'flt',key=S.id+'_'+it.id,fi='uZI'+key;
       /* only the values that are used are read, so one that varies over the picture does not drag the others along */
-      Object.defineProperty(o,'v'+it.id,{enumerable:true,get(){smp.set(fi,{key,role:'S',kind:'init'});return{e:`(${fi}>0.5?${inp(S,'i'+it.id,kk)}:texture2D(${zs(S,it.id,'S')},uv)${kk==='col'?'.rgb':'.r'})`,k:kk}}})}return o}
+      Object.defineProperty(o,'v'+it.id,{enumerable:true,get(){smp.set(fi,{key,role:'S',kind:'init'});const at=lines.length,before=new Map(memo),e=inp(S,'i'+it.id,kk),L=lines.splice(at),t=`texture2D(${zs(S,it.id,'S')},uv)${kk==='col'?'.rgb':'.r'}`;
+        /* working out the first value can be a lot, so it is only done on the first frame */
+        if(L.length){memo.clear();before.forEach((v,key)=>memo.set(key,v));const v='q'+(k++);lines.push(`${kk==='col'?'vec3':'float'} ${v};if(${fi}>0.5){`,...L,`${v}=${e};}else ${v}=${t};`);return{e:v,k:kk}}
+        return{e:`(${fi}>0.5?${e}:${t})`,k:kk}}})}return o}
   function fzE(E){const S=node(E.pair);if(!S)return{};if(mine(S))return Object.fromEntries(itemsOf(S).map(it=>['v'+it.id,{e:memTex(S,it),k:it.k==='col'?'col':'flt'}]));if(S.mute){const o={};for(const it of itemsOf(S)){const kk=it.k==='col'?'col':'flt';o['v'+it.id]={e:inp(E,'n'+it.id,kk),k:kk}}return o}zones.add(S.id);const o={};for(const it of itemsOf(S)){const kk=it.k==='col'?'col':'flt';o['v'+it.id]={e:`texture2D(${zs(S,it.id,'E')},uv)${kk==='col'?'.rgb':'.r'}`,k:kk}}return o}
   function curve(E){const S=G.nodes.find(x=>x.id===E.pair&&x.type==='cstart'),none={fac:fl('0.'),dist:fl('1.'),t:fl('0.')};if(!S||S.mute||E.mute||!G.links.some(l=>l.to.n===E.id&&(l.to.s==='x'||l.to.s==='y')))return none;
     const V=(t,e)=>{const v='c'+(k++);lines.push(`${t==='vec2'?'highp ':''}${t} ${v}=${e};`);return v},draw=E.p.draw,fill=draw==='filled';
@@ -4154,6 +4765,7 @@ function compileImg(out,val,st,cc){const smp=new Map(),zones=new Set(),lines=[],
       lines.push(`if(${f.h}>=1.&&${f.h0}<=0.){${near1(side,`length(uv-${a0}.xy)`)}${m}=${side}>0.?${f.l1}:${f.r1};${m2}=${side}>0.?${f.l2}:${f.r2};}if(${w}>.5){${D}=${w}<1.5?${m}.x:${w}<2.5?${m}.y:${w}<3.5?${m}.z:${w}<4.5?${m}.w:${w}<5.5?${m2}.x:${w}<6.5?${m2}.y:${w}<7.5?${m2}.z:${m2}.w;${D}=-(${D}>99.?0.:${D});if(all(greaterThan(abs(${f.n1}),vec4(.5)))&&all(greaterThan(abs(${f.n2}),vec4(.5))))${D}=min(${D},-${f.g});}`)}if(near)lines.push('}');if(raw)return{d:D,t:bt};
     return{fac:fl(V('float',`clamp(.5-${D}/${soft},0.,1.)`)),dist:fl(D),t:fl(bt)}}
   function repeat(E){const S=G.nodes.find(x=>x.id===E.pair&&x.type==='rstart');if(!S)return{};const R=itemsOf(S).map(i=>i.id),kd=itemsOf(S).map(i=>KK(i.k)),val=(e,j)=>({e,k:kd[j]});if(S.mute||E.mute)return Object.fromEntries(R.map((i,j)=>['v'+i,val(inp(S,'i'+i,kd[j]),j)]));
+    if(!(cc?.rz&&cc.n===E.id)&&inPlace()&&repeatSteady(E,S,'v'+R[0]))return Object.fromEntries(R.map((i,j)=>['v'+i,{k:kd[j],get e(){const key='rz'+E.id+'_v'+i,nm='uC'+key;smp.set(nm,{kind:'cache',key,src:{n:E.id,s:'v'+i,rz:1}});return`texture2D(${nm},uv)${kd[j]==='col'?'.rgb':'.r'}`}}]));
     const st=R.map((i,j)=>{const nm='r'+(k++);lines.push(`${TY[kd[j]]} ${nm}=${inp(S,'i'+i,kd[j])};`);return nm});
     const it=inp(S,'iters','flt'),iv='i'+(k++),before=new Map(memo);
     const so={i:fl(`float(${iv})`)};R.forEach((id,j)=>so['v'+id]=val(st[j],j));memo.set(S.id,so);loops.set(S.id,so);
@@ -4208,11 +4820,13 @@ const mkP=(prog,r)=>({prog,a:gl.getAttribLocation(prog,'p'),px:gl.getUniformLoca
   uni:r.uni.map(([u,x])=>({...x,loc:gl.getUniformLocation(prog,u)})),smp:(r.smp||[]).map(([u,x])=>({...x,loc:gl.getUniformLocation(prog,u)})),zones:r.zones||[],body:r.body,bsize:r.bsize});
 const CACHE=new Map(),CT=new Map();let DTDIV=1,PXS=512;
 function ensC(P){const zs=[];for(const x of P.smp)if(x.kind==='cache'&&!CACHE.has(x.key)){CACHE.set(x.key,null);const P2=build(null,null,null,x.src);if(P2){CACHE.set(x.key,P2);zs.push(...P2.zones,...ensC(P2))}}return zs}
-function ctex(key,size){const k=key+'@'+size;let t=CT.get(k);if(t){t.used=FRAME;return t}const F=cfmt();t=target(size,F.type,F.lin);CT.set(k,t);t.used=FRAME;return t}
+function ctex(key,size,F=cfmt()){const k=key+'@'+size;let t=CT.get(k);if(t){t.used=FRAME;return t}t=target(size,F.type,F.lin&&!key.startsWith('rz'));CT.set(k,t);t.used=FRAME;return t}
 /* each copy is drawn once per pass, however many nodes read it: without that, every Sharpen would draw everything before it twice */
-let PASS=0;
-function prepC(P,full,mode,sub,skip){if(!sub)PASS++;for(const x of P.smp){if(x.kind!=='cache'||x===skip)continue;const C=CACHE.get(x.key);if(!C)continue;x.size=full;
+let PASS=0,STEP=false;
+function prepC(P,full,mode,sub,skip){if(!sub&&!STEP)PASS++;for(const x of P.smp){if(x.kind!=='cache'||x===skip)continue;const C=CACHE.get(x.key);if(!C)continue;x.size=full;
     /* a Blur's result is already a picture of its own */const bl=node(x.src.n)?.type==='blur'&&C.smp.find(y=>y.src?.bv===x.src.n);if(bl){prepC(C,full,mode,1);x.cur=bl.cur;x.size=bl.size;continue}
+    if(x.src.rz){/* drawn again only when a setting changed, and small while it is still being dragged */const sig=C.uni.map(z=>z.n.p[z.p.id]).join();if(C.sg!==sig){C.sgAt=C.sg==null?-99:FRAME;C.sg=sig}
+      const size=FRAME-C.sgAt<10?Math.min(512,full):full,t=ctex(x.key,size,zfmt());x.cur=t.tex;x.size=size;if(t.sig!==sig||t.by!==C.prog){t.sig=sig;t.by=C.prog;paint(C,mode,t.fb,size)}continue}
     const cv=x.src.cv!=null,wide=x.src.bh!=null||x.src.bv!=null,lv=wide?blurLevel(C,full):0,size=cv?CVS:Math.max(1,full>>lv);
     const t=ctex(x.key,size);x.cur=t.tex;x.size=size;if(t.pass===PASS&&t.mode===mode)continue;
     const own=lv&&x.src.bh!=null?loopTex(C,x.src.bh,full,mode):null;prepC(C,cv?CVS:full,mode,1,own);t.pass=PASS;t.mode=mode;if(cv&&!C.zones.length){if(t.f===FRAME)continue;t.f=FRAME}
@@ -4225,7 +4839,7 @@ function copyTo(fb,size,tex){cpyP=cpyP||linkP('precision highp float;varying vec
 const blurSrc=(C,id)=>{const l=G.links.find(l=>l.to.n===id&&l.to.s==='color');return l&&C.smp.find(y=>y.key===l.from.n+'_'+l.from.s)};
 /* a loop's picture can be halved straight from the loop, without copying it first */
 function loopTex(C,id,full,mode){const y=blurSrc(C,id),Q=y&&CACHE.get(y.key),m=Q&&/^gl_FragColor=vec4\((?:\(uZI\w+>0\.5\?.*:)?texture2D\(uZ(\d+_\d+)([SE]),uv\)\.rgb\)?,1\.\);$/.exec(Q.body[Q.body.length-1]),z=m&&ZST.get(m[1]);
-  if(!z||z.size!==full||!zfmt().lin||m[2]==='S'&&(mode==='state'?z.frames===0:z.frames<=1))return null;y.cur=mode==='state'||m[2]==='E'?z.tex[z.cur]:z.tex[1-z.cur];y.size=full;return y}
+  if(!z||z.size!==full||!zfmt().lin||m[2]==='S'&&(zOld(z,m[1],mode)?z.frames===0:z.frames<=1))return null;y.cur=m[2]==='E'||zOld(z,m[1],mode)?z.tex[z.cur]:z.tex[1-z.cur];y.size=full;return y}
 function shrink(C,id,full,lv){const src=blurSrc(C,id);if(!src)return;for(let i=1;i<=lv;i++){if(src.size<=full>>i)continue;const t=ctex('dn'+id+'_'+i,full>>i);copyTo(t.fb,full>>i,src.cur);src.cur=t.tex;src.size=full>>i}}
 function fmtOk(type){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,4,4,0,gl.RGBA,type,null);const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);
     gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);const ok=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.deleteFramebuffer(f);gl.deleteTexture(t);return ok}
@@ -4293,18 +4907,25 @@ function setUni(P,mode){gl.uniform1f(P.t,VT);if(P.dt)gl.uniform1f(P.dt,DT/DTDIV)
     if(x.kind==='t0'){gl.uniform1f(x.loc,inst.get(x.nid)?.t0||0);continue}
     if(x.kind==='time'){gl.uniform1f(x.loc,inst.get(x.nid)?.at?.(ATF)??0);continue}
     if(x.kind==='phase'){gl.uniform1f(x.loc,phaseOf(x.nid,x.src.samp?sampled(...x.src.samp):+x.src.n.p[x.src.p.id]));continue}
-    if(x.kind==='init'){gl.uniform1f(x.loc,!z||(mode==='state'?z.frames===0:z.frames<=1)?1:0);continue}
-    gl.activeTexture(gl.TEXTURE0+u);gl.bindTexture(gl.TEXTURE_2D,z?(mode==='state'||x.role==='E'?z.tex[z.cur]:z.tex[1-z.cur]):null);gl.uniform1i(x.loc,u);u++}
+    if(x.kind==='init'){gl.uniform1f(x.loc,!z||(zOld(z,x.key,mode)?z.frames===0:z.frames<=1)?1:0);continue}
+    gl.activeTexture(gl.TEXTURE0+u);gl.bindTexture(gl.TEXTURE_2D,z?(x.role==='E'||zOld(z,x.key,mode)?z.tex[z.cur]:z.tex[1-z.cur]):null);gl.uniform1i(x.loc,u);u++}
   gl.activeTexture(gl.TEXTURE0)}
 function runZones(size){const by=new Map();for(const Z of zprogs){if(!by.has(Z.zid))by.set(Z.zid,[]);by.get(Z.zid).push(Z)}
+  /* a reset clears every value first, so none starts from what another one held before */
+  for(const Z of zprogs){const z=zstate(Z.key,FLAT.has(Z.key)?1:size),rs=ZRS.get(Z.zid)||0;if(z.rs!==rs){z.rs=rs;zclear(z)}}
   for(const[zid,L]of by){const S=node(zid),steps=Math.max(1,Math.min(32,Math.round(+(S&&S.p.steps)||1)));DTDIV=steps;
-    for(let i=0;i<steps;i++){for(const Z of L){const sz=FLAT.has(Z.key)?1:size,z=zstate(Z.key,sz),rs=ZRS.get(Z.zid)||0;if(z.rs!==rs){z.rs=rs;zclear(z)}const P=Z.P;prepC(P,sz,'state');
-        paint(P,'state',z.fb[1-z.cur],sz)}
-      for(const Z of L){const z=ZST.get(Z.key);z.cur=1-z.cur;z.frames++}}}
-  DTDIV=1;gl.bindFramebuffer(gl.FRAMEBUFFER,null)}
+    ZRUN=zid;for(let i=0;i<steps;i++){/* the values of one step all look at the same copies */PASS++;STEP=true;for(const Z of L){const sz=FLAT.has(Z.key)?1:size,z=zstate(Z.key,sz),P=Z.P;prepC(P,sz,'state');
+        paint(P,'state',z.fb[1-z.cur],sz)}STEP=false;
+      for(const Z of L){const z=ZST.get(Z.key);z.cur=1-z.cur;z.frames++;z.ran=FRAME}}}
+  ZRUN=null;DTDIV=1;gl.bindFramebuffer(gl.FRAMEBUFFER,null)}
 function buildZones(seed){zprogs=[];const q=[...new Set(seed)],seen=new Set();
   while(q.length){const zid=q.shift();if(seen.has(zid))continue;seen.add(zid);const S=node(zid),E=S&&node(S.pair);if(!S||!E)continue;
-    for(const it of itemsOf(S)){const ZP=build(null,null,{E,id:it.id,col:it.k==='col'});if(!ZP)continue;zprogs.push({key:zid+'_'+it.id,zid,P:ZP});q.push(...ensC(ZP),...ZP.zones)}}flatZones()}
+    for(const it of itemsOf(S)){const ZP=build(null,null,{E,id:it.id,col:it.k==='col'});if(!ZP)continue;zprogs.push({key:zid+'_'+it.id,zid,P:ZP});q.push(...ensC(ZP),...ZP.zones)}}orderZones();flatZones()}
+/* a zone that uses another one runs after it, so everything it reads is from this frame */
+function orderZones(){const by=new Map(),out=[],seen=new Set(),uses=(P,o=new Set(),c=new Set())=>{P.zones.forEach(z=>o.add(z));for(const x of P.smp)if(x.kind==='cache'&&!c.has(x.key)){c.add(x.key);const C=CACHE.get(x.key);if(C)uses(C,o,c)}return o};
+  for(const Z of zprogs)by.set(Z.zid,[...(by.get(Z.zid)||[]),Z]);const go=id=>{if(seen.has(id)||!by.has(id))return;seen.add(id);const L=by.get(id);for(const Z of L)uses(Z.P).forEach(go);out.push(...L)};[...by.keys()].forEach(go);zprogs=out}
+/* which copy holds the value a zone started this step with. A zone that has already run this frame has moved on, so its older copy does */
+let ZRUN=null;const zOld=(z,key,mode)=>mode==='state'&&(key.slice(0,key.indexOf('_'))===String(ZRUN)||z.ran!==FRAME);
 /* does a shader's result change from pixel to pixel? Inside a Sample, uv is one fixed point. Reading a loop value at uv counts only if that value itself varies, so those are listed in `by` */
 function readsUv(body,by){let here=true,back=[],on=false;for(let L of body){const m=/^vec2 (q\d+)=uv;uv=(vec2\(.*\);)$/.exec(L);if(m){L=m[2]}else L=L.replace(/;uv=q\d+;$/,';@');
     if(here){L=L.replace(/texture2D\(uZ(\d+_\d+)[SE],uv\)/g,(_,z)=>{by.add(z);return''});if(/\buv\b/.test(L))on=true}if(/\buPx\b/.test(L))on=true;
@@ -4387,7 +5008,7 @@ function renderImages(){if(!gl||GLOST)return;const outs=G.nodes.filter(n=>n.type
   const bdc=$('#bd'),bgOn=ed.classList.contains('hasbg'),bw=ed.clientWidth,bh=ed.clientHeight;
   const BS=bgOn?Math.min(2048,Math.round(Math.max(bw,bh)*(devicePixelRatio||1))):512,sz=cv=>Math.max(512,Math.min(2048,cv?.width||0)),need=Math.max(BS,VOICES.length?1024:0,...outs.map(o=>sz(inst.get(o.id)?.cv)));
   specFill();if(PARTS.size)runParts(need);
-  if(zprogs.length&&!paused)runZones(need);
+  if(zprogs.length&&(!paused||zprogs.some(Z=>{const z=ZST.get(Z.key);return z&&z.rs!==(ZRS.get(Z.zid)||0)})))runZones(need);
   if(!paused)runPerc();
   if(!paused)runVoices();runBridges();
   if(glc.width!==need){glc.width=glc.height=need}

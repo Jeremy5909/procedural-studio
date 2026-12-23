@@ -4,7 +4,7 @@ Procedural Studio is a node editor for sound and images that runs in the browser
 
 **[Open Procedural Studio](https://jeremy5909.github.io/procedural-studio/)** (nothing to install)
 
-**Documentation:** [Wiki](https://github.com/Jeremy5909/procedural-studio/wiki) · [Guide](https://github.com/Jeremy5909/procedural-studio/wiki/Guide) · [All 79 nodes](https://github.com/Jeremy5909/procedural-studio/wiki/All-nodes) · [Examples](https://github.com/Jeremy5909/procedural-studio/wiki/Examples)
+**Documentation:** [Wiki](https://github.com/Jeremy5909/procedural-studio/wiki) · [Guide](https://github.com/Jeremy5909/procedural-studio/wiki/Guide) · [All 80 nodes](https://github.com/Jeremy5909/procedural-studio/wiki/All-nodes) · [Examples](https://github.com/Jeremy5909/procedural-studio/wiki/Examples)
 
 ![Stripes warped by a noise texture, drawn behind the nodes that make them](docs/marble.jpg)
 
@@ -57,7 +57,7 @@ Live inputs include a camera, microphone, mouse, on-screen piano and phone tilt.
 
 ### Groups you can open
 
-Piano, LFO, Transform, Echo and many others are groups made from simpler nodes. Double-click one to see how it works or change it. You can save your own groups to the add menu.
+Piano, LFO, Transform, Echo and many others are groups made from simpler nodes. Double-click one to see how it works or change it. Labeled frames inside show what each part does. You can save your own groups to the add menu.
 
 ### Editing
 
@@ -92,6 +92,16 @@ Open the menu at the top right to load any of these. The [examples page](https:/
 | Lissajous Curve | A sine and a cosine draw a turning line. |
 | Reaction Diffusion | Blur and Sharpen in a loop grow the camera picture into maze-like patterns. |
 | Motion Paint | Moving in front of the camera paints trails and plays a tone. |
+| Black Hole | Light bends around a black hole with a ring of glowing gas. |
+| Falling Pendulum | Four stacked arms tip over and swing, and the tip traces a glowing line. |
+| Ink | Ink drifts and curls like a real liquid. Drag to pull it around. |
+
+| | |
+|---|---|
+| ![Light bending around a black hole](docs/black-hole.jpg) | ![A glowing line traced by a four-armed pendulum](docs/pendulum.jpg) |
+| Black Hole | Falling Pendulum |
+| ![Colorful ink curling like a liquid](docs/ink.jpg) | ![A Julia fractal](docs/julia.jpg) |
+| Ink | Julia Morph |
 
 **Particles**
 

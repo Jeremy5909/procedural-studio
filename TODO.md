@@ -40,3 +40,7 @@ Learns which value usually follows which. It's big, nothing used it, and it does
 - **Learn by Example** uses Memory twice.
 
 These nodes started from ideas in Neuro by THIX. Credit it in the README again when they return.
+
+## Vectors
+
+One wire that holds X and Y, for positions, speeds and directions, so things don't have to be built once for X and once for Y. The Black Hole example uses a color wire for this (red X, green Y, blue Z) and it works well, so that may be the way. On hold: it would need Combine XY and Separate XY, which are too simple to be nodes. Find a nicer way first.
