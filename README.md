@@ -4,6 +4,8 @@
 
 Wire nodes together and hear or see the result live. Everything is generated from scratch: no samples, no stock images, no AI models. It takes its cues from TouchDesigner, Houdini and Blender, and the whole app is one HTML file with no build step and no libraries.
 
+### [▶ Open it in your browser](https://jeremy5909.github.io/procedural-studio/)
+
 ![Marble: stripes warped by noise, running behind the nodes that make it](docs/marble.jpg)
 
 ## What makes it different
@@ -64,17 +66,15 @@ Many nodes are really groups of simpler nodes. Double-click LFO, Transform or Ma
 
 ## Try it
 
-1. Download or clone this repository.
-2. In its folder, start a small web server:
-
-   ```bash
-   python3 -m http.server 8765
-   ```
-
-3. Open <http://localhost:8765>.
-4. Open the menu at the top right and pick an **Example**.
+Open **[the live page](https://jeremy5909.github.io/procedural-studio/)**, then open the menu at the top right and pick an **Example**. There is nothing to install.
 
 A few examples use your camera, and the browser asks before turning it on.
+
+To run your own copy, download or clone this repository, start a small web server in its folder, and open <http://localhost:8765>:
+
+```bash
+python3 -m http.server 8765
+```
 
 ## Shortcuts
 
