@@ -1,116 +1,146 @@
 # Procedural Studio
 
-**A node editor in your browser where sound and pictures are made of the same stuff.**
+Procedural Studio is a node editor for sound and images that runs in the browser. You connect nodes with wires, and you hear and see the result while you work. The whole app is one HTML file with no libraries and no build step.
 
-Wire nodes together and hear or see the result live. Instruments, textures and creatures are generated from scratch: no stock samples, no stock images, no AI models. You can bring in your own pictures and sounds. It takes its cues from TouchDesigner, Houdini and Blender, and the whole app is one HTML file with no build step and no libraries.
+**[Open Procedural Studio](https://jeremy5909.github.io/procedural-studio/)** (nothing to install)
 
-### [▶ Open it in your browser](https://jeremy5909.github.io/procedural-studio/)
+**Documentation:** [Guide](docs/guide.md) · [All 80 nodes](docs/nodes/README.md) · [Examples](docs/examples.md)
 
-![Marble: stripes warped by noise, running behind the nodes that make it](docs/marble.jpg)
+![Stripes warped by a noise texture, drawn behind the nodes that make them](docs/marble.jpg)
 
-## What makes it different
+## Features
 
-### Edit sound as if it were a picture
+### Wires that carry several values
 
-Wire a piano into **Blur** and its notes smear together. Wire it into **Transform** and slide it up to raise the pitch. Turn up **Mirror** Y and the low notes get an upside-down copy up high.
+One wire can hold a whole chord. Connect a Keyboard to an Oscillator, press three keys, and the Oscillator plays all three. A node that receives several values does its job once for each, so an Envelope or Filter further down still treats every note separately. Speakers mixes them at the end.
 
-The app draws the sound as a picture of its pitches, lets any image node change that picture, then plays it back. The two nodes that do the converting are added for you when you connect the wire, and they stay visible, so you can see how it works.
+A socket carrying several values is drawn as a diamond. Click it and it becomes a circle that passes on only the newest value. Click again to get them all back.
+
+![A Keyboard, Oscillator, Envelope, Math and Filter, joined by diamond-shaped sockets that carry every note of a chord](docs/chords.jpg)
+
+### Sound you can edit as a picture
+
+**Sound to Spectrogram** draws a sound with time running left to right and pitch running bottom to top. **Spectrogram to Sound** plays a picture back. Any image node can go between them. Blur smears notes together, Transform moves them to a higher or lower pitch, and Mirror adds an upside-down copy.
+
+If you plug a sound straight into an image node, the app adds the two converters for you. They're normal nodes, so you can change or delete them.
 
 ![A piano drawn as a spectrogram, blurred, and turned back into sound](docs/spectrogram.jpg)
 
-### Nodes that learn, remember and get scared
+### Loops
 
-There are no trained models here, just small nodes that learn while you use them:
+Loops are drawn as a Start node and an End node with whatever you want repeated in between.
 
-| Node | What it does |
+| Zone | What it does |
 |---|---|
-| **Fear** | Jumps when something startles it, remembers what was going on, and fears anything like it until it forgets |
-| **Reward** | Keeps trying new settings until you reward it, then goes back to what worked |
-| **Expectation** | Learns what usually follows what, and tells you how surprised it was |
-| **Improvise** | Listens to you play, then carries on in your style when you stop |
-| **Memory** | Takes something in, then slowly forgets it |
+| **Repeat Zone** | Runs its nodes up to 256 times and hands values from one pass to the next. Works on numbers, colors and sound. |
+| **Feedback Zone** | Feeds each step into the next one, for trails, echoes and patterns that grow. A step is one frame for images and a few milliseconds for sound. |
+| **Particles Zone** | Runs its nodes for every dot, up to 50,000 of them. |
+| **Curve Zone** | Runs its nodes for every point along a line, so you can draw a curve from its equations. |
 
-Try the **Piano Duet**, **Teach the Pet** and **Scary Spot** examples.
+A Repeat Zone can send out its last pass or all of them, using the same circle and diamond. With a diamond it can make up to 31 voices from the nodes for one.
 
-### Particles you program with nodes
+### Particles and soft bodies
 
-Everything inside a **Particles Zone** runs for every single dot. Sixteen thousand of them can spell out words, scatter when you touch them, and find their way back.
+Dots can follow a point, avoid each other, drift, get pushed around, or climb toward the bright parts of a picture. A picture can also decide where they appear.
 
-![Words made of 16,000 dots, scattering around the mouse](docs/words.jpg)
+**Springs** ties the dots together into cloth, rope or jelly. Its stretch and bend settings accept wires, which lets a body move by flexing itself.
 
-Tie the dots together with **Springs** and they turn into cloth, rope or a swimming eel.
+### Simulated instruments
+
+The Piano and Acoustic Guitar are built around a simulated string that's hit with a hammer or plucked. Playing harder makes the sound brighter. You can set how hard the hammer is, how stiff the string is, where it gets hit and how long it rings.
+
+### One set of nodes for sound and images
+
+Math adds two numbers, mixes two sounds or blends two colors. Feedback Zone, Hold, Warp and the switches also work on both. A sound's loudness can drive a color, and movement on camera can play a note.
+
+Live inputs include a camera, microphone, mouse, on-screen piano and phone tilt. You can also load your own pictures and sound files.
+
+### Groups you can open
+
+Piano, LFO, Transform, Echo and many others are groups made from simpler nodes. Double-click one to see how it works or change it. You can save your own groups to the add menu.
+
+### Editing
+
+- Drop a node on a wire to insert it. The other nodes move over to make room.
+- Mute a node to hear or see the patch without it.
+- ⌘ Shift click any node to send its output to a viewer.
+- Press L to lay out the whole patch neatly.
+- Most settings have a socket, so other nodes can control them.
+
+Your work is saved in the browser as you go. You can also save it as a project file.
+
+## Examples
+
+Open the menu at the top right to load any of these. The [examples page](docs/examples.md) has a picture of each one and explains how it works.
+
+**Sound**
+
+| Example | What happens |
+|---|---|
+| Keyboard Synth | Two detuned saws and a sub play through a filter. Every note sends out a colored ripple. |
+| Talking Piano | A piano speaks a line from a 1961 speech using only its own notes. Read the words on screen as you listen. |
+| Generative Music | A clock steps through random notes of a pentatonic scale over a low drone. |
+| Spectrogram | A piano is turned into a picture, blurred sideways, and turned back into sound. |
+| Wobbly Piano | Move the mouse to the right and the piano's pitch wobbles like a worn-out tape. |
+
+**Images**
+
+| Example | What happens |
+|---|---|
+| Marble | Noise warps straight stripes into slowly flowing marble. |
+| Julia Morph | A Julia fractal, worked out with Math nodes in a Repeat Zone, slowly changes shape. |
+| Lissajous Curve | A sine and a cosine draw a turning line. |
+| Reaction Diffusion | Blur and Sharpen in a loop grow the camera picture into maze-like patterns. |
+| Motion Paint | Moving in front of the camera paints trails and plays a tone. |
+
+**Particles**
+
+| Example | What happens |
+|---|---|
+| Touch the Words | Words made of 16,000 dots scatter around the mouse and find their way back. |
+| Swarm | Glowing dots chase the mouse. |
+| Cloth | A sheet hangs in the wind. Grab it and fling it around. |
+| Eel | A springy body swims by bending itself. |
 
 | | |
 |---|---|
-| ![Cloth hanging in the wind](docs/cloth.jpg) | ![An eel that swims by bending its body](docs/eel.jpg) |
-| **Cloth** you can grab and fling around | **An eel** that swims by bending its own body |
-
-### Zones: loops you can see
-
-- **Feedback Zone** feeds each step into the next. Blur and Sharpen in a loop grow maze-like patterns out of your camera picture.
-- **Repeat Zone** runs its nodes many times over. The Julia fractal example is built from plain Math nodes this way. It works on sound too: build something for one note, and the zone makes 31 of them.
-- **Wires can carry many values.** Wire a Keyboard into an Oscillator, hold a chord, and it plays every note. Each node does its job once per value. These sockets are drawn as diamonds. Click one to make it a circle that carries only the newest value, and click again to bring them all back. On a loop, the circle is the last repeat and the diamond is every repeat.
-- **Curve Zone** draws a line from equations made of nodes.
-
-| | |
-|---|---|
-| ![A Lissajous curve](docs/curve.jpg) | ![Glowing dots swarming after the mouse](docs/swarm.jpg) |
-| **Lissajous Curve**, from a sine and a cosine | **Swarm**, chasing the mouse |
-
-### Instruments built from physics
-
-The **Piano** and **Acoustic Guitar** are simulated strings, struck by a hammer or plucked. Hit the piano harder and it gets brighter, as a real one does. Hold the pedal and the notes ring on.
-
-### A piano that talks
-
-The **Talking Piano** example speaks a line from a 1961 speech with nothing but piano notes. There is no speech node in it. Open the **Sound to Notes** group to see how it works: a Repeat Zone goes through the piano's keys, finds the pitches that stand out in the voice, and strikes a key again only when its loudness changes. The notes run through a Keyboard named Visualize, which is only there so you can watch the keys being played. It is all ordinary nodes, so you can build it yourself. Read the words on the screen as you listen, since that makes them much easier to hear.
-
-### Look inside almost anything
-
-Many nodes are really groups of simpler nodes. Double-click LFO, Transform or Mandelbrot to see how it's made, change it, or save your own version to the menu.
-
-## Try it
-
-Open **[the live page](https://jeremy5909.github.io/procedural-studio/)**, then open the menu at the top right and pick an **Example**. There is nothing to install.
-
-A few examples use your camera, and the browser asks before turning it on.
-
-To run your own copy, download or clone this repository, start a small web server in its folder, and open <http://localhost:8765>:
-
-```bash
-python3 -m http.server 8765
-```
+| ![Words made of dots, scattering around the mouse](docs/words.jpg) | ![Cloth hanging in the wind](docs/cloth.jpg) |
+| Touch the Words | Cloth |
+| ![Glowing dots swarming after the mouse](docs/swarm.jpg) | ![An eel made of tied dots](docs/eel.jpg) |
+| Swarm | Eel |
 
 ## Shortcuts
 
-It works much like Blender. On Windows, use Ctrl for ⌘ and Alt for Option.
+On Windows, use Ctrl for ⌘ and Alt for Option. Press **?** in the app or see the [guide](docs/guide.md#all-shortcuts) for the full list.
 
-| Do this | With |
+| Action | Shortcut |
 |---|---|
 | Add a node | Shift A, or right-click |
-| Put a node into a wire | Drop it on the wire |
 | Cut wires | Ctrl-drag across them |
 | Add reroutes | Option-drag across wires |
 | Mute | M |
-| See or hear what a node puts out | ⌘ Shift click |
+| Show a node's output | ⌘ Shift click |
 | Group | ⌘ G |
 | Tidy the layout | L |
 | Play the piano keys | A to K, after clicking the Keyboard node |
 | Save | ⌘ S |
 
-Press **?** in the app for the rest.
+## Run your own copy
 
-## What's inside
+Clone this repository, start a web server in its folder, and open <http://localhost:8765>:
 
-- 85 nodes and node groups, for sound, images, math, particles and learning
-- 19 examples to take apart
-- Sound runs on Web Audio, and images run on your graphics card through WebGL
-- Your work saves itself in the browser, or to a project file you can keep
+```bash
+python3 -m http.server 8765
+```
 
-[`index.html`](index.html) is the entire app. [`SPEC.md`](SPEC.md) describes how all of it works, in enough detail to rebuild it from scratch.
+Everything is in [`index.html`](index.html). Sound uses Web Audio and images use WebGL. [`SPEC.md`](SPEC.md) describes how each part works in enough detail to rebuild the app.
 
 ## Credits
 
-The node workflow is inspired by [Blender](https://www.blender.org), [Houdini](https://www.sidefx.com) and [TouchDesigner](https://derivative.ca). The learning nodes started from ideas in Neuro by THIX.
+Procedural Studio is inspired by three programs:
 
-The voice in Talking Piano is John F. Kennedy's inaugural address, 20 January 1961, in the public domain, from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:JFK_inaugural_address.ogg).
+- [Blender](https://www.blender.org), for how the nodes look and work, and many of the shortcuts
+- [Houdini](https://www.sidefx.com/products/houdini/), for building everything from small general nodes, and for loops drawn as a start and an end
+- [TouchDesigner](https://derivative.ca), for live sound and images in one patch
+
+The voice in Talking Piano is John F. Kennedy's inaugural address from 20 January 1961. It's in the public domain and comes from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:JFK_inaugural_address.ogg).

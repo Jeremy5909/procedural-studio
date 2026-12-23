@@ -243,32 +243,6 @@ function stringCore(sr){
       ev.sort((p,q)=>p[0]-q[0]);
       for(const[i,c,x]of ev){go(i);if(x){const o={how,wire,ch:c,freq:Fs[c].length>1?Fs[c][i]:Fs[c][0]};const W=P.vels;for(const k of['vel','hard','pos','decay','stiff','det'])o[k]=at0(k,i);if(W){const w=W.length>2?W[c]||W[0]:W[0];o.vel=w[w.length>1?i:0]}for(const k in P.more)if(P.more[k][c])o[k]=P.more[k][c][i];o.room=Fs.length>12?64:16;strike(o)}else{for(const v of V)if(v.ch===c)v.on=false;set()}}
       go(n);for(let i=V.length-1;i>=0;i--)if(!V[i].hit&&!V[i].n)V.splice(i,1);return V.length},voices:V}}
-/* listens to notes, remembers them exactly (chords, rhythm, how long each was held), and carries on when you stop.
-   A moment is every note that started together: g = seconds since the moment before it (null at the start of a phrase), n = [[delay, frequency, held], …] */
-function improvCore(sr,say){let ev=[],now=0,t0=-1e12,act=-1e12,fresh=true,ready=false,play=null,later=[],was=false;const G=new Uint8Array(33),down=new Map(),V=Array.from({length:10},()=>({f:0,g:0,end:0,t:0})),top={f:0,g:0,back:0};
-  const pitch=f=>Math.round(12*Math.log2(f/440)),key=e=>e.k||(e.k=e.n.map(x=>pitch(x[1])).sort((a,b)=>a-b).join()),high=e=>((Math.max(...e.n.map(x=>pitch(x[1])))%12)+12)%12,start=i=>{while(i>0&&ev[i].g!=null)i--;return i};
-  const r3=x=>x==null?x:Math.round(x*1e3)/1e3,pack=()=>ev.map(e=>({g:r3(e.g),n:e.n.map(x=>x.map(r3))})),quiet=i=>{was=false;play=null;later=[];for(const v of V)if(v.g){v.g=0;chg.push([i,v])}if(top.g){top.g=0;top.back=0;chg.push([i,top])}};let chg=[];
-  const on=(c,f,i)=>{if(play||later.length){quiet(i);fresh=true;say({at:-1})}const t=now+i;act=t;ready=true;if(t-t0>4*sr)fresh=true;
-    let e=ev[ev.length-1];if(fresh||!e||t-t0>0.05*sr){e={g:fresh||!e?null:(t-t0)/sr,n:[]};ev.push(e);t0=t;fresh=false;if(ev.length>800){let k=1;while(k<ev.length-1&&ev[k].g!=null)k++;ev.splice(0,k)}}const x=[(t-t0)/sr,f,0.2];e.n.push(x);e.k=null;down.set(c,[x,t])};
-  const off=(c,i)=>{const d=down.get(c);act=now+i;if(d){d[0][2]=Math.max(0.03,(now+i-d[1])/sr);down.delete(c)}};
-  /* where to go after moment p: usually on to what really came next; with Variation, sometimes to another time you played the same thing */
-  const next=(p,vary)=>{const on1=p+1<ev.length&&ev[p+1].g!=null?p+1:-1,like=[];if(vary>0){for(const same of[i=>key(ev[i])===key(ev[p]),i=>high(ev[i])===high(ev[p])]){for(let i=0;i<ev.length-1;i++)if(i!==p&&ev[i+1].g!=null&&same(i)){let w=1;for(let b=1;b<4&&i-b>=0&&p-b>=0&&key(ev[i-b])===key(ev[p-b]);b++)w*=3;like.push([i+1,w])}if(like.length)break}}
-    if(like.length&&(on1<0||Math.random()<vary*0.6)){let r=Math.random()*like.reduce((a,x)=>a+x[1],0);for(const x of like)if((r-=x[1])<=0)return x[0]}return on1};
-  return{load(m){ev=(m||[]).map(e=>({g:e.g,n:e.n}));play=null;later=[];fresh=true;ready=false},
-    render(F,Gt,oF,oG,oP,P){const n=oP.length,poly=F.length>2&&Gt.length>2;chg=[];const inp=[];for(let c=0;c<33;c++){const g=(poly?c>0&&c<Gt.length&&c<F.length:c===0)?Gt[c]:null;if(!g){if(G[c]){G[c]=0;inp.push([0,c,0])}continue}for(let i=0;i<n;i++){const x=g[g.length>1?i:0]>=0.5?1:0;if(x!==G[c]){G[c]=x;inp.push([i,c,x])}}}
-      inp.sort((a,b)=>a[0]-b[0]);for(const[i,c,x]of inp)x?on(c,F[c]?F[c][F[c].length>1?i:0]:440,i):off(c,i);
-      if(ready&&!play&&!down.size&&now-act>P.wait*sr){ready=false;say({mem:pack()});if(ev.length&&P.length>0){play={p:start(ev.length-1),at:now,until:now+P.length*sr};play.from=play.p}}
-      const sp=Math.max(0.1,P.speed);
-      while(play&&play.at<now+n){const e=ev[play.p];for(const[d,f,h]of e.n)later.push({at:play.at+d*sr/sp,f,h:h*sr/sp});say({at:play.p});let q=play.at>play.until?-1:next(play.p,P.vary),gap;
-        if(q<0&&P.vary>0&&play.at<=play.until){q=start(play.p);const L=[];for(let i=q+1;i<ev.length&&ev[i].g!=null;i++)L.push(ev[i].g);gap=Math.max(L.length?L.sort((a,b)=>a-b)[L.length>>1]:0.5,...e.n.map(x=>x[2]))}
-        if(q<0){play=null;fresh=true;break}play.p=q;play.at+=Math.max(0.03,gap??ev[q].g)*sr/sp}
-      const set=(i,v)=>chg.push([i,v]);
-      for(const v of V)if(v.g&&v.end<now+n){set(Math.max(0,Math.floor(v.end-now)),v);v.off=true}
-      later=later.filter(x=>{if(x.at>=now+n)return true;const i=Math.max(0,Math.floor(x.at-now)),v=V.filter(v=>!v.g||v.off).sort((a,b)=>a.t-b.t)[0]||V.reduce((a,b)=>b.t<a.t?b:a);chg.push([i,v,x]);v.g=1;v.off=false;v.end=x.at+x.h;v.t=x.at;chg.push([i,top,x]);return false});
-      /* write the channels: 0 is the newest note, 1 to 10 are one note each, the same as the Keyboard */
-      const W=[top,...V];W.forEach((v,c)=>{let i=0,f=v.of||0,g=v.og||0;for(const[j,w,x]of chg.filter(q=>q[1]===v).sort((a,b)=>a[0]-b[0]||(a[2]?1:0)-(b[2]?1:0))){oF[c]?.fill(f,i,j);oG[c]?.fill(g,i,j);i=j;if(x){f=x.f;if(g&&j+1<n){oF[c]?.fill(f,j,j+1);oG[c]?.fill(0,j,j+1);i=j+1}g=1}else g=0}oF[c]?.fill(f,i,n);oG[c]?.fill(g,i,n);v.of=f;v.og=g});
-      for(const v of V)if(v.off){v.g=0;v.off=false}top.g=top.og;if(top.g&&!V.some(v=>v.g)){top.g=0;top.og=0}
-      const busy=play||later.length||V.some(v=>v.g);oP.fill(busy?1:0);if(was&&!busy){say({at:-1});fresh=true}was=!!busy;now+=n}}}
 const SPECSRC=String.raw`(()=>{/* sound <-> picture column. ROWS pitches from F0 to F1, evenly spaced in octaves; brightness = amplitude^GAM */
 const ROWS=1024,F0=40,F1=16000,GAM=.5,FN=4096,HOP=1024,OCT=Math.log2(F1/F0);
 class FFT{constructor(n){this.n=n;this.c=new Float32Array(n/2);this.s=new Float32Array(n/2);for(let i=0;i<n/2;i++){this.c[i]=Math.cos(2*Math.PI*i/n);this.s[i]=Math.sin(2*Math.PI*i/n)}this.r=new Uint32Array(n);const b=Math.log2(n);for(let i=0;i<n;i++){let x=i,y=0;for(let k=0;k<b;k++){y=y<<1|x&1;x>>=1}this.r[i]=y}}
@@ -377,11 +351,6 @@ voice(q,G,S,O,mix){const D=this.d,N=D[0].length,v=this.V[q]||(this.V[q]={pos:0,r
 registerProcessor('ps-sample',T);
 /* when nobody listens to Gate, a note that is over gets a negative pitch, which an Oscillator plays as silence */
 const hush=(F,G)=>{for(let c=1;c<F.length;c++)for(let k=0;k<128;k++)if(G[c][k]<.5)F[c][k]=-Math.abs(F[c][k])};
-const improvCore=${improvCore};
-class I extends AudioWorkletProcessor{static get parameterDescriptors(){return['vary','wait','length','speed'].map(name=>({name,defaultValue:0,automationRate:'k-rate'}))}
-constructor(){super();this.c=improvCore(sampleRate,m=>this.port.postMessage(m));this.on=true;this.port.onmessage=e=>{if(e.data==='__stop')this.on=false;else if(e.data.hush!=null)this.hush=e.data.hush;else this.c.load(e.data.mem)}}
-process(i,o,p){this.c.render(i[0]||[],i[1]||[],o[0],o[1],o[2][0],{vary:p.vary[0],wait:p.wait[0],length:p.length[0],speed:p.speed[0]});if(this.hush)hush(o[0],o[1]);return this.on}}
-registerProcessor('ps-improv',I);
 /* a Keyboard with notes wired in: passes them on, adds the keys you play yourself, and tells which keys sound */
 class K extends AudioWorkletProcessor{static get parameterDescriptors(){return[{name:'glide',defaultValue:0,automationRate:'k-rate'}]}
 constructor(o){super();const p=o.processorOptions;this.w=p.wired;this.hush=p.hush;this.slide=p.slide;this.vel=p.vel;this.on=true;this.own=[];this.rest=new Uint8Array(32);this.lf=new Float32Array(32);this.cur=0;this.lv=new Float32Array(128);this.n=0;this.last='';
@@ -492,14 +461,6 @@ const KEYMAP={a:0,w:1,s:2,e:3,d:4,f:5,t:6,g:7,y:8,h:9,u:10,j:11,k:12,o:13,l:14,p
 const TXTUI={html:n=>`<textarea class="txt" spellcheck="false" aria-label="Text">${esc(n.txt??'Text')}</textarea>`,
   mount(el,n){const t=el.querySelector('textarea');let first=true;t.addEventListener('focus',()=>first=true);t.addEventListener('input',()=>{if(first){first=false;pushUndo()}n.txt=t.value;commit()});
     t.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape')t.blur()});t.addEventListener('wheel',e=>{if(t.scrollHeight>t.clientHeight)e.stopPropagation()})}};
-/* what it has learned, as a piano roll: across is time, up is pitch. The moment being played lights up */
-const IMPUI={html:()=>`<canvas class="roll"></canvas><button type="button" class="itb">Forget</button><small class="sst">Listening</small>`,
-  mount(el,n){const cv=el.querySelector('canvas');cv.width=Math.round((cv.clientWidth||216)*dpr);cv.height=Math.round(72*dpr);const I=inst.get(n.id);
-    el.querySelector('.itb').addEventListener('click',()=>{if(!n.mem?.length)return;pushUndo();delete n.mem;I.learn?.([]);commit()});
-    I.draw=()=>{if(I.seen===n.mem&&I.shown===I.at)return;I.seen=n.mem;I.shown=I.at;const g=cv.getContext('2d'),W=cv.width,H=cv.height,E=n.mem||[],B=[];let t=0;
-      E.forEach((e,i)=>{t+=e.g==null?(i?0.6:0):e.g;for(const[d,f,h]of e.n)B.push([t+d,12*Math.log2(f/440),h,i])});g.clearRect(0,0,W,H);el.querySelector('.sst').textContent=I.at>=0?'Playing':E.length?E.length+' moments learned':'Listening';if(!B.length)return;
-      const end=Math.max(...B.map(b=>b[0]+b[2])),span=Math.min(Math.max(end,2),24),cur=I.at>=0?(B.find(b=>b[3]===I.at)?.[0]??0):end,x0=Math.max(0,Math.min(end-span,cur-span/2)),lo=Math.min(...B.map(b=>b[1]))-2,hi=Math.max(...B.map(b=>b[1]))+2;
-      for(const[a,p,h,i]of B){g.fillStyle=i===I.at?'#ffb35c':'#8fa3bd';g.fillRect((a-x0)/span*W,H-(p-lo)/(hi-lo)*H-2*dpr,Math.max(2*dpr,h/span*W-dpr),4*dpr)}}}};
 const kbKeys=n=>{const O=clamp(Math.round(+n.p.span||2),1,8),W=[0,2,4,5,7,9,11],BK=[[1,0],[3,1],[6,3],[8,4],[10,5]],N=O*7+1;let h='';
     for(let o=0;o<O;o++)for(const sm of W)h+=`<i class="kw" data-k="${o*12+sm}"></i>`;h+=`<i class="kw" data-k="${O*12}"></i>`;
     for(let o=0;o<O;o++)for(const[sm,wi]of BK)h+=`<i class="kbk" data-k="${o*12+sm}" style="left:${((o*7+wi+.5+.185)/N*100).toFixed(2)}%;width:${(63/N).toFixed(2)}%"></i>`;return h};
@@ -550,16 +511,14 @@ const ITUI={html:n=>`<img class="itp" alt=""${n.img?` src="${n.img}"`:' hidden'}
 
 /* perception: nodes that analyse a rendered picture on the CPU */
 const PERC=new Map();
-const percBuild=(n,R)=>{const o={};for(const[id]of outsOf(n))o[id]=R.cs(PERC.get(n.id)?.vals[id]??0);return{outs:o}};
 function percPut(id,v){const E=PERC.get(id);if(!E)return;Object.assign(E.vals,v);const I=inst.get(id);if(I)for(const k in v){const o=I.outs[k];if(o?.offset){o.offset.cancelScheduledValues(now());o.offset.setTargetAtTime(v[k],now(),0.03)}}}
-const wv=(n,R,id)=>R.val[id]??+n.p[id]; /* the wired value of a setting, or its own */
 const PFB=new Map();
 function percTarget(sz){let t=PFB.get(sz);if(t)return t;const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,sz,sz,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);const fb=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);
   t={fb,buf:new Uint8Array(sz*sz*4)};PFB.set(sz,t);return t}
 function buildPerc(){const zs=[];for(const n of G.nodes){const d=DEFS[n.type];if(!d?.percept||(d.pon&&!d.pon(n)))continue;let E=PERC.get(n.id);if(!E||(E.type&&E.type!==n.type))E={st:{},vals:{x:0.5,y:0.5}};E.type=n.type;E.Ps=null;PERC.set(n.id,E);
     if(!d.pins){const l=G.links.find(l=>l.to.n===n.id&&l.to.s==='image');if(!l||!DEFS[node(l.from.n)?.type]?.glsl)continue}
-    const Ps={};for(const[sk,k]of[...Object.entries(d.pins||{image:'img'}),...Object.entries(d.opt||{}).filter(([sk])=>isDriven(n.id,sk))]){const P=build(null,null,null,{inp:[n.id,sk],k});if(!P)continue;Ps[sk]={P,k};zs.push(...P.zones,...ensC(P))}E.Ps=Ps}
+    const Ps={};for(const[sk,k]of[...Object.entries(d.pins||{image:'img'})]){const P=build(null,null,null,{inp:[n.id,sk],k});if(!P)continue;Ps[sk]={P,k};zs.push(...P.zones,...ensC(P))}E.Ps=Ps}
   for(const[id,E]of[...PERC])if(!node(id)||(E.type&&node(id).type!==E.type))PERC.delete(id);return zs}
 const unpackF=b=>{let v=0;if(b[0]){v=(1+b[1]/256+b[2]/65536+(b[3]>>1)/8388608)*2**(b[0]-127);if(b[3]&1)v=-v}return v};
 let ATL=null;const AW=512;
@@ -589,22 +548,6 @@ function numRun(n,buf,sz,st,put,R){const v=R.val.value||0,el=els.get(n.id);if(!e
   g.strokeStyle='#8fd3ff';g.lineWidth=1.5*dpr;g.beginPath();h.forEach((x,i)=>{const X=(i+120-h.length)/119*W,Y=H-(x-lo)/(hi-lo)*(H-4)-2;i?g.lineTo(X,Y):g.moveTo(X,Y)});g.stroke()}
 function sampleRun(n,buf,sz,st,put,R){const b=R.img.color;if(!b)return;let r=0,g=0,bb=0;for(let i=0;i<b.length;i+=4){r+=b[i];g+=b[i+1];bb+=b[i+2]}const N=b.length/4*255;put({r:r/N,g:g/N,b:bb/N})}
 function timeRun(n,buf,sz,st,put,R){const I=inst.get(n.id);if(!I?.at)return;if(st.t==null)st.t=I.at(now());st.t+=(R.val.speed||0)*R.dt;put({t:st.t})}
-/* Reward: explores its outputs while unrewarded, holds them while rewarded; with a Memory wired in, returns to what was rewarded */
-const ETH={optimistic:{vol:0.1,refr:0.1,pat:8,greed:0},pessimistic:{vol:0.2,refr:0.1,pat:1,greed:0},greedy:{vol:0.15,refr:0.1,pat:3,greed:0.5},needy:{vol:0.3,refr:0.05,pat:0.5,greed:0.15},
-  anxious:{vol:0.45,refr:0.03,pat:1,greed:0},volatile:{vol:0.7,refr:0.05,pat:2,greed:0.3},satisfied:{vol:0.08,refr:0.25,pat:10,greed:0},buddhist:{vol:0.03,refr:0.5,pat:30,greed:0}};
-const hsh=i=>{const x=Math.sin(i*127.1+311.7)*43758.5453;return x-Math.floor(x)},noise1=t=>{const i=Math.floor(t),f=t-i,u=f*f*(3-2*f);return hsh(i)*(1-u)+hsh(i+1)*u};
-function rewardRun(n,buf,sz,st,put,R){const e=n.p.ethics;if(e&&e!=='custom'&&st.eth!==e&&ETH[e]){Object.assign(n.p,ETH[e]);st.eth=e;setTimeout(()=>rebuildNode(n))}else if(e==='custom')st.eth=e;
-  const s=Math.max(0,Math.min(1,R.val.reward||0));
-  const vol=wv(n,R,'vol'),refr=Math.max(1/120,wv(n,R,'refr')),pat=wv(n,R,'pat'),greed=wv(n,R,'greed');
-  if(!st.o){st.o=[0,1,2].map(i=>hsh(n.id*3+i));st.sh=[...st.o];st.t=n.id*10;st.acc=0;st.low=0}
-  const dt=R.dt||DT,rem=clamp(wv(n,R,'rem'),0,1);st.low=s<0.5?st.low+dt:0;st.acc+=dt;st.w=st.w||0;
-  if(s>=0.5&&rem>0){const a=1-Math.pow(1-rem,s*dt*60);if(!st.mem)st.mem=[...st.o];for(let i=0;i<3;i++)st.mem[i]+=(st.o[i]-st.mem[i])*a;st.w+=(1-st.w)*a}
-  st.w*=Math.pow(1-clamp(wv(n,R,'forget'),0,1),dt*60);const conf=st.w,mem=st.mem||st.o;
-  if(st.acc>=refr){st.acc=0;st.t+=refr*2;for(let i=0;i<3;i++){const d=noise1(st.t+i*37.1)*2-1;let a;
-      if(s>=0.5)a=greed*vol;else if(conf>0.05&&st.low<pat){st.o[i]+=(mem[i]-st.o[i])*Math.min(1,0.5*conf);a=vol*0.15*(1-s)}else a=vol*(1-s);
-      let v=st.o[i]+d*a;if(v>1)v=2-v;if(v<0)v=-v;st.o[i]=Math.max(0,Math.min(1,v))}}
-  const k=Math.min(1,dt/refr);for(let i=0;i<3;i++)st.sh[i]+=(st.o[i]-st.sh[i])*k;
-  put({o1:st.sh[0],o2:st.sh[1],o3:st.sh[2]})}
 
 const clamp01=v=>Math.max(0,Math.min(1,v));
 
@@ -925,14 +868,6 @@ pwander:{name:'Wander',cat:'Particles',outs:[['m','Motion','vec']],ins:[['m','Mo
 ppush:{name:'Push',cat:'Particles',outs:[['m','Motion','vec']],ins:[['m','Motion','vec']],params:[F('x','X',-5,5,0,{sym:1,curve:2}),F('y','Y',-5,5,-0.5,{sym:1,curve:2})],glsl:c=>({m:co(`(${c.in('m','col')}+vec3(${c.in('x','flt')},${c.in('y','flt')},0.))`)})},
 pclimb:{name:'Climb',cat:'Particles',outs:[['m','Motion','vec']],ins:[['m','Motion','vec']],params:[C('pic','Picture','#000000'),F('str','Strength',-5,5,1,{sym:1,curve:2}),F('look','Look around',0.002,0.3,0.02,{log:1})],
   glsl(c){const M=c.in('m','col');if(c.dot==null)return{m:co(M)};const L=c.v('flt',c.in('look','flt')).e,A=(x,y)=>c.at('pic',`uv.x+${x}*${L}`,`uv.y+${y}*${L}`),g=c.v('v2',`vec2(${A('1.','0.')}-${A('-1.','0.')},${A('0.','1.')}-${A('0.','-1.')})`).e;return{m:co(`(${M}+vec3(${g}/(length(${g})+.03)*${c.in('str','flt')}*2.,0.))`)}}},
-improv:{name:'Improvise',cat:'Brain',w:240,ui:IMPUI,ins:[['freq','Frequency','flt'],['gate','Gate','flt']],outs:[['freq','Frequency','flt'],['gate','Gate','flt'],['playing','Playing','flt']],
-  params:[F('vary','Variation',0,1,0.3),F('wait','Wait',0.1,10,1,{curve:2,u:'s'}),F('length','Answer for',0,120,10,{curve:2,u:'s'}),F('speed','Speed',0.1,4,1,{log:1,u:'x'})],
-  build(n,R){if(!MATHOK)return{outs:{freq:R.cs(0),gate:R.cs(0),playing:R.cs(0)}};const w=R.add(new AudioWorkletNode(ctx,'ps-improv',{numberOfInputs:2,numberOfOutputs:3,outputChannelCount:[11,11,1]})),fi=R.gain(1),gi=R.gain(1),of=R.gain(1),og=R.gain(1),op=R.gain(1),I={at:-1,ap:{},ins:{freq:fi,gate:gi},outs:{freq:of,gate:og,playing:op},learn(m){w.port.postMessage({mem:m})},sync(){w.port.postMessage({hush:quietly(n)})},kill(){w.port.postMessage('__stop')}};
-    fi.connect(w,0,0);gi.connect(w,0,1);w.connect(of,0);w.connect(og,1);w.connect(op,2);for(const k of['vary','wait','length','speed'])I.ap[k]=w.parameters.get(k);
-    w.port.onmessage=e=>{if(inst.get(n.id)!==I)return;if(e.data.mem){n.mem=e.data.mem;commit()}if(e.data.at!=null)I.at=e.data.at};if(n.mem)I.learn(n.mem);return I}},
-reward:{name:'Reward',cat:'Brain',percept:rewardRun,pins:{reward:'val'},opt:{rem:'val',forget:'val',vol:'val',refr:'val',pat:'val',greed:'val'},psize:1,outs:[['o1','Out 1','flt'],['o2','Out 2','flt'],['o3','Out 3','flt'],['pattern','Pattern','col']],
-  params:[F('reward','Reward',0,1,0),F('rem','Remember',0,1,0.3,{curve:2}),F('forget','Forget',0,0.1,0.0005,{curve:3}),F('vol','Volatility',0,1,0.15,{when:v=>v('ethics')==='custom'}),F('refr','Refractory',0,2,0.1,{u:'s',curve:2,when:v=>v('ethics')==='custom'}),F('pat','Patience',0,30,3,{u:'s',curve:2,when:v=>v('ethics')==='custom'}),F('greed','Greed',0,1,0,{when:v=>v('ethics')==='custom'}),S('ethics','Personality',['custom',...Object.keys(ETH)],'custom')],
-  build:percBuild,glsl:c=>({o1:fl(c.pv('o1')),o2:fl(c.pv('o2')),o3:fl(c.pv('o3')),pattern:co(`vec3(${c.pv('o1')},${c.pv('o2')},${c.pv('o3')})`)})},
 /* Hold uses this for sound */
 sustain:{name:'Sustain',cat:'Signal',outs:[['out','Signal','sig']],ins:[['in','Signal','sig']],params:[F('gate','Gate',0,1,0),S('hold','Hold',['while on','until next'],'while on')],
   build(n,R){const i=R.gain(1);if(!MATHOK)return{ins:{in:i},outs:{out:i}};const w=R.add(new AudioWorkletNode(ctx,'ps-sustain',{numberOfInputs:1,numberOfOutputs:1,channelCount:2,channelCountMode:'clamped-max'}));i.connect(w);
@@ -996,7 +931,7 @@ combcol:{name:'Combine Color',cat:'Color',outs:[['color','Color','col']],params:
   glsl(c){const v=`vec3(${c.in('r','flt')},${c.in('g','flt')},${c.in('b','flt')})`;return{color:co(c.p.mode==='hsv'?`hsv2rgb(${v})`:v)}}},
 imgout:{name:'Image Output',cat:'Output',w:260,outs:[],ui:IMGUI,params:[C('color','Color','#808080')],glsl:()=>({})},
 });
-const CATS={Input:'#b4553e',Signal:'#2b8790',Texture:'#c4692c',Color:'#9c8a22',Math:'#3a78ad',Convert:'#5f8a2f',Analyze:'#a3487f',Utilities:'#5b6573',Effects:'#7853ad',Instruments:'#8c5a3c',Particles:'#7a4fc0',Brain:'#d0763a',Transform:'#4f6fb8',Output:'#8f3535',Custom:'#2f7d52'};
+const CATS={Input:'#b4553e',Signal:'#2b8790',Texture:'#c4692c',Color:'#9c8a22',Math:'#3a78ad',Convert:'#5f8a2f',Analyze:'#a3487f',Utilities:'#5b6573',Effects:'#7853ad',Instruments:'#8c5a3c',Particles:'#7a4fc0',Transform:'#4f6fb8',Output:'#8f3535',Custom:'#2f7d52'};
 const CATL=Object.keys(CATS);
 const E=(c,l,t,p,k,d)=>({c,l,t,p,k,d});
 const ENTRIES=[
@@ -1015,8 +950,6 @@ E('Signal','Noise','noise',{},'white pink brown static hiss rain rumble audio','
 E('Signal','Smooth','',{},'smooth lag slew glide ease inductor follow','Follows its input gradually over a set time.'),
 E('Signal','Change','',{},'change rate derivative differentiator speed velocity difference','How fast its input is changing, per second.'),
 E('Signal','Hold','',{},'hold freeze latch register sample and hold s&h grab stepped steps memory remember store pause still stop capture picture snapshot','Keeps its input as it was, either while Gate is on or until Gate turns on again.'),
-E('Brain','Memory','',{},'memory remember store learn recall forget hippocampus','Takes in its data while its strength is up and slowly forgets it.'),
-E('Brain','Reward','reward',{},'reward reinforcement learn explore motivation dopamine','Changes its outputs until it is rewarded and holds them while rewarded. It remembers what was rewarded and goes back to it before exploring again.'),
 E('Particles','Particles Zone','pstart',{},'particles zone dots points crowd swarm sparks fire rain snow emitter simulation agents','Thousands of dots. The nodes between Start and End run for every dot and decide how it moves and looks.'),
 E('Particles','Swarm','',{},'swarm crowd flock boids birds fish follow mouse particles','Makes dots move as a swarm: they follow a point, avoid each other, copy their neighbors and wander.'),
 E('Particles','Follow','pfollow',{},'follow attract seek target mouse orbit swirl repel flee','Steers dots toward a point, around it, or with a negative speed away from it.'),
@@ -1025,9 +958,6 @@ E('Particles','Springs','psprings',{},'springs spring cloth rope jelly soft body
 E('Particles','Wander','pwander',{},'wander noise turbulence drift random curl','Makes dots drift in slowly changing directions.'),
 E('Particles','Push','ppush',{},'push force gravity wind add custom','Pushes dots by an amount across and an amount up.'),
 E('Particles','Climb','pclimb',{},'climb gradient attract picture bright trail slime edges','Steers dots toward the brighter parts of a picture.'),
-E('Brain','Improvise','improv',{},'improvise answer respond play along duet jam continue echo melody chords rhythm learn remember call response','Listens to notes, remembers them with their chords and rhythm, and when they stop carries on in the same style.'),
-E('Brain','Expectation','',{},'expect predict next pattern sequence guess anticipate learn surprise markov habit melody','Learns which value usually follows which, says what it expects next, and how surprised it was by the last one.'),
-E('Brain','Fear','',{},'fear threat startle scare alarm amygdala learn','Jumps up when the threat passes its threshold, remembers its data from that moment, and fears anything like it until it forgets.'),
 E('Signal','LFO','lfo',{},'low frequency oscillator wobble vibrato tremolo modulate animate','A slow repeating wave.'),
 E('Texture','Gradient Texture','gradient',{},'linear radial ramp spherical','A smooth gradient across the image.'),
 E('Texture','Noise Texture','noisetex',{},'perlin fbm fractal clouds random','Cloudy fractal noise.'),
@@ -1088,7 +1018,7 @@ E('Output','Oscilloscope','scope',{},'scope waveform viewer','Shows a signal as 
 ];
 {const ORD='Value,Color,Time,Mouse,Keyboard,Coordinates,Camera,Microphone,Motion,Oscillator,Noise,LFO,Envelope,Clock,Count,Smooth,Change,Hold,Image Texture,Text,Shape,Curve Zone,Gradient Texture,Noise Texture,Voronoi Texture,Checker Texture,Mandelbrot Fractal,Hue / Saturation / Value,Invert Color,Math,Map Range,Color Ramp,Random,Quantize,Level,Movement,Color Match,Find Position,Separate Color,Combine Color,Group,Feedback Zone,Repeat Zone,Menu Switch,Index Switch,Audio Analyzer,Reroute,Frame,Transform,Warp,Sample,Tile,Mirror,Kaleidoscope,Blur,Sharpen,Image Output,Speakers,Number,Oscilloscope'.split(','),at=e=>{const i=ORD.indexOf(e.l);return i<0?ORD.length:i};ENTRIES.sort((a,b)=>at(a)-at(b))}
 ENTRIES.forEach(e=>{if(e.t&&DEFS[e.t])DEFS[e.t].cat=e.c});DEFS.rend.cat=DEFS.fend.cat='Utilities';
-ENTRIES.find(e=>e.l==='Repeat Zone').zone=1;ENTRIES.find(e=>e.l==='Feedback Zone').zone='f';ENTRIES.find(e=>e.l==='Particles Zone').zone='p';ENTRIES.find(e=>e.l==='Curve Zone').zone='c';[['LFO','lfo'],['Smooth','smooth'],['Change','change'],['Hold','hold'],['Warp','warp'],['Memory','memory'],['Fear','fear'],['Clock','clock'],['Piano','piano'],['Expectation','expect'],['Swarm','swarm'],['Movement','movement'],['Color Match','match'],['Find Position','locate'],['Acoustic Guitar','guitar'],['Count','count'],['Shape','shape'],['Gradient Texture','gradient'],['Hue / Saturation / Value','hsv'],['Level','level'],['Distortion','dist'],['Random','random'],['Transform','transform'],['Tile','tile'],['Mirror','mirror'],['Kaleidoscope','kaleido'],['Echo','delay'],['Mandelbrot Fractal','mandel'],['Audio Analyzer','analyzer'],['Group','empty'],['Map Range','maprange'],['Checker Texture','checker'],['Invert Color','invert']].forEach(([l,t])=>{const e=ENTRIES.find(e=>e.l===l);e.tpl=t;e.t=''});
+ENTRIES.find(e=>e.l==='Repeat Zone').zone=1;ENTRIES.find(e=>e.l==='Feedback Zone').zone='f';ENTRIES.find(e=>e.l==='Particles Zone').zone='p';ENTRIES.find(e=>e.l==='Curve Zone').zone='c';[['LFO','lfo'],['Smooth','smooth'],['Change','change'],['Hold','hold'],['Warp','warp'],['Clock','clock'],['Piano','piano'],['Swarm','swarm'],['Movement','movement'],['Color Match','match'],['Find Position','locate'],['Acoustic Guitar','guitar'],['Count','count'],['Shape','shape'],['Gradient Texture','gradient'],['Hue / Saturation / Value','hsv'],['Level','level'],['Distortion','dist'],['Random','random'],['Transform','transform'],['Tile','tile'],['Mirror','mirror'],['Kaleidoscope','kaleido'],['Echo','delay'],['Mandelbrot Fractal','mandel'],['Audio Analyzer','analyzer'],['Group','empty'],['Map Range','maprange'],['Checker Texture','checker'],['Invert Color','invert']].forEach(([l,t])=>{const e=ENTRIES.find(e=>e.l===l);e.tpl=t;e.t=''});
 
 /* ---------- graph state ---------- */
 const G={nodes:[],links:[],nid:1,lid:1,view:{x:40,y:40,z:1}};
@@ -1136,7 +1066,7 @@ function fillDefaults(n){const def=DEFS[n.type];n.p=n.p||{};if(n.type==='math'){
 let AUD=()=>true;const SPEC=new Map();
 function audioSet(){const S=new Set(G.nodes.filter(n=>{const d=DEFS[n.type];return(!d.glsl&&!d.percept)||(typeof d.sink==='function'?d.sink(n):d.sink)}).map(n=>n.id));let ch=true;
   const add=id=>{if(id!=null&&!S.has(id)){S.add(id);ch=true}};
-  const eyes=id=>{const d=DEFS[node(id)?.type];return d?.glsl&&(!d.build||d.build===percBuild)&&!zoned(node(id))};
+  const eyes=id=>{const d=DEFS[node(id)?.type];return d?.glsl&&!d.build&&!zoned(node(id))};
   while(ch){ch=false;for(const l of G.links)if(S.has(l.to.n)&&!eyes(l.to.n))add(l.from.n);
     for(const n of G.nodes){if(!S.has(n.id))continue;if(n.type==='group')for(const x of G.nodes)if(x.g===n.id&&x.type==='gout')add(x.id);
       if(n.type==='gin')add(n.g);if(n.type==='fstart'||n.type==='rstart')add(n.pair)}}
@@ -1162,17 +1092,16 @@ function toggleMute(){const ns=[...new Set([...SEL].flatMap(id=>{const n=node(id
 let WD=new Map(),INZ=new Set();const wdAll=(id,s)=>WD.get(id+'.'+s)||0;
 /* a click on a diamond makes it a circle: that socket carries only the newest value, until it is clicked again */
 const isOne=(id,d,s)=>!!node(id)?.one?.includes(d+s),wd=(id,s)=>isOne(id,'o',s)?0:wdAll(id,s),lw=l=>isOne(l.to.n,'i',l.to.s)?0:wd(l.from.n,l.from.s);
-const EACH=new Set(['osc','noise','filter','delayline','env','math','quant','sfile','idxsw']),THRU=new Set(['reroute','gin','gout','menusw','number','keyboard','improv','fstart','fend']);
+const EACH=new Set(['osc','noise','filter','delayline','env','math','quant','sfile','idxsw']),THRU=new Set(['reroute','gin','gout','menusw','number','keyboard','fstart','fend']);
 const linkTo=(id,s)=>G.links.find(l=>l.to.n===id&&l.to.s===s),wdIn=(id,s)=>{const l=linkTo(id,s);return l?lw(l):0};
 /* a sound, and not an on-off made from one */
 const tone=(id,s)=>{const n=node(id);return!!n&&!(n.type==='math'&&/ than$/.test(n.p.op))&&isSound(id,s)};
-function widths(){WD=new Map();INZ=new Set();const q=G.nodes.filter(n=>n.type==='keyboard'||n.type==='improv'||n.type==='rend'&&zoned(n)&&sendsAll(n));if(!q.length)return;
+function widths(){WD=new Map();INZ=new Set();const q=G.nodes.filter(n=>n.type==='keyboard'||n.type==='rend'&&zoned(n)&&sendsAll(n));if(!q.length)return;
   for(const S of ZON.keys())if(node(S))for(const k of zoneVary(node(S),()=>true))INZ.add(k);
   const most=(n,L)=>Math.max(0,...L.map(s=>wdIn(n.id,s))),ins=n=>sockList(n,'in').map(i=>i.id);
   const calc=(n,o)=>{if(o.k==='col'||o.k==='menu'||INZ.has('n'+n.id))return 0;const s=o.id,d=s.slice(1);
     if(n.mute&&canMute(n)){const i=passSock(n,o);return i?wdIn(n.id,i.id):0}
     if(n.type==='keyboard')return s==='note'?0:isDriven(n.id,'freq')||isDriven(n.id,'gate')?31:s==='vel'?wdIn(n.id,'vel'):10;
-    if(n.type==='improv')return s==='playing'?0:10;
     if(n.type==='rend')return zoned(n)&&allOf(n,s)?31:0;
     if(n.type==='fstart')return s==='dt'?0:Math.max(wdIn(n.id,'i'+d),wdIn(n.pair,'n'+d));
     if(n.type==='fend')return Math.max(wdIn(n.id,'n'+d),wd(n.pair,s));
@@ -1196,7 +1125,7 @@ const cutOut=(I,s,v)=>v==='mix'?mixOut(I,s):v==='one'?oneOut(I,s):I.outs[s];
 function oneOut(I,s){const F=I.single??={};if(!F[s]){const sp=ctx.createChannelSplitter(32),g=ctx.createGain();sp.connect(g,0);I.outs[s].connect(sp);I.list.push(sp,g);F[s]=g}return F[s]}
 function mixOut(I,s){const F=I.flat??={};if(!F[s]){const sp=ctx.createChannelSplitter(32),g=ctx.createGain();for(let c=1;c<32;c++)sp.connect(g,c);I.outs[s].connect(sp);I.list.push(sp,g);F[s]=g}return F[s]}
 /* a node is built again when what its wires carry changes */
-const manySig=n=>['group','gin','gout','reroute','menusw','keyboard','improv'].includes(n.type)?'':G.links.filter(l=>l.to.n===n.id&&lw(l)).map(l=>l.to.s+lw(l)+(mixes(l)?'m':'')).join()+(n.type==='fstart'||n.type==='fend'?itemsOf(n).map(i=>wdAll(n.id,'v'+i.id)).filter(Boolean).join('/'):times(n)?'x'+times(n)+G.links.filter(l=>l.to.n===n.id).map(l=>l.to.s):'');
+const manySig=n=>['group','gin','gout','reroute','menusw','keyboard'].includes(n.type)?'':G.links.filter(l=>l.to.n===n.id&&lw(l)).map(l=>l.to.s+lw(l)+(mixes(l)?'m':'')).join()+(n.type==='fstart'||n.type==='fend'?itemsOf(n).map(i=>wdAll(n.id,'v'+i.id)).filter(Boolean).join('/'):times(n)?'x'+times(n)+G.links.filter(l=>l.to.n===n.id).map(l=>l.to.s):'');
 function paintMany(n){els.get(n.id)?.querySelectorAll('.sock[data-d]').forEach(e=>{const s=e.dataset.s;let on=false;const can=canOne(n.id,e.dataset.d,s);if(WD.size){if(e.dataset.d==='o')on=wd(n.id,s)>0;else{const l=linkTo(n.id,s);on=!!l&&lw(l)>0&&takes(l)}}e.classList.toggle('can',can&&!on);if(on!==e.classList.contains('many')){e.classList.toggle('many',on);if(on)e.title='Carries several values';else e.removeAttribute('title')}})}
 /* one running copy of a node per value, side by side in one wire. The ones that can do it in one go have their own `many` */
 function eachInst(n,R,W){const d=DEFS[n.type];if(d.many){const I=d.many(n,R,W);if(I)return I}
@@ -1259,7 +1188,7 @@ function retype(){for(let pass=0;pass<8;pass++){let ch=false;for(const g of [...
 /* true when `from` already depends on the input `to`, so this wire would close a loop. Followed socket by socket, so a wire can leave a group and come back into another input of it */
 function makesLoop(from,to){const seen=new Set(),into=(id,s)=>G.links.filter(l=>l.to.n===id&&(s==null||l.to.s===s));
   const go=(id,s)=>{const k=id+'.'+s;if(seen.has(k))return false;seen.add(k);const n=node(id);if(!n)return false;const d=DEFS[n.type];
-    if(n.type==='snh'||n.type==='pend'||(d.percept&&(d.build===percBuild||d.pon?.(n))))return false; /* these answer a moment later, so they cannot loop within one step */
+    if(n.type==='snh'||n.type==='pend'||(d.percept&&d.pon?.(n)))return false; /* these answer a moment later, so they cannot loop within one step */
     const at=n.type==='group'?[[G.nodes.find(x=>x.type==='gout'&&x.g===id)?.id,s]]:n.type==='gin'?[[n.g,s]]:n.type==='rend'||n.type==='fend'||n.type==='cend'?[[id,null],[n.pair,null]]:[[id,null]];
     for(const[a,so]of at){if(a==null)continue;if(a===to.n&&(so==null||so===to.s))return true;for(const l of into(a,so))if(go(l.from.n,l.from.s))return true}return false};
   return go(from.n,from.s)}
@@ -1450,7 +1379,7 @@ function groupSel(){const ids=[...SEL].filter(id=>{const n=node(id);return vis(n
   for(const n of [gn,gi,go]){fillDefaults(n);inst.set(n.id,makeInst(n));renderNode(n)}
   nl.forEach(([a,b])=>addLink(a,b));SEL.clear();SEL.add(gn.id);paintVis();paintSel();refresh();toast('Grouped')}
 function paintSel(){els.forEach((el,id)=>el.classList.toggle('sel',SEL.has(id)))}
-function refresh(){const had=WD.size||ZSEE.size;retype();soundZones();AUD=audioSet();widths();for(const n of [...G.nodes])if((n.type==='rstart'||n.type==='rend')&&!!inst.get(n.id)?.zn!==zoned(n))rebuildNode(n);for(const n of G.nodes)if(n.mute&&canMute(n)){const I=inst.get(n.id);if(I&&I.msig!==muteSig(n)){rebuildNode(n);imgDirty=true}}for(const n of G.nodes)if(n.type==='keyboard'){const I=inst.get(n.id);if(I?.ksig!=null&&I.ksig!==kbSig(n))rebuildNode(n)}for(const n of G.nodes)if(n.type==='math'){const I=inst.get(n.id);if(!I||n.mute)continue;if(I.silent===AUD(n.id)||I.snd!=null&&I.snd!==isSound(n.id,'value'))rebuildNode(n);else I.sync?.()}for(const n of [...G.nodes]){const I=inst.get(n.id);if(I&&!I.zn&&(I.wsig||'')!==manySig(n))rebuildNode(n);if(n.type==='improv')I?.sync?.()}if(had||WD.size||ZSEE.size){for(const l of G.links){const v=VIA.get(l);if(v&&v.v!==via(l)){wire(l,false);wire(l,true)}}G.nodes.forEach(paintMany)}for(const n of G.nodes)if(n.type==='time')inst.get(n.id)?.sync?.();for(const n of G.nodes)if(n.type==='math')CPS.get(n.id)?.forEach(I=>I.sync?.());zoneSync();
+function refresh(){const had=WD.size||ZSEE.size;retype();soundZones();AUD=audioSet();widths();for(const n of [...G.nodes])if((n.type==='rstart'||n.type==='rend')&&!!inst.get(n.id)?.zn!==zoned(n))rebuildNode(n);for(const n of G.nodes)if(n.mute&&canMute(n)){const I=inst.get(n.id);if(I&&I.msig!==muteSig(n)){rebuildNode(n);imgDirty=true}}for(const n of G.nodes)if(n.type==='keyboard'){const I=inst.get(n.id);if(I?.ksig!=null&&I.ksig!==kbSig(n))rebuildNode(n)}for(const n of G.nodes)if(n.type==='math'){const I=inst.get(n.id);if(!I||n.mute)continue;if(I.silent===AUD(n.id)||I.snd!=null&&I.snd!==isSound(n.id,'value'))rebuildNode(n);else I.sync?.()}for(const n of [...G.nodes]){const I=inst.get(n.id);if(I&&!I.zn&&(I.wsig||'')!==manySig(n))rebuildNode(n);}if(had||WD.size||ZSEE.size){for(const l of G.links){const v=VIA.get(l);if(v&&v.v!==via(l)){wire(l,false);wire(l,true)}}G.nodes.forEach(paintMany)}for(const n of G.nodes)if(n.type==='time')inst.get(n.id)?.sync?.();for(const n of G.nodes)if(n.type==='math')CPS.get(n.id)?.forEach(I=>I.sync?.());zoneSync();
   /* a group's menu offers the choices of whatever it is wired to inside */
   for(const n of G.nodes)if(n.type==='group')for(const it of n.io?.ins||[]){if(it.k!=='menu')continue;const s=els.get(n.id)?.querySelector(`select[data-p="i${it.id}"]`);if(s&&[...s.options].map(o=>o.value).join('|')!==menuOpts(n,it.id,it.v).join('|')){rerender(n);break}}
   applyMenus();paintBg();paintVis();imgDirty=true;markDriven();drawWires();commit();$('#empty').hidden=G.nodes.length>1}
@@ -1653,7 +1582,7 @@ function zoneBuild(){const Z=ZC={cut:[],parts:[],seen:new Set()},VY=new Map(),CY
     const m=part(ctx.createChannelMerger(32));all.forEach((o,k)=>join(o,{w:m,i:k+1}));join(all[N-1],{w:m,i:0});join(m,out)};
   /* which copy of a node this context means. Empty for the one on screen */
   const mine=(v,x)=>{const L=[...x.m].filter(([S])=>VY.get(S)?.has(v));return L.some(e=>e[1])?v+'|'+L.map(e=>e.join(':')).join(','):''};
-  const copy=(n,x)=>{const key=mine('n'+n.id,x),d=DEFS[n.type];if(!key||d.build===percBuild||n.type==='i2s'){const I=inst.get(n.id);if(I)I.used=true;return I}let I=INS.get(key);if(I)return I;
+  const copy=(n,x)=>{const key=mine('n'+n.id,x),d=DEFS[n.type];if(!key||n.type==='i2s'){const I=inst.get(n.id);if(I)I.used=true;return I}let I=INS.get(key);if(I)return I;
     const was=PEER;PEER=id=>{const k=mine('n'+id,x);return k?INS.get(k):inst.get(id)};I=n.type==='math'?slot(n,x)||makeInst(n,true):makeInst(n,true);PEER=was;I.rep=x.m;INS.set(key,I);if(!CPS.has(n.id))CPS.set(n.id,[]);CPS.get(n.id).push(I);
     for(const s of sockList(n,'in')){const t=I.ins[s.id]||I.ap[s.id],a=I.ap[s.id],l=src(n.id,s.id);if(!l||!(t||n.type==='time'))continue;const v=numOf(l.from.n,l.from.s,x),get=()=>numOf(l.from.n,l.from.s,x);
       if(n.type==='time'){if(v!==null){I.drv=false;I.from(0,v);FOLD.push({v,get,put:v=>I.from(I.at(now()),v)})}}
@@ -2027,10 +1956,6 @@ count:()=>T('Count',{ins:[fr(1,'Gate',0,0,1),fr(2,'Reset',0,0,1)],outs:[fo(3,'Co
 /* a behavior for the Particles zone: the three simple ones, one after the other */
 wave:()=>TB('Travelling Wave',{ins:[fr(1,'Position',0,0,1),fr(2,'Speed',5,-30,30,{sym:1}),fr(3,'Waves',9,0,40),fr(4,'Size',0.2,0,1)],outs:[fo(5,'Value')]},{t:{type:'time'},rw:op('multiply'),ph:op('subtract'),sn:op('sine'),am:op('multiply')},`
   I.i2>t.speed I.i1>rw.a I.i3>rw.b rw.value>ph.a t.t>ph.b ph.value>sn.a sn.value>am.a I.i4>am.b am.value>O.o5`),
-apart:()=>TB('Distance',{ins:[fr(1,'X 1',0,-1,2),fr(2,'Y 1',0,-1,2),fr(3,'X 2',0,-1,2),fr(4,'Y 2',0,-1,2)],outs:[fo(5,'Distance')]},{x:op('subtract'),y:op('subtract'),xx:op('power',{b:2}),yy:op('power',{b:2}),s:op('add'),r:op('square root')},`
-  I.i1>x.a I.i3>x.b I.i2>y.a I.i4>y.b x.value>xx.a y.value>yy.a xx.value>s.a yy.value>s.b s.value>r.a r.value>O.o5`),
-near:()=>TB('Is It Near',{ins:[ci(1,'Picture','#000000'),fr(2,'X',0.5,-1,2),fr(3,'Y',0.5,-1,2),fr(4,'Reach',0.2,0,1)],outs:[fo(5,'Near')]},{ar:{type:'group',label:'Around the point'},bl:op('multiply',{},'Picture inside it'),nr:{type:'sampleat',p:{mode:'average'},label:'How much'},nm:op('multiply',{b:200}),nc:op('clamp 0 to 1')},`
-  I.i2>ar.i2 I.i3>ar.i3 I.i4>ar.i4 ar.o9>bl.a I.i1>bl.b bl.value>nr.color nr.color>nm.a nm.value>nc.a nc.value>O.o5`,[['ar','shape',{i8:0.1}]]),
 swarm:()=>TB('Swarm',{ins:[{id:1,name:'Motion',k:'vec'},fr(2,'X',0.5,-1,2),fr(3,'Y',0.5,-1,2),fr(4,'Follow',0.6,0,3),fr(5,'Speed',0.35,0,3,{curve:2}),fr(6,'Swirl',0.4,-2,2,{sym:1}),fr(7,'Avoid',0.5,0,3),fr(8,'Copy neighbors',0.3,0,3),fr(9,'Wander',0.4,0,3)],outs:[{id:10,name:'Motion',k:'vec'}]},{
   f:{type:'pfollow'},c:{type:'pcrowd'},w:{type:'pwander'},wa:op('multiply')},`
   I.i1>f.m f.m>c.m c.m>w.m w.m>O.o10 I.i2>f.x I.i3>f.y I.i4>f.str I.i5>f.speed I.i6>f.swirl I.i7>c.avoid I.i8>c.copy I.i9>wa.a I.i5>wa.b wa.value>w.str`),
@@ -2061,58 +1986,9 @@ locate:()=>T('Find Position',{ins:[fr(1,'Fac',0,0,1),fr(2,'Smallest',0.002,0,0.5
    {type:'fstart',items:[{id:1,name:'X',k:'flt'},{id:2,name:'Y',k:'flt'}],pair:14,p:{i1:0.5,i2:0.5}},{type:'fend',pair:13},{type:'idxsw',p:{type:'value'},items:[{id:1,name:'1'},{id:2,name:'2'}]},{type:'idxsw',p:{type:'value'},items:[{id:1,name:'1'},{id:2,name:'2'}]}],
   [[0,'x',1,'a'],['I','i1',1,'b'],[0,'y',2,'a'],['I','i1',2,'b'],[1,'value',3,'r'],[2,'value',3,'g'],['I','i1',3,'b'],[3,'color',4,'color'],[4,'color',5,'color'],[5,'r',6,'a'],[5,'b',6,'b'],[5,'g',7,'a'],[5,'b',7,'b'],[5,'b',8,'a'],['I','i2',8,'b'],
    [8,'value',11,'index'],[9,'v1',11,'i1'],[6,'value',11,'i2'],[8,'value',12,'index'],[9,'v2',12,'i1'],[7,'value',12,'i2'],[11,'out',10,'n1'],[12,'out',10,'n2'],[11,'out','O','o3'],[12,'out','O','o4'],[5,'b','O','o5'],[8,'value','O','o6']],[0,0,0,0]),
-/* what usually comes next. Its memory is a picture: across is the value you were on, up is the value that followed, and brightness is how often */
-expect:()=>TB('Expectation',{ins:[fr(1,'Value',0,0,1),fr(2,'Gate',0,0,1),fr(3,'Steps',24,2,128,{int:1,u:'int'}),fr(4,'Learn',0.4,0,1),fr(5,'Variation',0.25,0,1)],outs:[fo(6,'Expected'),fo(7,'Confidence'),fo(8,'Surprise'),co_(9,'Memory')]},{
-  Z:{type:'fstart',items:zi(['Memory'],['Last'],['Gate'],['Surprise'],['Count']),pair:'E',p:{i2:-1}},E:{type:'fend',pair:'Z'},
-  c1:op('clamp 0 to 1'),c2:op('minimum',{b:0.9999}),c3:op('multiply'),cell:op('floor',{},'Which step'),
-  on:op('greater than',{b:0.5}),rose:op('less than',{b:0.5}),dl:op('subtract'),da:op('absolute'),moved:op('greater than',{b:0.5}),any:op('maximum'),ev:op('multiply',{},'Something new?'),
-  xy:{type:'coords'},xs:op('multiply'),xf:op('floor'),xd:op('subtract'),xa:op('absolute'),col:op('less than',{b:0.5},'Column of the last value'),ys:op('multiply'),yf:op('floor'),yd:op('subtract'),ya:op('absolute'),row:op('less than',{b:0.5},'Row of this value'),
-  a1:op('multiply'),a2:op('multiply'),md:op('subtract'),mm:op('multiply'),m2:op('add',{},'New memory'),
-  ls:op('multiply'),l2:op('add'),n2:op('add'),
-  sx:op('add',{b:0.5}),sx2:op('divide'),sy:op('add',{b:0.5}),sy2:op('divide'),sp:{type:'sampleat',label:'How expected it was'},s1:op('subtract',{a:1}),sd:op('subtract'),sm:op('multiply'),s2:op('add'),
-  px:op('add',{b:0.5}),px2:op('divide'),R:{type:'rstart',items:[{id:1,name:'Best'},{id:2,name:'Score'},{id:3,name:'Confidence'}],pair:'Q'},Q:{type:'rend',pair:'R'},
-  iy:op('add',{b:0.5}),iy2:op('divide'),pm:{type:'sampleat',label:'Read the memory'},w1:op('multiply',{b:3.17}),w2:op('multiply',{b:1.71}),w3:op('add'),nt:{type:'noisetex',p:{scale:3,detail:1}},ns:{type:'sampleat',p:{x:0.37,y:0.61}},v6:op('multiply',{b:6}),np:op('power'),sc:op('multiply'),
-  gt:op('greater than'),bd:op('subtract'),bm:op('multiply'),b2:op('add'),sb:op('maximum'),cd:op('subtract'),cm:op('multiply'),c9:op('add'),
-  eh:op('add',{b:0.5}),ex:op('divide'),pk:{type:'combcol',p:{mode:'rgb'}},un:{type:'sepcol',p:{mode:'rgb'}}},`
-  I.i1>c1.a c1.value>c2.a c2.value>c3.a I.i3>c3.b c3.value>cell.a I.i2>on.a Z.v3>rose.a cell.value>dl.a Z.v2>dl.b dl.value>da.a da.value>moved.a rose.value>any.a moved.value>any.b on.value>ev.a any.value>ev.b
-  xy.x>xs.a I.i3>xs.b xs.value>xf.a xf.value>xd.a Z.v2>xd.b xd.value>xa.a xa.value>col.a xy.y>ys.a I.i3>ys.b ys.value>yf.a yf.value>yd.a cell.value>yd.b yd.value>ya.a ya.value>row.a
-  col.value>a1.a ev.value>a1.b a1.value>a2.a I.i4>a2.b row.value>md.a Z.v1>md.b md.value>mm.a a2.value>mm.b Z.v1>m2.a mm.value>m2.b m2.value>E.n1
-  dl.value>ls.a ev.value>ls.b Z.v2>l2.a ls.value>l2.b l2.value>E.n2 on.value>E.n3 Z.v5>n2.a ev.value>n2.b n2.value>E.n5
-  Z.v2>sx.a sx.value>sx2.a I.i3>sx2.b cell.value>sy.a sy.value>sy2.a I.i3>sy2.b sx2.value>sp.x sy2.value>sp.y Z.v1>sp.color sp.color>s1.b s1.value>sd.a Z.v4>sd.b sd.value>sm.a ev.value>sm.b Z.v4>s2.a sm.value>s2.b s2.value>E.n4
-  E.v2>px.a px.value>px2.a I.i3>px2.b I.i3>R.iters R.i>iy.a iy.value>iy2.a I.i3>iy2.b px2.value>pm.x iy2.value>pm.y E.v1>pm.color
-  R.i>w1.a E.v5>w2.a w1.value>w3.a w2.value>w3.b w3.value>nt.w nt.fac>ns.color I.i5>v6.a ns.color>np.a v6.value>np.b pm.color>sc.a np.value>sc.b
-  sc.value>gt.a R.v2>gt.b R.i>bd.a R.v1>bd.b bd.value>bm.a gt.value>bm.b R.v1>b2.a bm.value>b2.b b2.value>Q.n1 sc.value>sb.a R.v2>sb.b sb.value>Q.n2 pm.color>cd.a R.v3>cd.b cd.value>cm.a gt.value>cm.b R.v3>c9.a cm.value>c9.b c9.value>Q.n3
-  Q.v1>eh.a eh.value>ex.a I.i3>ex.b ex.value>pk.r Q.v3>pk.g E.v4>pk.b pk.color>un.color un.r>O.o6 un.g>O.o7 un.b>O.o8 E.v1>O.o9`),
 clock:()=>T('Clock',{ins:[fr(1,'BPM',120,20,300),fr(2,'Steps per beat',2,1,8,{int:1,u:'int'}),fr(3,'Gate length',0.5,0,1)],outs:[fo(4,'Gate'),fo(5,'Phase'),fo(6,'Count')]},
   [{type:'time',x:0,y:0},MN(0,250,'multiply'),MN(260,250,'divide',{b:60}),MN(520,0,'multiply'),MN(780,0,'fraction'),MN(1040,0,'less than'),MN(780,250,'floor')],
   [['I','i1',1,'a'],['I','i2',1,'b'],[1,'value',2,'a'],[0,'t',3,'a'],[2,'value',3,'b'],[3,'value',4,'a'],[4,'value',5,'a'],['I','i3',5,'b'],[3,'value',6,'a'],[5,'value','O','o4'],[4,'value','O','o5'],[6,'value','O','o6']],[-300,100,1300,100]),
-prate:()=>T('Per-frame rate',{ins:[fr(1,'Rate',0.1,0,1),fr(2,'Delta Time',0.016,0,1)],outs:[fo(3,'Amount')]},
-  [MN(0,0,'minimum',{b:1}),MN(0,0,'subtract',{a:1}),MN(0,0,'multiply',{b:60}),MN(0,0,'power'),MN(0,0,'subtract',{a:1})],
-  [['I','i1',0,'a'],[0,'value',1,'b'],['I','i2',2,'a'],[1,'value',3,'a'],[2,'value',3,'b'],[3,'value',4,'b'],[4,'value','O','o3']],[0,0,0,0]),
-conf:()=>T('Confidence',{ins:[fr(1,'Previous',0,0,1),fr(2,'Learn',0,0,1),fr(3,'Keep',1,0,1)],outs:[fo(4,'Confidence')]},
-  [MN(0,0,'subtract',{a:1}),MN(0,0,'multiply'),MN(0,0,'add'),MN(0,0,'multiply')],
-  [['I','i1',0,'b'],[0,'value',1,'a'],['I','i2',1,'b'],[1,'value',2,'a'],['I','i1',2,'b'],[2,'value',3,'a'],['I','i3',3,'b'],[3,'value','O','o4']],[0,0,0,0]),
-likeness:()=>T('Likeness',{ins:[ci(1,'A','#000000'),ci(2,'B','#000000'),fr(3,'Tolerance',0.3,0,1,{curve:2})],outs:[fo(4,'Likeness')]},
-  [{type:'math',x:0,y:0,p:{type:'color',op:'difference',fac:1}},{type:'sampleat',x:0,y:0,p:{mode:'average'}},MN(0,0,'divide'),MN(0,0,'subtract',{a:1}),MN(0,0,'maximum',{b:0})],
-  [['I','i1',0,'a'],['I','i2',0,'b'],[0,'value',1,'color'],[1,'color',2,'a'],['I','i3',2,'b'],[2,'value',3,'b'],[3,'value',4,'a'],[4,'value','O','o4']],[0,0,0,0]),
-decay:()=>T('Decay',{ins:[fr(1,'Target',0,0,1),fr(2,'Previous',0,0,1),fr(3,'Fall time',2,0.05,30,{curve:2,u:'s'}),fr(4,'Delta Time',0.016,0,1)],outs:[fo(5,'Value')]},
-  [MN(0,0,'divide'),MN(0,0,'subtract',{a:1}),MN(0,0,'maximum',{b:0}),MN(0,0,'multiply'),MN(0,0,'maximum')],
-  [['I','i4',0,'a'],['I','i3',0,'b'],[0,'value',1,'b'],[1,'value',2,'a'],['I','i2',3,'a'],[2,'value',3,'b'],[3,'value',4,'a'],['I','i1',4,'b'],[4,'value','O','o5']],[0,0,0,0]),
-fear:()=>TN('Fear',{ins:[fr(1,'Threat',0,0,1),fr(2,'Threshold',0.5,0,1),ci(3,'Data','#000000'),fr(4,'Tolerance',0.3,0,1,{curve:2}),fr(5,'Recovery time',2,0.05,30,{curve:2,u:'s'}),fr(6,'Remember',0.3,0,1,{curve:2}),fr(7,'Forget',0.001,0,0.1,{curve:3})],outs:[fo(8,'Fear'),co_(9,'Memory'),fo(10,'Confidence')]},
-  [{type:'fstart',x:0,y:0,items:[{id:1,name:'Memory',k:'col'},{id:2,name:'Confidence',k:'flt'},{id:3,name:'Fear',k:'flt'}],pair:5},{type:'fend',x:0,y:0,pair:4},
-   MN(0,0,'greater than'),MN(0,0,'multiply'),{type:'group'},{type:'group'},MN(0,0,'subtract',{a:1}),{type:'math',x:0,y:0,p:{type:'color',op:'mix'}},{type:'group'},{type:'group'},MN(0,0,'multiply'),MN(0,0,'maximum'),{type:'group'}],
-  [['I','i1',2,'a'],['I','i2',2,'b'],[2,'value',3,'a'],['I','i6',3,'b'],[3,'value',4,'i1'],[0,'dt',4,'i2'],['I','i7',5,'i1'],[0,'dt',5,'i2'],[5,'o3',6,'b'],
-   [4,'o3',7,'fac'],[0,'v1',7,'a'],['I','i3',7,'b'],[7,'value',1,'n1'],[0,'v2',8,'i1'],[4,'o3',8,'i2'],[6,'value',8,'i3'],[8,'o4',1,'n2'],
-   ['I','i3',9,'i1'],[0,'v1',9,'i2'],['I','i4',9,'i3'],[9,'o4',10,'a'],[0,'v2',10,'b'],[2,'value',11,'a'],[10,'value',11,'b'],
-   [11,'value',12,'i1'],[0,'v3',12,'i2'],['I','i5',12,'i3'],[0,'dt',12,'i4'],[12,'o5',1,'n3'],[12,'o5','O','o8'],[0,'v1','O','o9'],[0,'v2','O','o10']],[0,0,0,0],
-  [[8,'prate'],[9,'prate'],[12,'conf'],[13,'likeness'],[16,'decay']]),
-memory:()=>TN('Memory',{ins:[ci(1,'Data','#000000'),fr(2,'Strength',1,0,1),fr(3,'Remember',0.1,0,1,{curve:2}),fr(4,'Forget',0.001,0,0.1,{curve:3})],outs:[co_(5,'Memory'),fo(6,'Confidence')]},
-  [{type:'fstart',x:0,y:0,items:[{id:1,name:'Memory',k:'col'},{id:2,name:'Confidence',k:'flt'}],pair:5},{type:'fend',x:0,y:0,pair:4},
-   MN(0,0,'multiply'),{type:'group'},{type:'group'},MN(0,0,'subtract',{a:1}),{type:'math',x:0,y:0,p:{type:'color',op:'mix'}},{type:'math',x:0,y:0,p:{type:'color',op:'multiply',fac:1}},{type:'group'}],
-  [['I','i2',2,'a'],['I','i3',2,'b'],[2,'value',3,'i1'],[0,'dt',3,'i2'],['I','i4',4,'i1'],[0,'dt',4,'i2'],[4,'o3',5,'b'],
-   [3,'o3',6,'fac'],[0,'v1',6,'a'],['I','i1',6,'b'],[6,'value',7,'a'],[5,'value',7,'b'],[7,'value',1,'n1'],[7,'value','O','o5'],
-   [0,'v2',8,'i1'],[3,'o3',8,'i2'],[5,'value',8,'i3'],[8,'o4',1,'n2'],[8,'o4','O','o6']],[0,0,0,0],
-  [[7,'prate'],[8,'prate'],[12,'conf']]),
 keypitch:()=>TB('Key Pitch',{ins:[fr(1,'Lowest note',110,20,1000,{log:1,u:'Hz'}),fr(2,'Iteration',0,0,31)],outs:[fo(3,'This key'),fo(4,'Next key')]},{
   oc:op('divide',{b:6}),pw:op('power',{a:2}),th:op('multiply'),nx:op('multiply',{b:1.0595})},`
   I.i2>oc.a oc.value>pw.b pw.value>th.a I.i1>th.b th.value>nx.a th.value>O.o3 nx.value>O.o4`),
@@ -2262,7 +2138,7 @@ mandel:()=>{const M=(op,p={},l)=>MN(0,0,op,p,l),L=[{type:'group'},{type:'rstart'
   return g}};
 /* ---------- automatic layout ----------
    Left to right in columns, no overlaps, as few crossings as it can find, and reroute dots only where a wire would otherwise run behind a node. */
-const UIH={camera:242,imgout:282,imgtex:48,keyboard:74,mic:48,motion:48,number:83,output:86,scope:86,text:72,improv:145,ramp:116,sfile:120};
+const UIH={camera:242,imgout:282,imgtex:48,keyboard:74,mic:48,motion:48,number:83,output:86,scope:86,text:72,ramp:116,sfile:120};
 function rowsY(n,t){const d=DEFS[n.type]||{},grp=id=>t.nodes.find(x=>x.id===id),its=n.type==='gin'||n.type==='gout'?grp(n.g)?.io||NOIO:n.type==='group'?n.io||NOIO:n.type==='rend'||n.type==='fend'?n.items||grp(n.pair)?.items||[]:n.items||[];
   let r={};if(d.dyn)try{r=d.dyn(its,n)||{}}catch(e){}
   const o={},i={};let y=35;const add=(m,id,h)=>{if(m)m[id]=y+h/2;y+=h};
@@ -2378,26 +2254,12 @@ eel:()=>EB({m:{type:'mouse'},Z:{type:'pstart',p:{count:66,layout:'grid',cols:3,s
   si:{type:'T:maprange',p:{i4:0.05,i5:0.026},label:'Thin tail'},hu:{type:'T:maprange',p:{i4:0.45,i5:0.8},label:'Color along the body'},hs:{type:'combcol',p:{mode:'hsv',g:0.7,b:1}},img:{type:'imgout'}},`
   Z.m>sp.m sp.m>f.m f.m>E.m m.x>f.x m.y>f.y Z.row>hd.a hd.value>hp.a hp.value>f.str m.down>dn.i1 dn.o3>sm.a sm.value>sa.a sa.value>wv.i2 Z.row>wv.i1 wv.o5>sp.bend
   Z.row>si.i1 si.o6>E.size Z.row>hu.i1 hu.o6>hs.r hs.color>E.color E.color>img.color`,'img'),
-worm:()=>EB({m:{type:'mouse'},Z:{type:'pstart',p:{count:102,layout:'grid',cols:3,spread:0.03},pair:'E'},E:{type:'pend',p:{look:'solid',max:3,edge:'bounce',drag:50,side:1},pair:'Z'},sp:{type:'psprings',p:{str:0.8}},f:{type:'pfollow',label:'To the mouse, or away'},
-  nr:{type:'T:near'},on:{type:'sampleat',label:'Under the mouse'},pain:op('multiply',{},'Did you hit it?'),
-  fear:{type:'T:fear',label:'Scared of you',p:{i2:0.3,i4:0.4,i5:1.5,i6:0.5,i7:0.0008}},fs:op('multiply',{b:-1.3},'Run when scared'),fa:op('add',{b:0.4},'Speed to the mouse'),tw:op('multiply',{b:12},'Wiggle faster when scared'),ta:op('add',{b:5},'Wiggle speed'),pale:{type:'math',p:{type:'color',op:'mix',a:'#e79a8f',b:'#c9d2f5'},label:'Pale when scared'},
-  hd:op('less than',{b:0.12},'Only the head'),hp:op('multiply',{b:3}),
-  wv:{type:'T:wave',p:{i3:12,i4:0.45}},
-  sh:{type:'T:apart',label:'Dot to mouse'},sl:op('less than',{b:0.04},'Spot you hit'),hit:op('multiply',{},'Only while clicking'),li:{type:'T:fear',p:{i4:0.4,i5:2,i6:0.5,i7:0.004},label:'Sore spot'},hs:{type:'T:maprange',p:{i4:1,i5:0.1},label:'Squinch up'},
-  si:{type:'T:maprange',p:{i4:0.05,i5:0.028},label:'Thin tail'},sw:op('multiply',{b:0.022},'Swell'),sz:op('add'),mx:{type:'math',p:{type:'color',op:'mix',b:'#ff1f2e'},label:'Red where it hurts'},img:{type:'imgout'}},`
-  Z.m>sp.m sp.m>f.m f.m>E.m m.x>f.x m.y>f.y Z.row>hd.a hd.value>hp.a hp.value>f.str Z.row>wv.i1 wv.o5>sp.bend
-  Z.x>sh.i1 Z.y>sh.i2 m.x>sh.i3 m.y>sh.i4 sh.o5>sl.a sl.value>hit.a m.down>hit.b hit.value>li.i1 nr.o5>li.i3 li.o8>hs.i1 hs.o6>sp.len
-  Z.row>si.i1 si.o6>sz.a li.o8>sw.a sw.value>sz.b sz.value>E.size li.o8>mx.fac mx.value>E.color E.color>img.color
-  m.x>nr.i2 m.y>nr.i3 m.x>on.x m.y>on.y on.color>pain.a m.down>pain.b pain.value>fear.i1 nr.o5>fear.i3
-  fear.o8>fs.a fs.value>fa.a fa.value>f.speed fear.o8>tw.a tw.value>ta.a ta.value>wv.i2 fear.o8>pale.fac pale.value>mx.a`,'img','E.fac>nr.i1 E.fac>on.color'),
 curve:()=>EB({S:{type:'cstart',pair:'E'},E:{type:'cend',p:{th:0.012},pair:'S'},t:{type:'time',p:{speed:0.4}},xm:op('multiply',{b:3},'T × 3'),xa:op('add',{},'Turn over time'),xc:op('cosine'),xs:op('multiply',{b:0.4},'Width'),xo:op('add',{b:0.5},'Center X'),
   ym:op('multiply',{b:2},'T × 2'),ys:op('sine'),yh:op('multiply',{b:0.4},'Height'),yo:op('add',{b:0.5},'Center Y'),h:op('divide',{b:6.2832},'T, 0 to 1'),hs:{type:'combcol',p:{mode:'hsv',g:0.65,b:1}},mx:{type:'math',p:{type:'color',op:'mix',a:'#0b0d14'}},img:{type:'imgout'}},`
   S.t>xm.a xm.value>xa.a t.t>xa.b xa.value>xc.a xc.value>xs.a xs.value>xo.a xo.value>E.x S.t>ym.a ym.value>ys.a ys.value>yh.a yh.value>yo.a yo.value>E.y E.t>h.a h.value>hs.r hs.color>mx.b E.fac>mx.fac mx.value>img.color`,'img'),
 words:()=>EB({t:{type:'text',p:{size:0.16,font:'sans'},txt:'touch me'},m:{type:'mouse'},Z:{type:'pstart',p:{count:16000},pair:'E'},E:{type:'pend',p:{size:0.006,max:2},pair:'Z'},home:{type:'pfollow',p:{str:2,speed:0.9,ease:0.05},label:'Back to where it spawned'},flee:{type:'pfollow',p:{speed:-1.6,str:0.7,reach:0.16,swirl:0.5},label:'Away from the mouse'},w:{type:'pwander',p:{str:0.05}},
   hu:op('multiply',{b:0.5}),ha:op('add',{b:0.5}),hs:{type:'combcol',p:{mode:'hsv',g:0.55,b:0.5}},img:{type:'imgout'}},`
   t.color>Z.where Z.m>home.m Z.hx>home.x Z.hy>home.y home.m>flee.m m.x>flee.x m.y>flee.y flee.m>w.m w.m>E.m Z.hx>hu.a hu.value>ha.a ha.value>hs.r hs.color>E.color E.color>img.color`,'img'),
-duet:()=>EB({kb:{type:'keyboard',p:{oct:4}},im:{type:'improv'},mine:{type:'T:piano',label:'Your piano'},its:{type:'T:piano',p:{i3:0.6,i4:0.4},label:'Its piano'},mix:op('add'),out:{type:'output',p:{vol:0.6}}},`
-  kb.freq>mine.i1 kb.gate>mine.i2 kb.freq>im.freq kb.gate>im.gate im.freq>its.i1 im.gate>its.i2 mine.o9>mix.a its.o9>mix.b mix.value>out.in`),
 synth:()=>tidyTop(ex([
  ['keyboard',0,0,{oct:4,glide:0.03}],['osc',320,-40,{wave:'sawtooth',detune:-7}],['osc',320,220,{wave:'sawtooth',detune:7}],
  ['math',320,480,{op:'divide',b:2}],['osc',580,480,{wave:'square'},{label:'Sub oscillator'}],['math',580,80,{op:'add'}],
@@ -2449,28 +2311,6 @@ rd:()=>ex([
  ['T:movement',742,291,{i2:0.095,i3:0.219}],['math',1052,231,{type:'color',op:'add'}],['fend',1345,103,{},{pair:1}],
  ['ramp',1704,201,{},{stops:[{p:0,c:'#440154'},{p:0.125,c:'#472d7b'},{p:0.25,c:'#3b528b'},{p:0.375,c:'#2c728e'},{p:0.5,c:'#21918c'},{p:0.625,c:'#28ae80'},{p:0.75,c:'#5ec962'},{p:0.875,c:'#addc30'},{p:1,c:'#fde725'}]}],['imgout',1997,88],['imgout',1004,443]],
  [[0,'color',1,'i1'],[1,'v1',2,'color'],[2,'color',3,'color'],[0,'color',4,'i1'],[4,'o4',5,'fac'],[3,'color',5,'a'],[0,'color',5,'b'],[5,'value',6,'n1'],[6,'v1',7,'fac'],[7,'color',8,'color'],[4,'o4',9,'color']]),
-pet:()=>tidyTop(ex([
- ['mouse',0,0],['reward',300,0,{pat:10,rem:0.3,forget:0.0002}],['combcol',700,0,{mode:'hsv',b:1}],['math',700,250,{op:'multiply',b:0.1}],['math',960,250,{op:'add',b:0.04}],
- ['T:shape',1220,0,{i8:0.05}],['math',1480,0,{type:'color',op:'mix',a:'#05060a'}],['imgout',1740,0],['quant',700,450,{scale:'pentatonic',root:'A',oct:4,range:1}],['osc',1220,450,{wave:'triangle'}],['math',1480,450,{op:'multiply',b:0.1}],['output',1740,450,{vol:0.5}]],
- [[0,'down',1,'reward'],[1,'o1',2,'r'],[1,'o3',2,'g'],[1,'o2',3,'a'],[3,'value',4,'a'],[4,'value',5,'i4'],[0,'x',5,'i2'],[0,'y',5,'i3'],[5,'o9',6,'fac'],[2,'color',6,'b'],[6,'value',7,'color'],
-  [1,'o1',8,'value'],[8,'freq',9,'freq'],[9,'out',10,'a'],[10,'value',11,'in']],{bg:8})),
-spot:()=>tidyTop(ex([
- ['mouse',0,0],['T:smooth',300,-300,{i2:0.15}],['T:smooth',300,-100,{i2:0.15}],['combcol',300,150,{mode:'rgb',b:0}],['T:fear',650,150,{i2:0.5,i4:0.06,i5:1,i6:0.5,i7:0.0002}],
- ['T:shape',1250,-300,{i8:0.04}],['math',950,-100,{op:'multiply',b:-0.6}],['math',1050,0,{op:'add',b:1}],['math',1150,100,{op:'multiply',b:0.07}],['math',1250,150,{type:'color',op:'mix',a:'#ffd27a',b:'#3a5cff'}],
- ['math',1550,-100,{type:'color',op:'mix',a:'#05060a'}],['imgout',2100,0],['sepcol',1000,500,{mode:'rgb'}],['T:shape',1300,500,{i4:0.05,i8:0.08}],['math',1550,500,{op:'multiply'}],['math',1800,500,{op:'multiply',b:0.5}],['math',1850,0,{type:'color',op:'add',b:'#ff3040'}],
- ['math',950,-500,{op:'multiply',b:500}],['math',1250,-500,{op:'add',b:260}],['osc',1550,-500,{wave:'sine'}],['math',1800,-500,{op:'multiply',b:0.1}],['output',2100,-500,{vol:0.5}]],
- [[0,'x',1,'i1'],[0,'y',2,'i1'],[0,'x',3,'r'],[0,'y',3,'g'],[0,'down',4,'i1'],[3,'color',4,'i3'],
-  [4,'o8',6,'a'],[6,'value',7,'a'],[7,'value',8,'a'],[1,'o3',5,'i2'],[2,'o3',5,'i3'],[8,'value',5,'i4'],[4,'o8',9,'fac'],[5,'o9',10,'fac'],[9,'value',10,'b'],
-  [4,'o9',12,'color'],[12,'r',13,'i2'],[12,'g',13,'i3'],[13,'o9',14,'a'],[4,'o10',14,'b'],[14,'value',15,'a'],[10,'value',16,'a'],[15,'value',16,'fac'],[16,'value',11,'color'],
-  [4,'o8',17,'a'],[17,'value',18,'a'],[18,'value',19,'freq'],[19,'out',20,'a'],[20,'value',21,'in']],{bg:12})),
-learn:()=>tidyTop(ex([
- ['camera',0,0],['mouse',0,500],['math',300,400,{op:'less than',b:0.5}],['math',560,400,{op:'multiply'}],['math',560,600,{op:'subtract'}],
- ['T:memory',820,0,{i3:0.3,i4:0},{label:'A (left half)'}],['T:memory',820,400,{i3:0.3,i4:0},{label:'B (right half)'}],
- ['math',1120,0,{type:'color',op:'difference',fac:1}],['math',1120,400,{type:'color',op:'difference',fac:1}],['sampleat',1380,0,{mode:'average'}],['sampleat',1380,400,{mode:'average'}],
- ['math',1640,200,{op:'less than'}],['T:smooth',1900,200,{i2:0.2}],['math',2160,200,{type:'color',op:'mix',a:'#ff8a3c',b:'#3cc8ff'}],['math',2420,0,{type:'color',op:'mix',fac:0.45}],['imgout',2680,0]],
- [[0,'color',5,'i1'],[0,'color',6,'i1'],[1,'x',2,'a'],[1,'down',3,'a'],[2,'value',3,'b'],[1,'down',4,'a'],[3,'value',4,'b'],[3,'value',5,'i2'],[4,'value',6,'i2'],
-  [0,'color',7,'a'],[5,'o5',7,'b'],[0,'color',8,'a'],[6,'o5',8,'b'],[7,'value',9,'color'],[8,'value',10,'color'],[9,'color',11,'a'],[10,'color',11,'b'],[11,'value',12,'i1'],[12,'o3',13,'fac'],
-  [0,'color',14,'a'],[13,'value',14,'b'],[14,'value',15,'color']],{bg:16})),
 mpaint:()=>tidyTop(ex([
  ['camera',0,0],['T:locate',300,0],['T:smooth',600,-200,{i2:0.1}],['T:smooth',600,0,{i2:0.1}],['T:smooth',600,200,{i2:0.3}],['math',860,200,{op:'multiply',b:10}],['math',1120,200,{op:'minimum',b:1}],
  ['T:shape',1120,-100,{i4:0.05,i8:0.06}],['math',1380,0,{op:'multiply'}],['fstart',1380,-300,{},{items:[{id:1,name:'Paint',k:'col'}],pair:12}],['math',1640,-300,{type:'color',op:'mix',a:'#000000',fac:0.96}],['math',1900,-300,{type:'color',op:'add',b:'#ff7a3c'}],['fend',2160,-300,{},{pair:9}],
@@ -2488,16 +2328,11 @@ const EXLIST=[['synth','Keyboard Synth','Two detuned saws and a sub through a fi
   ['marble','Marble','Straight stripes warped by a noise texture turn into slowly flowing marble.'],
   ['tape','Wobbly Piano','Play the piano and move the mouse to the right: its pitch wobbles like a worn-out tape, and the stripes wobble with it.'],
   ['rd','Reaction Diffusion','Blur and Sharpen in a Feedback Zone grow the camera picture into maze-like Turing patterns. Movement stirs them up.'],
-  ['duet','Piano Duet','Play something and stop. It answers with your own chords and rhythm, mixed up a little.'],
   ['swarm','Swarm','Glowing dots appear near the mouse and swarm after it. Hold the mouse button to push them apart.'],
   ['curve','Lissajous Curve','A line drawn by two equations: X is a cosine, Y is a sine. It slowly turns, and its color runs along the line.'],
   ['words','Touch the Words','Words made of thousands of dots. Sweep the mouse through them and they scatter, then find their way back.'],
   ['cloth','Cloth','A sheet of tied dots hanging in the wind. Hold the mouse button to grab it and fling it around.'],
   ['eel','Eel','A springy body swims by bending its own muscles, and turns after the mouse. Hold the mouse button to make it dart.'],
-  ['worm','Worm','A worm that trusts you and crawls to the mouse. Click on it: that spot turns red and squinches up, and now it is scared of you. Leave it alone and it slowly forgets.'],
-  ['pet','Teach the Pet','A creature keeps changing its color, size and voice. Hold the mouse button when you like it: it learns that and goes back to it.'],
-  ['spot','Scary Spot','A creature follows the pointer. Click to scare it: it remembers that spot, glowing red, and gets scared whenever it comes near again, until it forgets.'],
-  ['learn','Learn by Example','Show the camera one thing while holding the mouse button on the left half of the screen (blue), and another on the right half (orange). It then tints the picture with whichever it thinks it sees.'],
   ['mpaint','Motion Paint','Movement in front of the camera paints trails and plays a tone; higher movement plays higher.']];
 /* project files (.pstudio): Ctrl S saves, Ctrl Shift S saves as, Ctrl O opens. Default folder: "Procedural Studio Projects", made once where the user chooses */
 const PEXT='.pstudio',PTYPES=[{description:'Procedural Studio project',accept:{'application/x-procedural-studio':[PEXT]}}],PROJ={h:null,name:null,dir:null};
@@ -2880,7 +2715,7 @@ let lastErr='';const guard=f=>{try{f()}catch(e){if(String(e)!==lastErr){lastErr=
 addEventListener('resize',()=>drawWires());
 document.fonts?.ready.then(()=>drawWires());
 
-for(const o of['custom',...Object.keys(ETH),...Object.keys(SCALES),...Object.keys(MATH),'point','average','gaussian','box','motion','brightness','repeat','extend','clip','black','wrap','scatter','grid','line','closed line','filled','lines','surface','sheet','threads','along','across','bend','glow','solid','picture','upright','forward','open','bounce','wrap','sans','serif','mono','impact','regular','bold','left','center','right','hammer','pluck','room','soundboard','steel','nylon','once'])if(!LBL[o])LBL[o]=capw(o);
+for(const o of['custom',...Object.keys(SCALES),...Object.keys(MATH),'point','average','gaussian','box','motion','brightness','repeat','extend','clip','black','wrap','scatter','grid','line','closed line','filled','lines','surface','sheet','threads','along','across','bend','glow','solid','picture','upright','forward','open','bounce','wrap','sans','serif','mono','impact','regular','bold','left','center','right','hammer','pluck','room','soundboard','steel','nylon','once'])if(!LBL[o])LBL[o]=capw(o);
 
 /* ---------- boot ---------- */
 window.claude?.hot?.snapshot?.(()=>({...JSON.parse(ser()),...sndsOf(G.nodes),view:G.view}));
