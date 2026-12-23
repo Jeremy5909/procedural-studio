@@ -20,6 +20,7 @@ Everything is one self-contained `index.html` (HTML + CSS + JS, about 380 KB). N
 - Nodes `#2a2d32`, radius 9px, a 30px header in the category color, white 13px semibold title, a collapse arrow ▼ on the left and × on the right.
 - Font: Inter / system-ui, 14px.
 - Accent `#ff7a45`.
+- Icon (`icon/icon.svg`): a white wire on a rounded near-black square (`#1b1b1b`), bent into one sine wave, with a circle at its left end and a diamond at its right end. The tab icon is written into `index.html` as a data URL. The `icon` folder holds the home screen icon (`phone.png`) and `app.webmanifest`, with which the site can be installed as an app. The app also works without that folder.
 
 ## 2. Technology and structure
 
