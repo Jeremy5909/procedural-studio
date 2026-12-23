@@ -4,7 +4,7 @@ Procedural Studio is a node editor for sound and images that runs in the browser
 
 **[Open Procedural Studio](https://jeremy5909.github.io/procedural-studio/)** (nothing to install)
 
-**Documentation:** [Wiki](https://github.com/Jeremy5909/procedural-studio/wiki) · [Guide](https://github.com/Jeremy5909/procedural-studio/wiki/Guide) · [All 80 nodes](https://github.com/Jeremy5909/procedural-studio/wiki/All-nodes) · [Examples](https://github.com/Jeremy5909/procedural-studio/wiki/Examples)
+**Documentation:** [Wiki](https://github.com/Jeremy5909/procedural-studio/wiki) · [Guide](https://github.com/Jeremy5909/procedural-studio/wiki/Guide) · [All 79 nodes](https://github.com/Jeremy5909/procedural-studio/wiki/All-nodes) · [Examples](https://github.com/Jeremy5909/procedural-studio/wiki/Examples)
 
 ![Stripes warped by a noise texture, drawn behind the nodes that make them](docs/marble.jpg)
 

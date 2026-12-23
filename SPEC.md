@@ -115,8 +115,6 @@ Sockets are 13 px circles centered on the node edge (outputs on the right of the
 - **Warp** swaps its inside the same way (`SWAP`: `warp` / `warpsnd`). Pictures: each pixel reads the input at X + (red × 2 − 1) × Amount and Y + (green × 2 − 1) × Amount, so middle grey moves nothing. Sound: a delay of Amount × 10 ms × (1 + Warp by), so slow waves bend the pitch and fast ones add new tones. Checks: 440 Hz with a 3 Hz sine at Amount 0.2 swings between about 424 and 456 Hz, and Amount 0 leaves both a picture and a tone as they were.
 - **`ps-sustain`:** the sound passes through untouched until it is held. Then its last 12,288 samples are read as three 8192-point Hann windows 2048 apart. Each peak carries on with its measured phase step, shared by the bins around it, so tones keep pitch, level and phase. A peak counts as a tone if its phase step stays the same across the windows (within 0.35 rad) and it stands 2.2 times above its surroundings. Everything else gets random phase, ×1.95 to match the level of real noise. The work is spread over 7 blocks, and live and held sound crossfade in 15 ms. *Until next* listens for 120 ms after Gate turns on before it grabs, so it catches the new sound, not the one before.
 - **Checks:** a held 440 Hz tone stays at 440 Hz and the same level, two tones 25 Hz apart come back within 2%, and white noise within 0.5 dB.
-- **Old Mix Color nodes** (`mixrgb`) become Math on colors when loaded (`oldMixes`): the same blend, colors and Factor, with darken as Minimum and lighten as Maximum. The output `color` becomes `value` and the setting `blend` becomes `op`.
-- **Saved patches** (`oldAnys`): copies of Smooth, Change and Map Range get the `any` marks, unless edited inside or already fed by a color, so old patches look the same. The former Freeze becomes Hold *while on*, and the first Hold becomes Hold *until next*, unless a sound or a color fed it.
 
 **Wires** are cubic Béziers from (x1,y1) to (x2,y2) with control points (x1+c, y1) and (x2−c, y2), where `c = max(40, |x2−x1|·0.5)`. Stroke color follows the source kind. The selected or hovered wire is drawn white, 4 px. An invisible fat `path.hit` on top makes wires clickable.
 
@@ -313,7 +311,7 @@ fl(e) = {e,k:'flt'}, co(e) = {e,k:'col'}
 - **When:** a zone is unrolled (`soundZones`) if something that can be heard, or that needs audio values, reads its end, and either a node in the body or a wire into it carries sound, or an output sends every repeat. Otherwise nothing is copied and the zone stays a shader loop, also when a picture and a sound both read plain numbers from it.
 - **Instances:** the node's normal instance is repeat 0, and `CPS` maps the node id to the instances of repeats 1 and up. A setting changed on the node (`setP`) goes to all of them. Only what the end needs is built, starting from its inputs and working backward (`zoneBuild`). Something outside the body is shared. Zones inside zones multiply. A Feedback Zone inside a repeat keeps its own memory per repeat.
 - **Carrying:** repeat k reads item values from what repeat k−1 sent to the end. Repeat 0 reads the start's own inputs. **Iteration** is the constant k.
-- **Last or every repeat:** each output of Repeat End is a circle or a diamond (7.3c). A circle, the default, gives what the last repeat sent. A diamond gives every repeat's result at once, as several values in one wire (32 channels: 1–31 are one repeat each, 0 is the last). Clicking switches it; the item ids of the diamonds are kept in `n.all` on Repeat End. It can be clicked once something that can be heard, or that needs audio values, reads the zone (`ZSEE`). Color outputs are always circles. While any output is a diamond, Iterations stops at 31. Wired into the Frequency, Gate and Velocity of one Piano, that is up to 31 keys played independently. Sounds of a diamond are also mixed in stereo (`I.flat`) for whatever takes one sound, so panning inside a loop survives. Older patches had a Result menu (Last, All) for the whole zone; `upgrade` turns All into diamonds.
+- **Last or every repeat:** each output of Repeat End is a circle or a diamond (7.3c). A circle, the default, gives what the last repeat sent. A diamond gives every repeat's result at once, as several values in one wire (32 channels: 1–31 are one repeat each, 0 is the last). Clicking switches it; the item ids of the diamonds are kept in `n.all` on Repeat End. It can be clicked once something that can be heard, or that needs audio values, reads the zone (`ZSEE`). Color outputs are always circles. While any output is a diamond, Iterations stops at 31. Wired into the Frequency, Gate and Velocity of one Piano, that is up to 31 keys played independently. Sounds of a diamond are also mixed in stereo (`I.flat`) for whatever takes one sound, so panning inside a loop survives.
 - **Math** would cost one worklet per node per repeat. Instead, constants are worked out while building (`numOf`), and the rest goes to `ps-maths`: one processor that runs a list of steps for all repeats, `{op, a, b, t, f, o}`, where an operand (A, B or the factor f) is a plain number `{n}`, an input `{i}` or an earlier step `{s}`. Steps are put into stages: a Math that has to wait for another node (Math → Filter → Math) goes into the next processor, or the wires would form a circle, which Web Audio delays or silences. Only a real loop is copied like any other node: Math whose value is worked out from itself in the repeat before (a running sum), and Math inside a Feedback Zone. Just looking at a value from the repeat before (the key below) is not a loop and stays in `ps-maths` (`uses`, `loops`). In the Talking Piano this is 92 % against 34 % of one core.
 - **Rebuilding:** wiring, muting, undo and loading rebuild the unrolled zones once, on the next tick (`zoneSoon`, `zoneSync`, only if `zoneSig` changed). Turning a setting does not rebuild.
 
@@ -334,12 +332,12 @@ fl(e) = {e,k:'flt'}, co(e) = {e,k:'col'}
 
 ### 7.3a Curve Zone (`cstart` … `cend`)
 
-A curve given by X and Y as functions of T. The two nodes are created together, 520 px apart and not wired; until X or Y is wired, nothing is drawn (Fac 0, Distance 1).
+A curve given by X and Y as functions of T. The two nodes are created together, 520 px apart and not wired; until X or Y is wired, nothing is drawn (Factor 0, Distance 1).
 
 - **Start:** From, To (default 0 to 2π) and Points (2–512). Output **T**, which goes from From to To along the curve. The nodes between Start and End run for every point.
-- **End:** Draw (Line, Closed line, Filled), X, Y, Thickness (hidden for Filled) and Softness. Thickness may depend on T, so a line can taper. Outputs **Fac**, **Distance** (below 0 inside the line or the filled shape) and **T** (its value at the nearest place on the curve, for coloring along it).
-- **Compiled as a GLSL loop** over the points. Each straight piece between two points gives the distance from this pixel; the smallest wins. Filled counts how many times the closed curve goes around the pixel (nonzero rule): anything but 0 is inside, so extra laps and overlapping parts stay filled. For the soft edge, the 8 nearest lines on each side are kept sorted; inside *n* laps, the distance is that of the *n*th line. The same count at 8 places around the pixel tells an edge from a line inside the shape. `Fac = clamp(0.5 − Distance / max(2·Softness, one pixel), 0, 1)`. Nodes that do not depend on T are worked out once, before the loop.
-- **Speed:** distance and T are first drawn into a 512×512 half-float copy. A pixel whose copied distance is more than `Fac's soft edge / 2 + 0.8/512` uses the copy; only pixels near the curve, and seams where T jumps (when T is used), run the loop. The result is the same picture. The copy is drawn once per frame. It is not used when X, Y or another setting differs from pixel to pixel (`curveSteady`), inside a Repeat Zone or Particles Zone, or outside the picture. Neighbors reads only the copy.
+- **End:** Draw (Line, Closed line, Filled), X, Y, Thickness (hidden for Filled) and Softness. Thickness may depend on T, so a line can taper. Outputs **Factor**, **Distance** (below 0 inside the line or the filled shape) and **T** (its value at the nearest place on the curve, for coloring along it).
+- **Compiled as a GLSL loop** over the points. Each straight piece between two points gives the distance from this pixel; the smallest wins. Filled counts how many times the closed curve goes around the pixel (nonzero rule): anything but 0 is inside, so extra laps and overlapping parts stay filled. For the soft edge, the 8 nearest lines on each side are kept sorted; inside *n* laps, the distance is that of the *n*th line. The same count at 8 places around the pixel tells an edge from a line inside the shape. `Factor = clamp(0.5 − Distance / max(2·Softness, one pixel), 0, 1)`. Nodes that do not depend on T are worked out once, before the loop.
+- **Speed:** distance and T are first drawn into a 512×512 half-float copy. A pixel whose copied distance is more than `Factor's soft edge / 2 + 0.8/512` uses the copy; only pixels near the curve, and seams where T jumps (when T is used), run the loop. The result is the same picture. The copy is drawn once per frame. It is not used when X, Y or another setting differs from pixel to pixel (`curveSteady`), inside a Repeat Zone or Particles Zone, or outside the picture. Neighbors reads only the copy.
 - Muting either node mutes both. Wiring End's output back into the zone is refused as a loop.
 
 ### 7.3b Particles Zone (`pstart` … `pend`)
@@ -363,7 +361,7 @@ Each frame, before the Feedback Zones:
 3. **Look:** a pass for each dot's color and size.
 4. **Draw:** points that read those textures in the vertex shader, into a texture at the picture's size. Dots smaller than 1.5 px are dimmed instead.
 
-End's output is a texture from the last step, so it may be wired back into the zone. R restarts the dots. Muting either end mutes both. Text is sampled without its smaller copies inside a zone, because sample points that jump would otherwise pick the blurriest one. Patches saved with the first, single-node Crowd are converted on loading (`oldCrowds`), and an old Grip node becomes Slow down and Sideways only on its Particles End (`oldGrips`). An old Muscles node becomes Length, Width or Bend on the Springs before it, with Math nodes if its Squeeze was wired, or a Springs of its own if there is none (`oldMuscles`). `oldRamps` turns the two-color Color Ramp group into the node. `upgrade` runs all of these on opened patches, saved groups and pasted nodes.
+End's output is a texture from the last step, so it may be wired back into the zone. R restarts the dots. Muting either end mutes both. Text is sampled without its smaller copies inside a zone, because sample points that jump would otherwise pick the blurriest one.
 
 ### 7.4 Feedback Zone (`fstart` … `fend`)
 
@@ -384,11 +382,11 @@ End's output is a texture from the last step, so it may be wired back into the z
 - `uZI…` is the "init" flag: 1 on the first frame, so the shader uses the initial-value input instead of the texture.
 - Viewers read the current texture.
 
-**Sound:** per item, two `ps-loop` audio worklet nodes that share a buffer: one writes what End receives in a block of 128 samples, the other plays it from Start in the next block. Blocks are stamped with their number, so the step is always exactly one block, whichever node runs first. Do not use a `DelayNode` here except as a fallback without worklets: Chrome adds a block of its own to any loop through one, so the loop splits into two that take turns (Hold flips between two values, Count runs two counts, Smooth takes twice as long). The initial value is mixed in for 50 ms when the node is built and on Reset (Reset also silences the loop for those 50 ms).
+**Sound:** per item, two `ps-loop` audio worklet nodes that share a buffer: one writes what End receives in a block of 128 samples, the other plays it from Start in the next block. Blocks are stamped with their number, so the step is always exactly one block, whichever node runs first. Do not use a `DelayNode` here except as a fallback without worklets: Chrome adds a block of its own to any loop through one, so the loop splits into two that take turns (Hold flips between two values, Count runs two counts, Smooth takes twice as long). For 50 ms after the node is built and after Reset, only the initial value comes out and the loop's own way back is silent; then the loop carries on from what it made of it. The browser sometimes skips a worklet for one block. The two sides notice this and use the last block again, because one block of silence would turn a held number into 0 for good.
 
 **Muting** either node mutes both. A muted zone passes the initial values straight through.
 
-**Numbers entering a group:** a group input marked `num` (Hold's Value and Gate) goes through a `ConstantSourceNode` with a `k-rate` offset, so in sound it is read once per block. That lets Hold grab one value from a fast sound.
+**Numbers entering a group:** a group input marked `num` (Hold's Value and Gate) goes through a `ConstantSourceNode` with a `k-rate` offset, so in sound it is read once per block. That lets Hold keep one steady value. When the wire carries several values, each channel gets a source of its own, so Hold keeps a whole chord, each value with its own Gate if there are several.
 
 **Sample & Hold** (`snh`) is not in the Add menu. It is only used inside the Random group, which gives sound and pictures the same random number.
 
@@ -508,13 +506,12 @@ A group is a `group` node at one level plus, inside it, a `gin` node, a `gout` n
 
 **Sections:** a group input can carry `sec`, a section name. Numbers with the same `sec` are drawn like Blender's Location and Scale: the name on its own line, then the fields stacked with no gap, rounded only at the outer corners, labelled just X and Y, with a flat grey background and no slider fill. A section with one field is a single plain field with its own label. With unused sockets hidden, the full name (Scale Y) is shown. Transform and Blur (Size) set it themselves; Tile (Count) and Mirror (Mirror) get it from their input names (`PAIRS`, `secOf`), so ones saved earlier match too.
 
-Many menu entries are **groups built from basic nodes** rather than code (Appendix A shows which; Appendix C lists every one with its insides). Examples: LFO, Smooth, Change, Hold, Clock, Random, Map Range, Shape, Gradient, Hue/Saturation/Value, Checker, Invert, Transform, Tile, Mirror, Kaleidoscope, Mandelbrot, Echo, Distortion, Level, Audio Analyzer, Count, Piano, Acoustic Guitar, Movement, Color Match, Find Position, Swarm. The user can open any of them and see or change how it works.
+Many menu entries are **groups built from basic nodes** rather than code (Appendix A shows which; Appendix C lists every one with its insides). Examples: LFO, Smooth, Change, Hold, Clock, Random, Map Range, Shape, Gradient, Hue/Saturation/Value, Checker, Transform, Tile, Mirror, Kaleidoscope, Mandelbrot, Echo, Distortion, Level, Audio Analyzer, Count, Piano, Acoustic Guitar, Movement, Color Match, Find Position, Swarm. The user can open any of them and see or change how it works.
 
 **Template helpers:**
 - `T(label, io, list, links, at)` (`at` is only a starting position) builds `{nodes, links}`: node 1 is the group, 2 is `gin`, 3 is `gout`, and `list` items become nodes 4… (inside group 1). In `links`, `'I'` = gin, `'O'` = gout, and numbers index `list`.
 - `TN(..., subs)` = `T`, plus nested **subgroups**: each `[listIndex+4, templateKey, inputValues?]` replaces a placeholder `{type:'group'}` node with a copy of that template (`nestTpl`). Ids are renumbered; the group's insides are re-parented.
 - `TB(label, io, {name: node}, 'a.out>b.in …', subs)` and `EB(…)` write a group or an example with named nodes instead of numbers.
-- `nest(g, id, key)` nests with a socket rename map (`NEST`), for templates whose outer sockets have names (lfo, hsv, level, delay).
 - Small templates are reused as subgroups:
   - `polar` (Radius, Angle from a center);
   - `polygon` and `star` (signed distance);
@@ -522,8 +519,12 @@ Many menu entries are **groups built from basic nodes** rather than code (Append
   - `fold` (fold angle into segments);
   - `toxy` (Polar to XY);
   - `rotate2d`, `zoom`, `maxis` (mirror one axis);
-  - `zsq` (complex square plus C, used by Julia);
-  - `knock` (the key's thump, used by Piano) and `pick` (the pick's click, used by Acoustic Guitar).
+  - `zsq` (complex square plus C, used by Julia and Mandelbrot);
+  - `burst` (a short burst of filtered noise: the knock of a key in Piano, the click of the pick in Acoustic Guitar);
+  - `cdist` (how far apart two colors are, used by Color Match);
+  - `weigh` (X and Y times brightness) and `keep` (keeps the last place while nothing is found), used by Find Position;
+  - `softc`, `hardc`, `wavef`, `tubec` (the four types of Distortion);
+  - `ecol` (a color for how fast a point escapes, used by Mandelbrot).
 
 **String** (Instruments) is a physical model, run in the `ps-string` worklet (`stringCore`, Appendix F):
 - Up to 64 vibration modes at `f·n·sqrt((1 + B·n²)/(1 + B))` below 13 kHz, so overtones are stretched by the wire's stiffness. Stiffness B, string mass, hammer mass, felt stiffness K and exponent p are figures for real grand pianos by key, blended between keys.
@@ -533,9 +534,9 @@ Many menu entries are **groups built from basic nodes** rather than code (Append
 - **Two-stage fade:** after contact, each of the first 20 modes splits in two. Most of it fades at the full rate; 12–32 % of it, slightly out of tune (Unison detune), fades at 0.28 of that rate.
 - The output is the force on the bridge. Up to 16 strikes ring at once, or 64 when more than 12 channels arrive. **Velocity** can be wired per note: its channels go with those of Frequency and Gate, and a single channel counts for every note. While something is wired into a setting the setting itself is 0, so the worklet uses the node's own slider whenever that is not 0. A strike happens when a Gate rises; that Gate falling damps it over Release, unless Pedal is up (0.5 or more).
 
-**Piano** (Instruments) is String + `knock`, then a Reverb of type Soundboard (0.5 s, 75 %), then a small Room (1.6 s, 12 %). The Soundboard and Room inputs set those two amounts. The Soundboard type builds its response from decaying resonances from 55 Hz to 7 kHz, the high ones fading sooner, slightly different in each ear.
+**Piano** (Instruments) is String + `burst` (lowpass at 260 Hz, 70 ms), then a Reverb of type Soundboard (0.5 s, 75 %), then a small Room (1.6 s, 12 %). The Soundboard and Room inputs set those two amounts. The Soundboard type builds its response from decaying resonances from 55 Hz to 7 kHz, the high ones fading sooner, slightly different in each ear.
 
-**Acoustic Guitar** (Instruments) is String (Pluck, Steel or Nylon) + `pick` (a 12 ms click around 3.2 kHz), then a Reverb of type Guitar body (0.5 s, 80 %), then a small Room (1.2 s, 10 %). The Guitar body type rings at the resonances measured on a Gibson Hummingbird (59, 103, 188, 202, 223, 231, 262, 315, 385, 481 and 749 Hz; D. Russell), with a crowd of short ones from 560 Hz to 9 kHz above them.
+**Acoustic Guitar** (Instruments) is String (Pluck, Steel or Nylon) + `burst` (bandpass at 3.2 kHz, 12 ms), then a Reverb of type Guitar body (0.5 s, 80 %), then a small Room (1.2 s, 10 %). The Guitar body type rings at the resonances measured on a Gibson Hummingbird (59, 103, 188, 202, 223, 231, 262, 315, 385, 481 and 749 Hz; D. Russell), with a crowd of short ones from 560 Hz to 9 kHz above them.
 
 **Following things in a picture** takes three general groups (all in Analyze) instead of one tracking node:
 - **Movement:** 1 where a picture differs by more than Threshold from a copy of itself that follows it over Time (a Feedback Zone), otherwise 0.
@@ -653,7 +654,7 @@ Many menu entries are **groups built from basic nodes** rather than code (Append
 
 **Image Output node:** a square preview canvas and a **Show as background** toggle. The background is drawn full-screen behind the editor; only one output can be the background at a time.
 
-**Color Ramp:** its own interface, from top to bottom: buttons `+`, `−`, Flip, Even, Presets; a 26 px bar showing the gradient; under it one marker per stop (a small house shape holding the stop's color, with a thin line up across the bar; the picked one is white); then the picked stop's Position field and color. Interpolation and Fac are normal rows below that.
+**Color Ramp:** its own interface, from top to bottom: buttons `+`, `−`, Flip, Even, Presets; a 26 px bar showing the gradient; under it one marker per stop (a small house shape holding the stop's color, with a thin line up across the bar; the picked one is white); then the picked stop's Position field and color. Interpolation and Factor are normal rows below that.
 - Dragging a marker moves its stop (×0.1 with Shift) and it may pass its neighbors. Pressing the bar picks the nearest stop and drags it from there. Ctrl/Cmd-click or double-click on the bar adds a stop there with the color the gradient has at that spot. Double-clicking a marker opens its color picker.
 - `+` adds a stop halfway to the next one (the last: to the one before). `−` removes the picked one; one always stays. Flip mirrors the gradient, Even spaces the stops evenly. On a focused marker the arrow keys move it by 0.01 (Shift 0.001), Delete removes it and Enter opens the color picker.
 - **Presets** opens a list under the button with the name and a small bar of each ready-made gradient. Picking one replaces all stops (one undo step) and keeps the Interpolation; they are normal stops afterwards. A press outside, scrolling, Escape or the button again closes it; the arrow keys move through it. Blackbody is the color of a glowing thing from 1000 to 12000 K (Planck's law through the CIE 1931 color matching functions, brightest channel at 1). Wavelength is light from 380 to 780 nm. Stops as `place#color`:
@@ -668,8 +669,7 @@ Many menu entries are **groups built from basic nodes** rather than code (Append
  'Magma':'0#000004 0.125#1d1147 0.25#51127c 0.375#832681 0.5#b73779 0.625#e75263 0.75#fc8961 0.875#fec488 1#fcfdbf'}
 ```
 - Every drag, color change and button press is one undo step. Which stop is picked is not saved. Colors and positions are uniforms, so dragging never rebuilds a shader; adding or removing a stop does.
-- Between two stops: `t = clamp((Fac − p₁) / max(p₂ − p₁, 1e-4), 0, 1)`, mixed in plain RGB. Ease uses `t²(3 − 2t)`; Constant keeps the left color until the next stop.
-- It used to be a group with two colors. `oldRamps` (in `upgrade`) turns those into this node, unless the group was changed inside or has wires into its colors or positions.
+- Between two stops: `t = clamp((Factor − p₁) / max(p₂ − p₁, 1e-4), 0, 1)`, mixed in plain RGB. Ease uses `t²(3 − 2t)`; Constant keeps the left color until the next stop.
 
 **Text node:** a two-line text box in the node. The words are drawn once on a large canvas (up to 4096 px, power-of-two size, with mipmaps) and placed by the shader: `q = (uv − center) / size · (em/w, em/h) + 0.5`. Size is the letter size as a fraction of the picture; lines are 1.2 apart.
 
@@ -753,17 +753,7 @@ In this order: Input, Signal, Texture, Color, Math, Convert, Analyze, Utilities,
 
 ## 16. Design rules (keep these when extending)
 
-1. **One menu entry per node.** Variants are a menu param on the node (for example, Shape's type and Math's op), never separate entries.
-2. **General nodes.** No separate "audio" and "image" versions. A node either works in both engines or clearly belongs to one.
-3. **Feedback only through the Feedback Zone.** No feedback nodes, no two-way wires, no cycles. The zone has no sound-delay or resolution setting.
-4. **Descriptions say what a node does**, not how to use it.
-5. **Visual quality over speed.** Full resolution, float buffers, no cheap downscaling of the background.
-6. **Every node can be muted** (M), with sensible pass-through.
-7. **Prefer groups of basic nodes over hard-coded nodes**, so users can open them and learn. Keep group insides readable: left-to-right flow, reroute dots only where a wire would run behind a node, reusable subgroups.
-8. **Everything general and wireable.** Params that make sense to automate are wireable.
-9. **Left out on purpose:** a step sequencer, built-in AI models, 3D shapes, a recorder, and single-purpose image effects.
-10. **Examples are few and balanced** (sound, visuals, behavior). Name nodes only when the name adds meaning.
-11. **Unobtrusive interface.** Full-screen canvas, no top bar, small round buttons, shortcuts behind **?**.
+They are in [RULES.md](RULES.md).
 
 ## 17. Suggested build order and checks
 
@@ -773,7 +763,7 @@ In this order: Input, Signal, Texture, Color, Math, Convert, Analyze, Utilities,
 4. Audio↔image bridges (sampled uniforms; packF readback).
 5. Groups: Ctrl+G, navigation, sockets, menu pass-through. Then templates with nesting and auto-layout.
 6. Repeat Zone, then Feedback Zone (textures and audio delay), then Blur/Sharpen/Sample caches.
-7. Perception atlas, Number, Sample average. Then sensors and Text.
+7. Picture atlas, Number, Sample average. Then sensors and Text.
 8. Project files, clipboard, custom library, examples.
 
 **Acceptance checks** (the original passed these):
@@ -816,7 +806,7 @@ Categories in order, with header colors: Input `#b4553e`, Signal `#2b8790`, Text
 - **Sound File** — node `sfile`. "A sound loaded from a file. It plays while Gate is on, or with Once, one time through whenever Gate turns on." _(search words: sound audio file sample music song voice recording wav mp3 upload load play clip loop)_
 
 ### Signal
-- **Oscillator** — node `osc`. "A repeating wave at audio rate: sine, square, saw or triangle." _(search words: osc sine sin wave square saw sawtooth triangle tri tone audio)_
+- **Oscillator** — node `osc`. "A repeating wave, from very slow to high pitched: sine, square, saw or triangle." _(search words: osc sine sin wave square saw sawtooth triangle tri tone audio)_
 - **Noise** — node `noise`. "A random signal: white, pink or brown." _(search words: white pink brown static hiss rain rumble audio)_
 - **Smooth** — group template `smooth`. "Follows its input gradually over a set time." _(search words: smooth lag slew glide ease inductor follow)_
 - **Change** — group template `change`. "How fast its input is changing, per second." _(search words: change rate derivative differentiator speed velocity difference)_
@@ -839,14 +829,13 @@ Categories in order, with header colors: Input `#b4553e`, Signal `#2b8790`, Text
 - **Voronoi Texture** — node `voronoi`. "Cell pattern with a random color per cell." _(search words: cells worley cellular stone)_
 
 ### Color
-- **Invert Color** — group template `invert`. "Flips colors to their opposite." _(search words: negative opposite)_
 - **Hue / Saturation / Value** — group template `hsv`. "Shifts hue and changes saturation and brightness." _(search words: hsv hue saturation brightness value adjust)_
 - **Color Ramp** — node `ramp`. "Maps a number from 0 to 1 onto a gradient of any number of colors." _(search words: colorramp gradient map lut blackbody temperature wavelength spectrum rainbow fire preset)_
 - **Separate Color** — node `sepcol`. "Splits a color into Red, Green and Blue, or Hue, Saturation and Value." _(search words: split rgb hsv channels red green blue hue saturation)_
 - **Combine Color** — node `combcol`. "Builds a color from Red, Green and Blue, or Hue, Saturation and Value." _(search words: join merge rgb hsv channels)_
 
 ### Math
-- **Math** — node `math`. "Adds, mixes, blends and compares numbers, sounds and colors." _(search words: add subtract multiply divide power sine min max gain vca ring mix blend color mixer crossfade lerp screen overlay difference darken lighten dodge burn)_
+- **Math** — node `math`. "Adds, mixes, blends and compares numbers, sounds and colors." _(search words: add subtract multiply divide power sine min max gain vca ring mix blend color mixer crossfade lerp screen overlay difference darken lighten dodge burn invert negative opposite)_
 - **Quantize** — node `quant`. "Snaps a 0–1 value to the notes of a scale, as a frequency and a note number." _(search words: quantize scale note pitch musical key snap pentatonic major minor midi)_
 - **Map Range** — group template `maprange`. "Remaps its input from one range to another." _(search words: remap rescale range normalize lerp)_
 
@@ -907,7 +896,7 @@ Categories in order, with header colors: Input `#b4553e`, Signal `#2b8790`, Text
 - **Speakers** — node `output`. "Plays a signal through your speakers." _(search words: output destination audio out master sound)_
 - **Image Output** — node `imgout`. "Shows an image." _(search words: viewer preview render display)_
 - **Number** — node `number`. "Shows the live value wired into it, with a short history, and passes it on." _(search words: number value display show readout monitor viewer debug inspect)_
-- **Oscilloscope** — node `scope`. "Shows a signal as a waveform." _(search words: scope waveform viewer)_
+- **Oscilloscope** — node `scope`. "Shows a sound as a waveform, or as a spectrum of its pitches." _(search words: scope waveform spectrum frequency pitch analyzer viewer)_
 
 ### Custom
 - **Save selected group** — action: save selected group. "Keeps the selected group here, under its name." _(search words: save add library custom store keep)_
@@ -967,7 +956,7 @@ build(n,R){const g=R.gain(0.7);let src=null;
 ### `delayline` — Delay  (category: Effects, width 200px)
 - Flags: audio build
 - Outputs: `out` Signal (sig)
-- Inputs: `in` Input (sig)
+- Inputs: `in` Audio (sig)
 - Params:
   - `time` Time: 0 … 5, default 0.3 s [curve 3], wireable (ctl)
 - Menu description: Plays its input back after a set time.
@@ -979,7 +968,7 @@ build(n,R){const d=R.add(ctx.createDelay(5));return{ins:{in:d},ap:{time:d.delayT
 ### `filter` — Filter  (category: Effects, width 200px)
 - Flags: audio build
 - Outputs: `out` Signal (sig)
-- Inputs: `in` Input (sig)
+- Inputs: `in` Audio (sig)
 - Params:
   - `type` Type: menu: lowpass / highpass / bandpass / notch / peaking / lowshelf / highshelf / allpass (default lowpass)
   - `cutoff` Cutoff: 20 … 20000, default 1000 Hz [log], wireable (ctl)
@@ -1000,7 +989,7 @@ build(n,R){const f=R.add(ctx.createBiquadFilter());
 ### `reverb` — Reverb  (category: Effects, width 200px)
 - Flags: audio build
 - Outputs: `out` Signal (sig)
-- Inputs: `in` Input (sig)
+- Inputs: `in` Audio (sig)
 - Params:
   - `type` Type: menu: room / soundboard / guitar (default room)
   - `size` Size: 0.1 … 8, default 2.5 s [log]
@@ -1015,7 +1004,7 @@ build(n,R){const dw=dryWet(R,1),cv=R.add(ctx.createConvolver()),m=R.cs(0),ng=R.g
 ### `pan` — Panner  (category: Effects, width 200px)
 - Flags: audio build
 - Outputs: `out` Signal (sig)
-- Inputs: `in` Input (sig)
+- Inputs: `in` Audio (sig)
 - Params:
   - `pan` Pan: -1 … 1, default 0, wireable (ctl)
 - Menu description: Places a sound left or right.
@@ -1064,7 +1053,7 @@ build(n,R){const ks=['freq','gate','vel','hard','pos','decay','stiff','det','rel
 ### `snh` — Sample & Hold  (category: Signal, width 200px)
 - Flags: audio build
 - Outputs: `value` Value (flt)
-- Inputs: `in` Signal (sig)
+- Inputs: `in` Audio (sig)
 - Params:
   - `rate` Rate: 0.1 … 200, default 4 Hz [log], wireable (ctl)
   - `glide` Glide: 0 … 2, default 0 s [curve 2], wireable (ctl)
@@ -1103,7 +1092,7 @@ function numRun(n,buf,sz,st,put,R){const v=R.val.value||0,el=els.get(n.id);if(!e
 ### `scope` — Oscilloscope  (category: Output, width 220px)
 - Flags: audio build; custom UI
 - Outputs: `out` Through (sig)
-- Inputs: `in` Input (sig)
+- Inputs: `in` Audio (sig)
 - Params:
   - `mode` View: menu: waveform / spectrum (default waveform)
 - Menu description: Shows a signal as a waveform.
@@ -1139,7 +1128,9 @@ glsl(c){const g=node(c.n.g),o={};for(const it of itemsOf(c.n).ins.filter(i=>i.k!
 ```
 - Audio build source:
 ```js
-build(n,R){const cut=[],I={outs:{},kill(){for(const f of cut)try{f()}catch(e){}}};for(const it of itemsOf(n).ins){const s=sh(n.g,'i',it.id);if(it.num){/* read once per step, so a loop inside keeps one steady value instead of a snippet of sound */const c=R.cs(0);c.offset.automationRate='k-rate';s.connect(c.offset);cut.push(()=>s.disconnect(c.offset));I.outs['i'+it.id]=c}else I.outs['i'+it.id]=s}return I}
+build(n,R){const cut=[],I={outs:{},kill(){for(const f of cut)try{f()}catch(e){}}};for(const it of itemsOf(n).ins){const s=sh(n.g,'i',it.id);if(it.num){/* each value is read once per step, so a loop inside keeps steady values instead of snippets of sound */const W=wdIn(n.g,'i'+it.id),one=()=>{const c=R.cs(0);c.offset.automationRate='k-rate';return c};
+    if(W){const sp=R.add(ctx.createChannelSplitter(W+1)),m=R.add(ctx.createChannelMerger(W+1));s.connect(sp);cut.push(()=>s.disconnect(sp));for(let k=0;k<=W;k++){const c=one();sp.connect(c.offset,k);c.connect(m,0,k)}I.outs['i'+it.id]=m}
+    else{const c=one();s.connect(c.offset);cut.push(()=>s.disconnect(c.offset));I.outs['i'+it.id]=c}}else I.outs['i'+it.id]=s}return I}
 ```
 - Dynamic sockets source:
 ```js
@@ -1205,7 +1196,7 @@ function timeRun(n,buf,sz,st,put,R){const I=inst.get(n.id);if(!I?.at)return;if(s
 
 ### `noisetex` — Noise Texture  (category: Texture, width 200px)
 - Flags: GLSL
-- Outputs: `color` Color (col), `fac` Fac (flt)
+- Outputs: `color` Color (col), `fac` Factor (flt)
 - Params:
   - `scale` Scale: 0.1 … 100, default 5 [log], wireable (flt)
   - `detail` Detail: 1 … 8, default 4 [integer], wireable (flt)
@@ -1281,7 +1272,7 @@ function sampleRun(n,buf,sz,st,put,R){const b=R.img.color;if(!b)return;let r=0,g
 - Own data: `stops`, default `[{"p":0,"c":"#000000"},{"p":1,"c":"#ffffff"}]`
 - Params:
   - `interp` Interpolation: menu: linear / ease / constant (default linear)
-  - `fac` Fac: 0 … 1, default 0.5, wireable (flt)
+  - `fac` Factor: 0 … 1, default 0.5, wireable (flt)
 - Menu description: Maps a number from 0 to 1 onto a gradient of any number of colors.
 - GLSL source:
 ```js
@@ -1375,12 +1366,13 @@ build(n,R){const dc=R.cs(128/ctx.sampleRate),ports=[],I={ap:{},outs:{dt:dc},loop
     for(const it of itemsOf(n)){const W=R.copy?0:wdAll(n.id,'v'+it.id),lg=R.gain(1),pg=R.gain(1),o=R.gain(1),ig=R.gain(0),c0=R.cs(0);
       if(MATHOK){const key=++loopKey,mk=write=>R.add(new AudioWorkletNode(ctx,'ps-loop',{numberOfInputs:write?1:0,numberOfOutputs:1,outputChannelCount:[write?1:W?W+1:2],processorOptions:{key,write,many:W&&W+1}})),w=mk(true),r=mk(false);lg.connect(w);w.connect(quiet);r.connect(pg);ports.push(w.port,r.port)}
       else{const d=R.add(ctx.createDelay(1));d.delayTime.value=128/ctx.sampleRate;lg.connect(d);d.connect(pg)}
-      pg.connect(o);c0.connect(ig);ig.connect(o);I.ap['i'+it.id]=c0.offset;if(W)(I.ins??={})['i'+it.id]=ig;I.outs['v'+it.id]=o;I.loop[it.id]=lg;gates.push(ig);mutes.push(lg,pg)}
+      pg.connect(o);c0.connect(ig);ig.connect(o);I.ap['i'+it.id]=c0.offset;if(W)(I.ins??={})['i'+it.id]=ig;I.outs['v'+it.id]=o;I.loop[it.id]=lg;gates.push(ig);mutes.push(pg)}
     const E=peer(n);if(E?.fz)for(const id in E.fz)if(I.loop[id])E.fz[id].connect(I.loop[id]);
     const span=()=>0.05;
-    const kick=mute=>{const t=now(),d=span();gates.forEach(g=>{g.gain.cancelScheduledValues(t);g.gain.setValueAtTime(1,t);g.gain.setValueAtTime(0,t+d)});
-      if(mute)mutes.forEach(g=>{g.gain.cancelScheduledValues(t);g.gain.setValueAtTime(0,t);g.gain.setValueAtTime(1,t+d)})};
-    kick(false);I.reset=()=>kick(true);return I}
+    /* for a moment only the starting values come out, and then what the loop made of them */
+    I.reset=()=>{const t=now(),d=span();gates.forEach(g=>{g.gain.cancelScheduledValues(t);g.gain.setValueAtTime(1,t);g.gain.setValueAtTime(0,t+d)});
+      mutes.forEach(g=>{g.gain.cancelScheduledValues(t);g.gain.setValueAtTime(0,t);g.gain.setValueAtTime(1,t+d)})};
+    I.reset();return I}
 ```
 - Dynamic sockets source:
 ```js
@@ -1508,7 +1500,7 @@ build(n,R){const msg=()=>({sc:SCALES[n.p.scale]||SCALES.major,root:Math.max(0,NO
 
 ### `text` — Text  (category: Texture, width 220px)
 - Flags: GLSL; custom UI
-- Outputs: `color` Color (col), `fac` Fac (flt)
+- Outputs: `color` Color (col), `fac` Factor (flt)
 - Params:
   - `font` Font: menu: sans / serif / mono / impact (default sans)
   - `weight` Weight: menu: regular / bold (default bold)
@@ -1538,7 +1530,7 @@ c=>({t:fl(c.in('from','flt'))})
 
 ### `cend` — Curve End  (category: Texture, width 210px)
 - Flags: GLSL
-- Outputs: `fac` Fac (flt), `dist` Distance (flt), `t` T (flt)
+- Outputs: `fac` Factor (flt), `dist` Distance (flt), `t` T (flt)
 - Params:
   - `draw` Draw: menu: line / closed line / filled (default line)
   - `x` X: -1 … 2, default 0.5, wireable (flt)
@@ -1571,7 +1563,7 @@ c=>c.dot===c.n.id?{m:co('vec3(0.)'),x:fl('st.x'),y:fl('st.y'),vx:fl('st.z'),vy:f
 
 ### `pend` — Particles End  (category: Particles, width 220px)
 - Flags: GLSL
-- Outputs: `color` Color (col), `fac` Fac (flt)
+- Outputs: `color` Color (col), `fac` Factor (flt)
 - Inputs: `m` Motion (vec)
 - Params:
   - `look` Look: menu: glow / solid / picture / lines / surface (default glow)
@@ -1703,19 +1695,19 @@ build(n){return{kill(){setTimeout(()=>{if(node(n.id)?.type!=='camera'){stopCam(n
 
 ### `sustain` — Sustain  (category: Signal, width 200px; not in the Add menu, used inside Hold)
 - Flags: audio build
-- Inputs: `in` Signal (sig)
+- Inputs: `in` Audio (sig)
 - Outputs: `out` Signal (sig)
 - Params: `gate` Gate: 0 … 1, default 0, wireable (flt); `hold` Hold: menu: while on / until next (default while on)
 - Source:
 ```js
-sustain:{name:'Sustain',cat:'Signal',outs:[['out','Signal','sig']],ins:[['in','Signal','sig']],params:[F('gate','Gate',0,1,0),S('hold','Hold',['while on','until next'],'while on')],
+sustain:{name:'Sustain',cat:'Signal',outs:[['out','Signal','sig']],ins:[['in','Audio','sig']],params:[F('gate','Gate',0,1,0),S('hold','Hold',['while on','until next'],'while on')],
   build(n,R){const i=R.gain(1);if(!MATHOK)return{ins:{in:i},outs:{out:i}};const w=R.add(new AudioWorkletNode(ctx,'ps-sustain',{numberOfInputs:1,numberOfOutputs:1,channelCount:2,channelCountMode:'clamped-max'}));i.connect(w);
     return{ins:{in:i},outs:{out:w},ap:{gate:w.parameters.get('gate')},set(id,v){if(id==='hold')w.port.postMessage(v)},kill(){w.port.postMessage('__stop')}}}},
 ```
 
 ### `s2i` — Sound to Spectrogram  (category: Convert, width 200px)
 - Flags: audio build, GLSL, `hears` and `sink` (its sound input counts as heard)
-- Inputs: `in` Signal (sig)
+- Inputs: `in` Audio (sig)
 - Outputs: `color` Color (col)
 - Params: `len` Length: 0.5 … 10, default 4 [s], wireable (flt)
 
@@ -1726,7 +1718,7 @@ sustain:{name:'Sustain',cat:'Signal',outs:[['out','Signal','sig']],ins:[['in','S
 
 Source of both:
 ```js
-s2i:{name:'Sound to Spectrogram',cat:'Convert',ui:EARUI,outs:[['color','Color','col']],ins:[['in','Signal','sig']],hears:1,sink:1,params:[F('len','Length',0.5,10,4,{u:'s'})],
+s2i:{name:'Sound to Spectrogram',cat:'Convert',ui:EARUI,outs:[['color','Color','col']],ins:[['in','Audio','sig']],hears:1,sink:1,params:[F('len','Length',0.5,10,4,{u:'s'})],
   build(n,R){const i=R.gain(1);if(!MATHOK)return{ins:{in:i}};const w=R.add(new AudioWorkletNode(ctx,'ps-ear',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:'explicit'}));i.connect(w);const z=R.gain(0);w.connect(z);z.connect(ctx.destination);
     const e=SPEC.get(n.id)||{q:[],head:0};SPEC.set(n.id,e);w.port.onmessage=m=>{earCol(e,m.data);e.q.push(m.data);if(e.q.length>500)e.q.shift()};return{ins:{in:i},kill(){w.port.postMessage('__stop')}}},
   glsl:c=>{const[t,h]=c.spec();return{color:c.v('col',`vec3(uv.y<0.||uv.y>1.?0.:texture2D(${t},vec2(${h}-(1.-min(uv.x,1.))*${c.in('len','flt')}*${(ctx.sampleRate/1024/512).toFixed(8)},uv.y)).r)`)}}},
@@ -2004,58 +1996,50 @@ Each is a group node with its Group Input (IN) and Group Output (OUT) and the no
 - #9 `reroute`
 - Links: IN.i1→#4.m, #4.m→#5.m, #5.m→#6.m, #6.m→OUT.o10, IN.i2→#4.x, IN.i3→#4.y, IN.i4→#4.str, IN.i5→#4.speed, IN.i6→#4.swirl, #8.out→#5.avoid, IN.i8→#5.copy, IN.i9→#7.a, IN.i5→#7.b, #9.out→#6.str, IN.i7→#8.in, #7.value→#9.in
 
-### `knock` — Key knock
-- Inputs: i1 `flt` Gate = 0 (0…1); i2 `flt` Level = 0.5 (0…1)
-- Outputs: o3 `sig` Signal
+### `burst` — Noise Burst
+- Inputs: i1 `flt` Gate = 0 (0…1); i2 `flt` Level = 0.5 (0…1); i3 `menu` Filter = "lowpass"; i4 `flt` Cutoff = 260 (20…20000, log, Hz); i7 `flt` Resonance = 0.7 (0.1…30, log); i5 `flt` Decay = 0.07 (0.001…2, curve 2, s)
+- Outputs: o6 `sig` Signal
 - #4 `noise` {"color":"white","level":1}
-- #5 `filter` {"type":"lowpass","cutoff":260,"q":0.7}
-- #6 `env` {"attack":0.001,"decay":0.07,"sustain":0,"release":0.05}
-- #7 `math` {"op":"multiply"}
+- #5 `filter`
+- #6 `env` {"attack":0.001,"sustain":0,"release":0.05}
+- #7 `math` “× Level” {"op":"multiply"}
 - #8 `math` {"op":"multiply"}
 - #9 `reroute`
-- Links: #4.out→#5.in, IN.i1→#6.gate, #6.value→#7.a, #9.out→#7.b, #5.out→#8.a, #7.value→#8.b, #8.value→OUT.o3, IN.i2→#9.in
+- #10 `reroute`
+- #11 `reroute`
+- #12 `reroute`
+- Links: #4.out→#5.in, #9.out→#5.type, #10.out→#5.cutoff, #11.out→#5.q, IN.i1→#6.gate, IN.i5→#6.decay, #6.value→#7.a, #12.out→#7.b, #5.out→#8.a, #7.value→#8.b, #8.value→OUT.o6, IN.i3→#9.in, IN.i4→#10.in, IN.i7→#11.in, IN.i2→#12.in
 
 ### `piano` — Piano
 - Inputs: i1 `flt` Frequency = 261.63 (16…8000, log, Hz); i2 `flt` Gate = 0 (0…1); i3 `flt` Velocity = 0.7 (0…1); i4 `flt` Hardness = 0.5 (0…1); i5 `flt` Decay = 1 (0.05…5, log, x); i6 `flt` Release = 3 (0.01…5, curve 2, s); i7 `flt` Pedal = 0 (0…1); i8 `flt` Knock = 0.3 (0…1); i11 `flt` Soundboard = 0.75 (0…1); i10 `flt` Room = 0.12 (0…1)
 - Outputs: o9 `sig` Signal
 - #4 `string` {"how":"hammer"}
 - #5 `math` {"op":"multiply"}
-- #6 `group` “Key knock” = template `knock`
+- #6 `group` “Knock” = template `burst`
 - #7 `math` {"op":"add"}
 - #8 `reverb` “Soundboard” {"type":"soundboard","size":0.5,"mix":0.75}
 - #9 `reverb` “Room” {"type":"room","size":1.6,"mix":0.12}
-- #20 `reroute`
-- #21 `reroute`
-- #22 `reroute`
 - #23 `reroute`
-- Links: IN.i1→#4.freq, IN.i2→#4.gate, IN.i3→#4.vel, IN.i4→#4.hard, IN.i5→#4.decay, IN.i6→#4.release, IN.i7→#4.pedal, IN.i3→#5.a, IN.i8→#5.b, #20.out→#6.i1, #5.value→#6.i2, #21.out→#7.a, #6.o3→#7.b, #7.value→#8.in, #8.out→#9.in, #22.out→#8.mix, #23.out→#9.mix, #9.out→OUT.o9, IN.i2→#20.in, #4.out→#21.in, IN.i11→#22.in, IN.i10→#23.in
-
-### `pick` — Pick click
-- Inputs: i1 `flt` Gate = 0 (0…1); i2 `flt` Level = 0.5 (0…1)
-- Outputs: o3 `sig` Signal
-- #4 `noise` {"color":"white","level":1}
-- #5 `filter` {"type":"bandpass","cutoff":3200,"q":0.8}
-- #6 `env` {"attack":0.001,"decay":0.012,"sustain":0,"release":0.01}
-- #7 `math` {"op":"multiply"}
-- #8 `math` {"op":"multiply"}
-- #9 `reroute`
-- Links: #4.out→#5.in, IN.i1→#6.gate, #6.value→#7.a, #9.out→#7.b, #5.out→#8.a, #7.value→#8.b, #8.value→OUT.o3, IN.i2→#9.in
+- #24 `reroute`
+- #25 `reroute`
+- #26 `reroute`
+- Links: IN.i1→#4.freq, IN.i2→#4.gate, IN.i3→#4.vel, IN.i4→#4.hard, IN.i5→#4.decay, IN.i6→#4.release, IN.i7→#4.pedal, IN.i3→#5.a, IN.i8→#5.b, #23.out→#6.i1, #5.value→#6.i2, #24.out→#7.a, #6.o6→#7.b, #7.value→#8.in, #8.out→#9.in, #25.out→#8.mix, #26.out→#9.mix, #9.out→OUT.o9, IN.i2→#23.in, #4.out→#24.in, IN.i11→#25.in, IN.i10→#26.in
 
 ### `guitar` — Acoustic Guitar
 - Inputs: i1 `menu` Strings = "steel"; i2 `flt` Frequency = 196 (16…8000, log, Hz); i3 `flt` Gate = 0 (0…1); i4 `flt` Velocity = 0.7 (0…1); i5 `flt` Hardness = 0.75 (0…1); i6 `flt` Position = 0.18 (0.01…0.5); i7 `flt` Decay = 1 (0.05…5, log, x); i8 `flt` Release = 0.12 (0.01…5, curve 2, s); i9 `flt` Let ring = 0 (0…1); i10 `flt` Pick click = 0.15 (0…1)
 - Outputs: o11 `sig` Signal
 - #4 `string` {"how":"pluck","wire":"steel","det":0.6}
 - #5 `math` {"op":"multiply"}
-- #6 `group` “Pick click” = template `pick`
+- #6 `group` “Pick click” = template `burst` {"i3":"bandpass","i4":3200,"i7":0.8,"i5":0.012}
 - #7 `math` {"op":"add"}
 - #8 `reverb` “Body” {"type":"guitar","size":0.5,"mix":0.8}
 - #9 `reverb` “Room” {"type":"room","size":1.2,"mix":0.1}
-- #20 `reroute`
-- Links: IN.i1→#4.wire, IN.i2→#4.freq, IN.i3→#4.gate, IN.i4→#4.vel, IN.i5→#4.hard, IN.i6→#4.pos, IN.i7→#4.decay, IN.i8→#4.release, IN.i9→#4.pedal, IN.i4→#5.a, IN.i10→#5.b, #20.out→#6.i1, #5.value→#6.i2, #4.out→#7.a, #6.o3→#7.b, #7.value→#8.in, #8.out→#9.in, #9.out→OUT.o11, IN.i3→#20.in
+- #23 `reroute`
+- Links: IN.i1→#4.wire, IN.i2→#4.freq, IN.i3→#4.gate, IN.i4→#4.vel, IN.i5→#4.hard, IN.i6→#4.pos, IN.i7→#4.decay, IN.i8→#4.release, IN.i9→#4.pedal, IN.i4→#5.a, IN.i10→#5.b, #23.out→#6.i1, #5.value→#6.i2, #4.out→#7.a, #6.o6→#7.b, #7.value→#8.in, #8.out→#9.in, #9.out→OUT.o11, IN.i3→#23.in
 
 ### `movement` — Movement
 - Inputs: i1 `col` Color = "#000000"; i2 `flt` Threshold = 0.08 (0…1, curve 2); i3 `flt` Time = 0.1 (0…5, curve 2, s)
-- Outputs: o4 `flt` Fac
+- Outputs: o4 `flt` Factor
 - #4 `fstart` items [{"id":1,"name":"Before","k":"col"}] pair #5
 - #5 `fend` pair #4
 - #6 `math` {"op":"divide"}
@@ -2070,52 +2054,67 @@ Each is a group node with its Group Input (IN) and Group Output (OUT) and the no
 - #15 `reroute`
 - Links: IN.i1→#4.i1, #4.dt→#6.a, IN.i3→#6.b, #6.value→#7.a, #7.value→#8.fac, #14.out→#8.a, #13.out→#8.b, #8.value→#5.n1, #11.out→#9.a, #4.v1→#9.b, #9.value→#10.a, #15.out→#10.b, #10.value→OUT.o4, IN.i1→#11.in, #11.out→#12.in, #12.out→#13.in, #4.v1→#14.in, IN.i2→#15.in
 
+### `cdist` — Color Distance
+- Inputs: i1 `col` Color 1 = "#000000"; i2 `col` Color 2 = "#ffffff"
+- Outputs: o3 `flt` Distance
+- #4 `math` {"type":"color","op":"difference","fac":1}
+- #5 `sepcol` {"mode":"rgb"}
+- #6 `math` “Red²” {"op":"power","b":2}
+- #7 `math` “Green²” {"op":"power","b":2}
+- #8 `math` “Blue²” {"op":"power","b":2}
+- #9 `math` {"op":"add"}
+- #10 `math` “Sum” {"op":"add"}
+- #11 `math` “Average” {"op":"divide","b":3}
+- #12 `math` {"op":"square root"}
+- Links: IN.i1→#4.a, IN.i2→#4.b, #4.value→#5.color, #5.r→#6.a, #5.g→#7.a, #5.b→#8.a, #6.value→#9.a, #7.value→#9.b, #9.value→#10.a, #8.value→#10.b, #10.value→#11.a, #11.value→#12.a, #12.value→OUT.o3
+
 ### `match` — Color Match
 - Inputs: i1 `col` Color = "#000000"; i2 `col` Target = "#ff3030"; i3 `flt` Tolerance = 0.3 (0…1)
-- Outputs: o4 `flt` Fac
-- #4 `sepcol` {"mode":"rgb"}
-- #5 `sepcol` {"mode":"rgb"}
-- #6 `math` {"op":"subtract"}
-- #7 `math` {"op":"subtract"}
-- #8 `math` {"op":"subtract"}
-- #9 `math` {"op":"power","b":2}
-- #10 `math` {"op":"power","b":2}
-- #11 `math` {"op":"power","b":2}
-- #12 `math` {"op":"add"}
-- #13 `math` {"op":"add"}
-- #14 `math` {"op":"divide","b":3}
-- #15 `math` {"op":"square root"}
-- #16 `math` {"op":"divide"}
-- #17 `math` {"op":"subtract","a":1}
-- #18 `math` {"op":"maximum","b":0}
-- #19 `reroute`
-- Links: IN.i1→#4.color, IN.i2→#5.color, #4.r→#6.a, #5.r→#6.b, #4.g→#7.a, #5.g→#7.b, #4.b→#8.a, #5.b→#8.b, #6.value→#9.a, #7.value→#10.a, #8.value→#11.a, #9.value→#12.a, #10.value→#12.b, #12.value→#13.a, #11.value→#13.b, #13.value→#14.a, #14.value→#15.a, #15.value→#16.a, #19.out→#16.b, #16.value→#17.b, #17.value→#18.a, #18.value→OUT.o4, IN.i3→#19.in
+- Outputs: o4 `flt` Factor
+- #4 `group` “Color Distance” = template `cdist`
+- #5 `math` “÷ Tolerance” {"op":"divide"}
+- #6 `math` “1 − Distance” {"op":"subtract","a":1}
+- #7 `math` “At least 0” {"op":"maximum","b":0}
+- Links: IN.i1→#4.i1, IN.i2→#4.i2, #4.o3→#5.a, IN.i3→#5.b, #5.value→#6.b, #6.value→#7.a, #7.value→OUT.o4
 
 ### `locate` — Find Position
-- Inputs: i1 `flt` Fac = 0 (0…1); i2 `flt` Smallest = 0.002 (0…0.5, curve 3)
+- Inputs: i1 `flt` Factor = 0 (0…1); i2 `flt` Smallest = 0.002 (0…0.5, curve 3)
 - Outputs: o3 `flt` X; o4 `flt` Y; o5 `flt` Amount; o6 `flt` Found
+- #4 `group` “Weight by Brightness” = template `weigh`
+- #5 `sampleat` “Average” {"mode":"average"}
+- #6 `sepcol` {"mode":"rgb"}
+- #7 `math` “Middle X” {"op":"divide"}
+- #8 `math` “Middle Y” {"op":"divide"}
+- #9 `math` “Found?” {"op":"greater than"}
+- #10 `group` “Keep Last” = template `keep`
+- #34 `reroute`
+- #35 `reroute`
+- Links: IN.i1→#4.i1, #4.o2→#5.color, #5.color→#6.color, #6.r→#7.a, #6.b→#7.b, #6.g→#8.a, #6.b→#8.b, #6.b→#9.a, IN.i2→#9.b, #7.value→#10.i1, #8.value→#10.i2, #9.value→#10.i3, #10.o4→OUT.o3, #10.o5→OUT.o4, #35.out→OUT.o5, #9.value→OUT.o6, #6.b→#34.in, #34.out→#35.in
+
+### `weigh` — Weight by Brightness
+- Inputs: i1 `flt` Factor = 0 (0…1)
+- Outputs: o2 `col` Color
 - #4 `coords`
-- #5 `math` {"op":"multiply"}
-- #6 `math` {"op":"multiply"}
+- #5 `math` “X × Factor” {"op":"multiply"}
+- #6 `math` “Y × Factor” {"op":"multiply"}
 - #7 `combcol` {"mode":"rgb"}
-- #8 `sampleat` {"mode":"average"}
-- #9 `sepcol` {"mode":"rgb"}
-- #10 `math` {"op":"divide"}
-- #11 `math` {"op":"divide"}
-- #12 `math` {"op":"greater than"}
-- #13 `fstart` {"i1":0.5,"i2":0.5} items [{"id":1,"name":"X","k":"flt"},{"id":2,"name":"Y","k":"flt"}] pair #14
-- #14 `fend` pair #13
-- #15 `idxsw` {"type":"value"} items [{"id":1,"name":"1"},{"id":2,"name":"2"}]
-- #16 `idxsw` {"type":"value"} items [{"id":1,"name":"1"},{"id":2,"name":"2"}]
-- #17 `reroute`
-- #18 `reroute`
-- #19 `reroute`
-- #20 `reroute`
-- #21 `reroute`
-- #22 `reroute`
-- #23 `reroute`
-- #24 `reroute`
-- Links: #4.x→#5.a, #17.out→#5.b, #4.y→#6.a, IN.i1→#6.b, #5.value→#7.r, #6.value→#7.g, #18.out→#7.b, #7.color→#8.color, #8.color→#9.color, #9.r→#10.a, #9.b→#10.b, #9.g→#11.a, #9.b→#11.b, #9.b→#12.a, IN.i2→#12.b, #12.value→#15.index, #21.out→#15.i1, #10.value→#15.i2, #12.value→#16.index, #22.out→#16.i1, #11.value→#16.i2, #15.out→#14.n1, #16.out→#14.n2, #23.out→OUT.o3, #24.out→OUT.o4, #20.out→OUT.o5, #12.value→OUT.o6, IN.i1→#17.in, #17.out→#18.in, #9.b→#19.in, #19.out→#20.in, #13.v1→#21.in, #13.v2→#22.in, #15.out→#23.in, #16.out→#24.in
+- #8 `reroute`
+- #9 `reroute`
+- Links: #4.x→#5.a, #8.out→#5.b, #4.y→#6.a, IN.i1→#6.b, #5.value→#7.r, #6.value→#7.g, #9.out→#7.b, #7.color→OUT.o2, IN.i1→#8.in, #8.out→#9.in
+
+### `keep` — Keep Last
+- Inputs: i1 `flt` X = 0.5 (0…1); i2 `flt` Y = 0.5 (0…1); i3 `flt` Found = 0 (0…1)
+- Outputs: o4 `flt` X; o5 `flt` Y
+- #4 `fstart` {"i1":0.5,"i2":0.5} items [{"id":1,"name":"X","k":"flt"},{"id":2,"name":"Y","k":"flt"}] pair #5
+- #5 `fend` pair #4
+- #6 `idxsw` “Last or new X”, 2 inputs
+- #7 `idxsw` “Last or new Y”, 2 inputs
+- #8 `reroute`
+- #9 `reroute`
+- #10 `reroute`
+- #11 `reroute`
+- #12 `reroute`
+- Links: #8.out→#6.index, #4.v1→#6.i1, #9.out→#6.i2, #8.out→#7.index, #4.v2→#7.i1, #10.out→#7.i2, #6.out→#5.n1, #7.out→#5.n2, #11.out→OUT.o4, #12.out→OUT.o5, IN.i3→#8.in, IN.i1→#9.in, IN.i2→#10.in, #6.out→#11.in, #7.out→#12.in
 
 ### `clock` — Clock
 - Inputs: i1 `flt` BPM = 120 (20…300); i2 `flt` Steps per beat = 2 (1…8, integer); i3 `flt` Gate length = 0.5 (0…1)
@@ -2188,15 +2187,14 @@ Each is a group node with its Group Input (IN) and Group Output (OUT) and the no
 
 ### `edge` — Soft Edge
 - Inputs: i1 `flt` Distance = 0 (-1…1); i2 `flt` Softness = 0.004 (0…0.2, curve 2)
-- Outputs: o3 `flt` Fac
+- Outputs: o3 `flt` Factor
 - #4 `math` {"op":"multiply","b":2}
 - #5 `math` {"op":"maximum","b":0.0005}
 - #6 `math` {"op":"divide"}
 - #7 `math` {"op":"subtract","a":0.5}
-- #8 `math` {"op":"maximum","b":0}
-- #9 `math` {"op":"minimum","b":1}
-- #10 `reroute`
-- Links: IN.i2→#4.a, #4.value→#5.a, #10.out→#6.a, #5.value→#6.b, #6.value→#7.b, #7.value→#8.a, #8.value→#9.a, #9.value→OUT.o3, IN.i1→#10.in
+- #8 `math` {"op":"clamp 0 to 1"}
+- #9 `reroute`
+- Links: IN.i2→#4.a, #4.value→#5.a, #9.out→#6.a, #5.value→#6.b, #6.value→#7.b, #7.value→#8.a, #8.value→OUT.o3, IN.i1→#9.in
 
 ### `fold` — Fold Angle
 - Inputs: i1 `flt` Angle = 0 (-7…7); i2 `flt` Segments = 6 (1…32, integer)
@@ -2226,15 +2224,17 @@ Each is a group node with its Group Input (IN) and Group Output (OUT) and the no
 
 ### `shape` — Shape
 - Inputs: i1 `menu` Shape = "Circle"; i2 `flt` Center X = 0.5 (-1…2); i3 `flt` Center Y = 0.5 (-1…2); i4 `flt` Size = 0.25 (0…1); i5 `flt` Sides = 5 (3…16, integer, shown when i1 is Polygon or Star); i6 `flt` Rotation = 0 (-360…360, shown when i1 is Polygon or Star); i7 `flt` Thickness = 0.03 (0…0.5, shown when i1 is Ring); i8 `flt` Softness = 0.004 (0…0.2, curve 2)
-- Outputs: o9 `flt` Fac; o10 `flt` Distance
+- Outputs: o9 `flt` Factor; o10 `flt` Distance
 - #4 `group` “Polar” = template `polar`
 - #5 `math` “Circle” {"op":"subtract"}
 - #6 `math` {"op":"absolute"}
 - #7 `math` “Ring” {"op":"subtract"}
 - #8 `group` “Polygon” = template `polygon`
 - #9 `group` “Star” = template `star`
-- #10 `menusw` {"type":"value","menu":"Circle"} items [{"id":1,"name":"Circle"},{"id":2,"name":"Ring"},{"id":3,"name":"Polygon"},{"id":4,"name":"Star"}]
+- #10 `menusw` items Circle / Ring / Polygon / Star
 - #11 `group` “Soft Edge” = template `edge`
+- #73 `reroute`
+- #74 `reroute`
 - #75 `reroute`
 - #76 `reroute`
 - #77 `reroute`
@@ -2245,9 +2245,7 @@ Each is a group node with its Group Input (IN) and Group Output (OUT) and the no
 - #82 `reroute`
 - #83 `reroute`
 - #84 `reroute`
-- #85 `reroute`
-- #86 `reroute`
-- Links: IN.i2→#4.i1, IN.i3→#4.i2, IN.i6→#4.i3, #4.o4→#5.a, #75.out→#5.b, #5.value→#6.a, #6.value→#7.a, #77.out→#7.b, #4.o4→#8.i1, #4.o5→#8.i2, #75.out→#8.i3, #78.out→#8.i4, #4.o4→#9.i1, #4.o5→#9.i2, IN.i4→#9.i3, IN.i5→#9.i4, #76.out→#10.i1, #7.value→#10.i2, #80.out→#10.i3, #81.out→#10.i4, #84.out→#10.menu, #10.out→#11.i1, #86.out→#11.i2, #11.o3→OUT.o9, #10.out→OUT.o10, IN.i4→#75.in, #5.value→#76.in, IN.i7→#77.in, IN.i5→#78.in, #8.o5→#79.in, #79.out→#80.in, #9.o5→#81.in, IN.i1→#82.in, #82.out→#83.in, #83.out→#84.in, IN.i8→#85.in, #85.out→#86.in
+- Links: IN.i2→#4.i1, IN.i3→#4.i2, IN.i6→#4.i3, #4.o4→#5.a, #73.out→#5.b, #5.value→#6.a, #6.value→#7.a, #75.out→#7.b, #4.o4→#8.i1, #4.o5→#8.i2, #73.out→#8.i3, #76.out→#8.i4, #4.o4→#9.i1, #4.o5→#9.i2, IN.i4→#9.i3, IN.i5→#9.i4, #74.out→#10.i1, #7.value→#10.i2, #78.out→#10.i3, #79.out→#10.i4, #82.out→#10.menu, #10.out→#11.i1, #84.out→#11.i2, #11.o3→OUT.o9, #10.out→OUT.o10, IN.i4→#73.in, #5.value→#74.in, IN.i7→#75.in, IN.i5→#76.in, #8.o5→#77.in, #77.out→#78.in, #9.o5→#79.in, IN.i1→#80.in, #80.out→#81.in, #81.out→#82.in, IN.i8→#83.in, #83.out→#84.in
 
 ### `lfo` — LFO
 - Inputs: i1 `menu` Wave = "sine"; i2 `flt` Rate = 2 (0.01…50, log); i3 `flt` Depth = 400 (0…5000, curve 3); i4 `flt` Center = 800 (-20000…20000, curve 3, sym)
@@ -2261,7 +2259,7 @@ Each is a group node with its Group Input (IN) and Group Output (OUT) and the no
 
 ### `gradient` — Gradient Texture
 - Inputs: i1 `menu` Type = "Linear"
-- Outputs: o2 `col` Color; o3 `flt` Fac
+- Outputs: o2 `col` Color; o3 `flt` Factor
 - #4 `coords`
 - #5 `math` “X + Y” {"op":"add"}
 - #6 `math` “Diagonal” {"op":"multiply","b":0.5}
@@ -2271,14 +2269,13 @@ Each is a group node with its Group Input (IN) and Group Output (OUT) and the no
 - #10 `math` {"op":"subtract","a":1}
 - #11 `math` {"op":"maximum","b":0}
 - #12 `math` “Spherical” {"op":"square root"}
-- #13 `menusw` {"type":"value","menu":"Linear"} items [{"id":1,"name":"Linear"},{"id":2,"name":"Diagonal"},{"id":3,"name":"Radial"},{"id":4,"name":"Spherical"}]
-- #14 `math` {"op":"maximum","b":0}
-- #15 `math` “Clamp 0 to 1” {"op":"minimum","b":1}
+- #13 `menusw` items Linear / Diagonal / Radial / Spherical
+- #14 `math` {"op":"clamp 0 to 1"}
+- #15 `reroute`
 - #16 `reroute`
 - #17 `reroute`
 - #18 `reroute`
-- #19 `reroute`
-- Links: #17.out→#13.i1, #4.x→#5.a, #4.y→#5.b, #5.value→#6.a, #6.value→#13.i2, #4.d→#7.a, #7.value→#8.b, #8.value→#13.i3, #7.value→#9.a, #9.value→#10.b, #10.value→#11.a, #11.value→#12.a, #12.value→#13.i4, #19.out→#13.menu, #13.out→#14.a, #14.value→#15.a, #15.value→OUT.o2, #15.value→OUT.o3, #4.x→#16.in, #16.out→#17.in, IN.i1→#18.in, #18.out→#19.in
+- Links: #16.out→#13.i1, #4.x→#5.a, #4.y→#5.b, #5.value→#6.a, #6.value→#13.i2, #4.d→#7.a, #7.value→#8.b, #8.value→#13.i3, #7.value→#9.a, #9.value→#10.b, #10.value→#11.a, #11.value→#12.a, #12.value→#13.i4, #18.out→#13.menu, #13.out→#14.a, #14.value→OUT.o2, #14.value→OUT.o3, #4.x→#15.in, #15.out→#16.in, IN.i1→#17.in, #17.out→#18.in
 
 ### `hsv` — Hue / Saturation / Value
 - Inputs: i1 `flt` Hue = 0.5 (0…1); i2 `flt` Saturation = 1 (0…2); i3 `flt` Value = 1 (0…2); i4 `flt` Factor = 1 (0…1); i5 `col` Color = "#e8643c"
@@ -2310,32 +2307,57 @@ Each is a group node with its Group Input (IN) and Group Output (OUT) and the no
 - #7 `math` {"op":"square root"}
 - Links: IN.i1→#4.a, IN.i2→#5.b, #4.value→#6.in, #5.value→#6.cutoff, #6.out→#7.a, #7.value→OUT.o3
 
+### `softc` — Soft Clip
+- Inputs: i1 `sig` Audio; i2 `flt` Drive = 4 (1…40, log, x)
+- Outputs: o3 `sig` Signal
+- #4 `math` {"op":"hyperbolic tangent"}
+- #5 `math` “tanh(Drive)” {"op":"hyperbolic tangent"}
+- #6 `math` {"op":"divide"}
+- Links: IN.i1→#4.a, IN.i2→#5.a, #4.value→#6.a, #5.value→#6.b, #6.value→OUT.o3
+
+### `hardc` — Hard Clip
+- Inputs: i1 `sig` Audio
+- Outputs: o2 `sig` Signal
+- #4 `math` {"op":"maximum","b":-1}
+- #5 `math` {"op":"minimum","b":1}
+- Links: IN.i1→#4.a, #4.value→#5.a, #5.value→OUT.o2
+
+### `wavef` — Wavefold
+- Inputs: i1 `sig` Audio
+- Outputs: o2 `sig` Signal
+- #4 `math` {"op":"multiply","b":1.5708}
+- #5 `math` {"op":"sine"}
+- Links: IN.i1→#4.a, #4.value→#5.a, #5.value→OUT.o2
+
+### `tubec` — Tube
+- Inputs: i1 `sig` Audio
+- Outputs: o2 `sig` Signal
+- #4 `math` “Bias” {"op":"subtract","b":0.3}
+- #5 `math` {"op":"hyperbolic tangent"}
+- #6 `math` “Back to the middle” {"op":"add","b":0.2913}
+- Links: IN.i1→#4.a, #4.value→#5.a, #5.value→#6.a, #6.value→OUT.o2
+
 ### `dist` — Distortion
 - Inputs: i1 `sig` Audio; i2 `menu` Type = "Soft clip"; i3 `flt` Drive = 4 (1…40, log, x); i4 `flt` Mix = 1 (0…1); i5 `flt` Level = 0.8 (0…1.5)
 - Outputs: o6 `sig` Signal
 - #4 `math` “× Drive” {"op":"multiply"}
-- #5 `math` {"op":"hyperbolic tangent"}
-- #6 `math` “tanh(Drive)” {"op":"hyperbolic tangent"}
-- #7 `math` “Soft clip” {"op":"divide"}
-- #8 `math` {"op":"maximum","b":-1}
-- #9 `math` “Hard clip” {"op":"minimum","b":1}
-- #10 `math` {"op":"multiply","b":1.5708}
-- #11 `math` “Wavefold” {"op":"sine"}
-- #12 `math` “Bias” {"op":"subtract","b":0.3}
-- #13 `math` {"op":"hyperbolic tangent"}
-- #14 `math` “Tube” {"op":"add","b":0.2913}
-- #15 `menusw` {"type":"value","menu":"Soft clip"} items [{"id":1,"name":"Soft clip"},{"id":2,"name":"Hard clip"},{"id":3,"name":"Wavefold"},{"id":4,"name":"Tube"}]
-- #16 `math` “Wet × Mix” {"op":"multiply"}
-- #17 `math` “1 − Mix” {"op":"subtract","a":1}
-- #18 `math` “Dry × (1 − Mix)” {"op":"multiply"}
-- #19 `math` {"op":"add"}
-- #20 `math` “× Level” {"op":"multiply"}
-- #21 `reroute`
-- #22 `reroute`
-- #23 `reroute`
-- #24 `reroute`
-- #25 `reroute`
-- Links: IN.i1→#4.a, IN.i3→#4.b, #4.value→#5.a, IN.i3→#6.a, #5.value→#7.a, #22.out→#7.b, #4.value→#8.a, #8.value→#9.a, #4.value→#10.a, #10.value→#11.a, #4.value→#12.a, #12.value→#13.a, #13.value→#14.a, #7.value→#15.i1, #9.value→#15.i2, #11.value→#15.i3, #14.value→#15.i4, #24.out→#15.menu, #15.out→#16.a, IN.i4→#16.b, IN.i4→#17.b, #21.out→#18.a, #17.value→#18.b, #16.value→#19.a, #18.value→#19.b, #19.value→#20.a, #25.out→#20.b, #20.value→OUT.o6, IN.i1→#21.in, #6.value→#22.in, IN.i2→#23.in, #23.out→#24.in, IN.i5→#25.in
+- #5 `group` “Soft Clip” = template `softc`
+- #6 `group` “Hard Clip” = template `hardc`
+- #7 `group` “Wavefold” = template `wavef`
+- #8 `group` “Tube” = template `tubec`
+- #9 `menusw` items Soft clip / Hard clip / Wavefold / Tube
+- #10 `math` “Dry to wet” {"op":"mix"}
+- #11 `math` “× Level” {"op":"multiply"}
+- #38 `reroute`
+- #39 `reroute`
+- #40 `reroute`
+- #41 `reroute`
+- #42 `reroute`
+- #43 `reroute`
+- #44 `reroute`
+- #45 `reroute`
+- #46 `reroute`
+- Links: IN.i1→#4.a, IN.i3→#4.b, #4.value→#5.i1, #41.out→#5.i2, #4.value→#6.i1, #4.value→#7.i1, #4.value→#8.i1, #5.o3→#9.i1, #6.o2→#9.i2, #7.o2→#9.i3, #8.o2→#9.i4, #43.out→#9.menu, #40.out→#10.a, #9.out→#10.b, #45.out→#10.fac, #10.value→#11.a, #46.out→#11.b, #11.value→OUT.o6, IN.i1→#38.in, #38.out→#39.in, #39.out→#40.in, IN.i3→#41.in, IN.i2→#42.in, #42.out→#43.in, IN.i4→#44.in, #44.out→#45.in, IN.i5→#46.in
 
 ### `random` — Random
 - Inputs: i1 `flt` Rate = 4 (0.1…200, log); i2 `flt` Min = 0 (-1000…1000, curve 3, sym); i3 `flt` Max = 1 (-1000…1000, curve 3, sym); i4 `flt` Glide = 0 (0…2, curve 2)
@@ -2381,6 +2403,17 @@ warpsnd:()=>TB('Warp',{ins:[{id:1,name:'Input',k:'sig',snd:1},si(2,'Warp by'),fr
   up:op('add',{b:1},'0 to 2'),a:op('multiply',{},'× Amount'),t:op('multiply',{b:0.01},'Up to 20 ms late'),d:{type:'delayline'}},`
   I.i2>up.a up.value>a.a I.i3>a.b a.value>t.a t.value>d.time I.i1>d.in d.out>O.o4`),
 ```
+
+### `warpsnd` — Warp
+- Inputs: i1 `sig` *snd* Input; i2 `sig` Warp by; i3 `flt` Amount = 0.2 (0…1, curve 2)
+- Outputs: o4 `sig` Output
+- #4 `math` “0 to 2” {"op":"add","b":1}
+- #5 `math` “× Amount” {"op":"multiply"}
+- #6 `math` “Up to 20 ms late” {"op":"multiply","b":0.01}
+- #7 `delayline`
+- #8 `reroute`
+- #9 `reroute`
+- Links: IN.i2→#4.a, #4.value→#5.a, #8.out→#5.b, #5.value→#6.a, #6.value→#7.time, #9.out→#7.in, #7.out→OUT.o4, IN.i3→#8.in, IN.i1→#9.in
 
 ### `transform` — Transform
 - Inputs: i1 `col` Color = "#ffffff"; i2 `flt` Offset X = 0 (-2…2); i3 `flt` Offset Y = 0 (-2…2); i4 `flt` Rotate = 0 (-360…360, °); i5 `flt` Scale X = 1 (0.05…20, log); i7 `flt` Scale Y = 1 (0.05…20, log); i10 `flt` Center X = 0.5 (0…1); i11 `flt` Center Y = 0.5 (0…1)
@@ -2473,21 +2506,21 @@ warpsnd:()=>TB('Warp',{ins:[{id:1,name:'Input',k:'sig',snd:1},si(2,'Warp by'),fr
 ### `analyzer` — Audio Analyzer
 - Inputs: i1 `sig` Audio; i2 `flt` Gain = 4
 - Outputs: o3 `flt` Bass; o4 `flt` Mid; o5 `flt` High; o6 `flt` Loudness
-- #3 `filter` {"type":"lowpass","cutoff":150,"q":0.7,"gain":0}
-- #4 `filter` {"type":"bandpass","cutoff":1000,"q":1,"gain":0}
-- #5 `filter` {"type":"highpass","cutoff":4000,"q":0.7,"gain":0}
-- #6 `group` “Level” = template `level` {"i2":0.08}
-- #7 `group` “Level” = template `level` {"i2":0.08}
-- #8 `group` “Level” = template `level` {"i2":0.08}
-- #9 `group` “Level” = template `level` {"i2":0.08}
-- #10 `math` {"op":"multiply","a":0,"b":4}
-- #11 `math` {"op":"multiply","a":0,"b":4}
-- #12 `math` {"op":"multiply","a":0,"b":4}
-- #13 `math` {"op":"multiply","a":0,"b":4}
+- #4 `filter` {"type":"lowpass","cutoff":150,"q":0.7}
+- #5 `filter` {"type":"bandpass","cutoff":1000,"q":1}
+- #6 `filter` {"type":"highpass","cutoff":4000,"q":0.7}
+- #7 `group` “Level” = template `level`
+- #8 `group` “Level” = template `level`
+- #9 `group` “Level” = template `level`
+- #10 `group` “Level” = template `level`
+- #11 `math` {"op":"multiply"}
+- #12 `math` {"op":"multiply"}
+- #13 `math` {"op":"multiply"}
+- #14 `math` {"op":"multiply"}
 - #47 `reroute`
 - #48 `reroute`
 - #49 `reroute`
-- Links: IN.i1→#3.in, IN.i1→#4.in, IN.i1→#5.in, IN.i1→#9.i1, #3.out→#6.i1, #4.out→#7.i1, #5.out→#8.i1, #6.o3→#10.a, #7.o3→#11.a, #8.o3→#12.a, #9.o3→#13.a, #48.out→#10.b, #48.out→#11.b, #48.out→#12.b, #47.out→#13.b, #10.value→OUT.o3, #11.value→OUT.o4, #12.value→OUT.o5, #49.out→OUT.o6, IN.i2→#47.in, #47.out→#48.in, #13.value→#49.in
+- Links: IN.i1→#4.in, IN.i1→#5.in, IN.i1→#6.in, IN.i1→#10.i1, #4.out→#7.i1, #5.out→#8.i1, #6.out→#9.i1, #7.o3→#11.a, #8.o3→#12.a, #9.o3→#13.a, #10.o3→#14.a, #48.out→#11.b, #48.out→#12.b, #48.out→#13.b, #47.out→#14.b, #11.value→OUT.o3, #12.value→OUT.o4, #13.value→OUT.o5, #49.out→OUT.o6, IN.i2→#47.in, #47.out→#48.in, #14.value→#49.in
 
 ### `maprange` — Map Range
 - Inputs: i1 `flt` *any* Value = 0.5; i2 `flt` From Min = 0; i3 `flt` From Max = 1; i4 `flt` To Min = 0; i5 `flt` To Max = 1
@@ -2503,7 +2536,7 @@ warpsnd:()=>TB('Warp',{ins:[{id:1,name:'Input',k:'sig',snd:1},si(2,'Warp by'),fr
 
 ### `checker` — Checker Texture
 - Inputs: i1 `flt` Scale = 8; i2 `col` Color 1 = "#e6e6e6"; i3 `col` Color 2 = "#2b2b2b"
-- Outputs: o4 `col` Color; o5 `flt` Fac
+- Outputs: o4 `col` Color; o5 `flt` Factor
 - #4 `coords`
 - #5 `math` “X × Scale” {"op":"multiply"}
 - #6 `math` “Y × Scale” {"op":"multiply"}
@@ -2516,14 +2549,6 @@ warpsnd:()=>TB('Warp',{ins:[{id:1,name:'Input',k:'sig',snd:1},si(2,'Warp by'),fr
 - #13 `reroute`
 - #14 `reroute`
 - Links: #4.x→#5.a, #12.out→#5.b, #4.y→#6.a, IN.i1→#6.b, #5.value→#7.a, #6.value→#8.a, #7.value→#9.a, #8.value→#9.b, #9.value→#10.a, #10.value→#11.fac, #14.out→#11.a, IN.i3→#11.b, #11.value→OUT.o4, #13.out→OUT.o5, IN.i1→#12.in, #10.value→#13.in, IN.i2→#14.in
-
-### `invert` — Invert Color
-- Inputs: i1 `flt` Factor = 1; i2 `col` Color = "#ffffff"
-- Outputs: o3 `col` Color
-- #4 `math` “White − Color” {"type":"color","op":"difference","fac":1,"a":"#ffffff"}
-- #5 `math` “Blend by Factor” {"type":"color","op":"mix"}
-- #6 `reroute`
-- Links: IN.i2→#4.b, IN.i1→#5.fac, #6.out→#5.a, #4.value→#5.b, #5.value→OUT.o3, IN.i2→#6.in
 
 ### `zsq` — Square + C
 - Inputs: i1 `flt` X = 0 (-4…4); i2 `flt` Y = 0 (-4…4); i3 `flt` C real = 0 (-2…2); i4 `flt` C imaginary = 0 (-2…2)
@@ -2557,42 +2582,33 @@ warpsnd:()=>TB('Warp',{ins:[{id:1,name:'Input',k:'sig',snd:1},si(2,'Warp by'),fr
 - #12 `reroute`
 - Links: #4.x→#5.a, #5.value→#6.a, #11.out→#6.b, #6.value→#7.a, #12.out→#7.b, #4.y→#8.a, #8.value→#9.a, IN.i3→#9.b, #9.value→#10.a, IN.i2→#10.b, #7.value→OUT.o4, #10.value→OUT.o5, IN.i3→#11.in, IN.i1→#12.in
 
+### `ecol` — Escape Colors
+- Inputs: i1 `flt` Factor = 0 (0…1)
+- Outputs: o2 `col` Color
+- #4 `ramp` stops [{"p":0,"c":"#06041a"},{"p":1,"c":"#ffb35c"}]
+- #5 `group` “LFO” = template `lfo` {"i2":0.05,"i3":0.5,"i4":0.5}
+- #6 `group` “Hue / Saturation / Value” = template `hsv`
+- #7 `math` “Never escaped?” {"op":"greater than","b":0.9995}
+- #8 `math` {"type":"color","op":"mix","b":"#000000"}
+- Links: IN.i1→#4.fac, #4.color→#6.i5, #5.o5→#6.i1, #6.o6→#8.a, IN.i1→#7.a, #7.value→#8.fac, #8.value→OUT.o2
+
 ### `mandel` — Mandelbrot Fractal
 - Inputs: i1 `flt` Center X = -0.6; i2 `flt` Center Y = 0; i3 `flt` Size = 3; i6 `flt` Iterations = 80 (1…256, integer)
-- Outputs: o4 `col` Color; o5 `flt` Fac
+- Outputs: o4 `col` Color; o5 `flt` Factor
 - #4 `group` “Zoom” = template `zoom`
-- #5 `rstart` {"iters":80} items [{"id":1,"name":"X"},{"id":2,"name":"Y"},{"id":3,"name":"Count"}] pair #16
-- #6 `math` “X²” {"op":"power","b":2}
-- #7 `math` “Y²” {"op":"power","b":2}
-- #8 `math` {"op":"subtract"}
-- #9 `math` “New X” {"op":"add"}
-- #10 `math` “X × Y” {"op":"multiply"}
-- #11 `math` {"op":"multiply","b":2}
-- #12 `math` “New Y” {"op":"add"}
-- #13 `math` “X² + Y²” {"op":"add"}
-- #14 `math` “Still inside?” {"op":"less than","b":4}
-- #15 `math` “Count” {"op":"add"}
-- #16 `rend` pair #5
-- #17 `math` “Count ÷ Iterations” {"op":"divide"}
-- #18 `math` {"op":"power","b":0.5}
-- #19 `ramp` stops [{"p":0,"c":"#06041a"},{"p":1,"c":"#ffb35c"}]
-- #20 `group` “Hue / Saturation / Value” = template `hsv`
-- #21 `group` “LFO” = template `lfo` {"i2":0.05,"i3":0.5,"i4":0.5}
-- #22 `math` “Never escaped?” {"op":"greater than","b":0.999}
-- #23 `math` {"type":"color","op":"mix","b":"#000000"}
-- #79 `reroute`
-- #80 `reroute`
-- #81 `reroute`
-- #82 `reroute`
+- #5 `rstart` {"iters":80} items [{"id":1,"name":"X","k":"flt"},{"id":2,"name":"Y","k":"flt"},{"id":3,"name":"Count","k":"flt"}] pair #6
+- #6 `rend` pair #5
+- #7 `group` “Square + C” = template `zsq`
+- #8 `math` “Still inside?” {"op":"less than","b":4}
+- #9 `math` “Count” {"op":"add"}
+- #10 `math` “Count ÷ Iterations” {"op":"divide"}
+- #11 `math` {"op":"square root"}
+- #12 `group` “Escape Colors” = template `ecol`
 - #83 `reroute`
 - #84 `reroute`
 - #85 `reroute`
 - #86 `reroute`
-- #87 `reroute`
-- #88 `reroute`
-- #89 `reroute`
-- #90 `reroute`
-- Links: IN.i1→#4.i1, IN.i2→#4.i2, IN.i3→#4.i3, IN.i6→#5.iters, #80.out→#17.b, #5.v1→#6.a, #5.v2→#7.a, #6.value→#8.a, #7.value→#8.b, #8.value→#9.a, #82.out→#9.b, #5.v1→#10.a, #5.v2→#10.b, #10.value→#11.a, #11.value→#12.a, #84.out→#12.b, #6.value→#13.a, #7.value→#13.b, #13.value→#14.a, #87.out→#15.a, #14.value→#15.b, #9.value→#16.n1, #12.value→#16.n2, #15.value→#16.n3, #16.v3→#17.a, #17.value→#18.a, #18.value→#19.fac, #19.color→#20.i5, #21.o5→#20.i1, #17.value→#22.a, #20.o6→#23.a, #90.out→#23.fac, #23.value→OUT.o4, #88.out→OUT.o5, IN.i6→#79.in, #79.out→#80.in, #4.o4→#81.in, #81.out→#82.in, #4.o5→#83.in, #83.out→#84.in, #5.v3→#85.in, #85.out→#86.in, #86.out→#87.in, #18.value→#88.in, #22.value→#89.in, #89.out→#90.in
+- Links: IN.i1→#4.i1, IN.i2→#4.i2, IN.i3→#4.i3, IN.i6→#5.iters, #5.v1→#7.i1, #5.v2→#7.i2, #4.o4→#7.i3, #4.o5→#7.i4, #7.o5→#6.n1, #85.out→#6.n2, #7.o7→#8.a, #86.out→#9.a, #8.value→#9.b, #9.value→#6.n3, #6.v3→#10.a, #84.out→#10.b, #10.value→#11.a, #11.value→#12.i1, #12.o2→OUT.o4, #11.value→OUT.o5, IN.i6→#83.in, #83.out→#84.in, #7.o6→#85.in, #5.v3→#86.in
 
 ### `keypitch` — Key Pitch
 - Inputs: i1 `flt` Lowest note = 110 (20…1000, log, Hz); i2 `flt` Iteration = 0 (0…31)
@@ -2743,35 +2759,32 @@ The top level of each example. Positions are left out because the automatic layo
 ### `gen` — Generative Music
 "A clock steps through random notes of a pentatonic scale, echoing over a low drone. Every note lights a glow in its own color."
 
-- Shown as background: #23
+- Shown as background: #21
 - #1 `group` “Clock” = template `clock` {"i1":110,"i2":2,"i3":0.3}
-- #2 `math` {"op":"multiply","b":12.9898}
-- #3 `math` {"op":"sine"}
-- #4 `math` {"op":"multiply","b":1000}
-- #5 `math` “Random for each step” {"op":"fraction"}
-- #6 `quant` {"scale":"pentatonic","root":"A","oct":3,"range":2}
-- #7 `osc` {"wave":"triangle"}
-- #8 `env` {"attack":0.005,"decay":0.25,"sustain":0.2,"release":0.3}
-- #9 `math` {"op":"multiply"}
-- #10 `group` “Echo” = template `delay` {"i2":0.27,"i3":0.45,"i4":0.35}
-- #11 `reverb` {"size":3,"mix":0.3}
-- #12 `output` {"vol":0.35}
-- #13 `osc` {"wave":"sine","freq":110}
-- #14 `math` {"op":"multiply","b":0.08}
-- #15 `math` {"op":"add"}
+- #2 `group` “Random” = template `random` {"i1":30}
+- #3 `group` “Hold” = template `hold` {"i4":"until next"}
+- #4 `quant` {"scale":"pentatonic","root":"A","oct":3,"range":2}
+- #5 `osc` {"wave":"triangle"}
+- #6 `env` {"attack":0.005,"decay":0.25,"sustain":0.2,"release":0.3}
+- #7 `math` {"op":"multiply"}
+- #8 `group` “Echo” = template `delay` {"i2":0.27,"i3":0.45,"i4":0.35}
+- #9 `osc` “Low tone” {"wave":"sine","freq":110}
+- #10 `math` {"op":"multiply","b":0.08}
+- #11 `math` {"op":"add"}
+- #12 `reverb` {"size":3,"mix":0.3}
+- #13 `output` {"vol":0.35}
+- #14 `math` {"op":"multiply","b":0.25}
+- #15 `math` {"op":"add","b":0.03}
 - #16 `group` “Shape” = template `shape` {"i8":0.15}
-- #17 `math` {"op":"multiply","b":0.25}
-- #18 `math` {"op":"add","b":0.03}
-- #19 `math` {"op":"divide","b":12}
-- #20 `math` {"op":"fraction"}
-- #21 `combcol` {"mode":"hsv","g":0.7,"b":1}
-- #22 `math` {"type":"color","op":"mix","a":"#05060a"}
-- #23 `imgout`
-- #159 `reroute`
-- #160 `reroute`
-- #161 `reroute`
-- #162 `reroute`
-- Links: #1.o6→#2.a, #2.value→#3.a, #3.value→#4.a, #4.value→#5.a, #5.value→#6.value, #6.freq→#7.freq, #1.o4→#8.gate, #7.out→#9.a, #159.out→#9.b, #9.value→#10.i1, #10.o5→#15.a, #13.out→#14.a, #161.out→#15.b, #15.value→#11.in, #11.out→#12.in, #8.value→#17.a, #17.value→#18.a, #18.value→#16.i4, #6.note→#19.a, #19.value→#20.a, #20.value→#21.r, #162.out→#22.fac, #21.color→#22.b, #22.value→#23.color, #8.value→#159.in, #14.value→#160.in, #160.out→#161.in, #16.o9→#162.in
+- #17 `math` {"op":"divide","b":12}
+- #18 `math` {"op":"fraction"}
+- #19 `combcol` {"mode":"hsv","g":0.7,"b":1}
+- #20 `math` {"type":"color","op":"mix","a":"#05060a"}
+- #21 `imgout`
+- #176 `reroute`
+- #177 `reroute`
+- #178 `reroute`
+- Links: #2.o5→#3.i1, #1.o4→#3.i2, #3.o3→#4.value, #4.freq→#5.freq, #1.o4→#6.gate, #5.out→#7.a, #176.out→#7.b, #7.value→#8.i1, #9.out→#10.a, #8.o5→#11.a, #177.out→#11.b, #11.value→#12.in, #12.out→#13.in, #6.value→#14.a, #14.value→#15.a, #15.value→#16.i4, #4.note→#17.a, #17.value→#18.a, #18.value→#19.r, #178.out→#20.fac, #19.color→#20.b, #20.value→#21.color, #6.value→#176.in, #10.value→#177.in, #16.o9→#178.in
 
 ### `julia` — Julia Morph
 "A Julia set that morphs as its constant circles around the origin."
@@ -3303,7 +3316,11 @@ registerProcessor('ps-keys',K);
 /* a Feedback Zone's way back: what one side writes in a block, the other side reads in the next block, whichever of the two runs first */
 const LOOPS=new Map();
 class F extends AudioWorkletProcessor{constructor(o){super();const p=o.processorOptions;this.w=p.write;this.k=p.key;this.n=p.many||2;this.on=true;if(!LOOPS.has(this.k))LOOPS.set(this.k,[0,1].map(()=>({t:-1,c:Array.from({length:this.n},()=>new Float32Array(128))})));this.b=LOOPS.get(this.k);this.port.onmessage=()=>{this.on=false;LOOPS.delete(this.k)}}
-process(i,o){const q=Math.round(currentFrame/128);if(this.w){const b=this.b[q&1],a=i[0]||[];b.t=q;for(let c=0;c<this.n;c++){const s=this.n>2&&a.length>2?a[c]:a[c]||a[0];if(s)b.c[c].set(s);else b.c[c].fill(0)}}else{const b=this.b[(q+1)&1];if(b.t===q-1)for(let c=0;c<o[0].length;c++)o[0][c].set(b.c[c])}return this.on}}
+process(i,o){const q=Math.round(currentFrame/128),B=this.b,last=()=>B[0].t>B[1].t?B[0]:B[1];
+ /* the browser sometimes skips a node for one block. Then the last block is used again, or a held number would turn into 0 for good */
+ if(this.w){const a=i[0]||[],b=B[q&1],L=last(),now=B.r===q,miss=this.after&&!now||!a.length;this.after=now||this.after&&miss;
+  for(let c=0;c<this.n;c++){const s=this.n>2&&a.length>2?a[c]:a[c]||a[0];if(miss)b!==L&&b.c[c].set(L.c[c]);else if(s)b.c[c].set(s);else b.c[c].fill(0)}b.t=q}
+ else{B.r=q;const b=B[(q+1)&1].t===q-1?B[(q+1)&1]:B[0].t<q&&B[1].t<q?last():null;if(b&&b.t>=0)for(let c=0;c<o[0].length;c++)o[0][c].set(b.c[c])}return this.on}}
 registerProcessor('ps-loop',F);
 ```
 
@@ -3525,26 +3542,21 @@ process(i,o,p){const I=i[0]||[],O=o[0],G=p.gate,n=O[0].length,st=1/(.015*sampleR
 const PERC=new Map();
 function percPut(id,v){const E=PERC.get(id);if(!E)return;Object.assign(E.vals,v);const I=inst.get(id);if(I)for(const k in v){const o=I.outs[k];if(o?.offset){o.offset.cancelScheduledValues(now());o.offset.setTargetAtTime(v[k],now(),0.03)}}}
 const PFB=new Map();
-function percTarget(sz){let t=PFB.get(sz);if(t)return t;const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,sz,sz,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);const fb=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);
-  t={fb,buf:new Uint8Array(sz*sz*4)};PFB.set(sz,t);return t}
+function percTarget(sz){let t=PFB.get(sz);if(!t){t=target(sz,gl.UNSIGNED_BYTE);t.buf=new Uint8Array(sz*sz*4);PFB.set(sz,t)}return t}
 function buildPerc(){const zs=[];for(const n of G.nodes){const d=DEFS[n.type];if(!d?.percept||(d.pon&&!d.pon(n)))continue;let E=PERC.get(n.id);if(!E||(E.type&&E.type!==n.type))E={st:{},vals:{x:0.5,y:0.5}};E.type=n.type;E.Ps=null;PERC.set(n.id,E);
     if(!d.pins){const l=G.links.find(l=>l.to.n===n.id&&l.to.s==='image');if(!l||!DEFS[node(l.from.n)?.type]?.glsl)continue}
     const Ps={};for(const[sk,k]of[...Object.entries(d.pins||{image:'img'})]){const P=build(null,null,null,{inp:[n.id,sk],k});if(!P)continue;Ps[sk]={P,k};zs.push(...P.zones,...ensC(P))}E.Ps=Ps}
   for(const[id,E]of[...PERC])if(!node(id)||(E.type&&node(id).type!==E.type))PERC.delete(id);return zs}
 const unpackF=b=>{let v=0;if(b[0]){v=(1+b[1]/256+b[2]/65536+(b[3]>>1)/8388608)*2**(b[0]-127);if(b[3]&1)v=-v}return v};
-let ATL=null;const AW=512;
-function atlas(){if(ATL)return ATL;const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,AW,AW,0,gl.RGBA,gl.UNSIGNED_BYTE,null);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
-  const fb=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);return ATL={fb,buf:new Uint8Array(AW*AW*4)}}
+const AW=512;
 function runPerc(){const tn=performance.now(),jobs=[],put=n=>v=>percPut(n.id,v);
   for(const n of G.nodes){const d=DEFS[n.type];if(!d?.percept||n.mute)continue;const E=PERC.get(n.id);if(!E?.Ps)continue;
     if(tn-(E.last||0)<(d.every??33))continue;const dt=E.last?Math.min(0.25,(tn-E.last)/1000):DT;E.last=tn;
     jobs.push({n,d,E,dt,pins:Object.entries(E.Ps).map(([sk,{P,k}])=>({sk,P,k,sz:k==='img'?(d.psize||64):1}))})}
-  if(!jobs.length)return;const A=atlas();let x=0,y=0,rh=0;
+  if(!jobs.length)return;const A=percTarget(AW);let x=0,y=0,rh=0;
   for(const j of jobs)for(const p of j.pins){if(x+p.sz>AW){x=0;y+=rh;rh=0}p.x=x;p.y=y;x+=p.sz;rh=Math.max(rh,p.sz)}
   const H=Math.min(AW,y+rh);
-  for(const j of jobs)for(const p of j.pins){if(p.y+p.sz>AW)continue;const P=p.P;prepC(P,p.sz,'out');gl.bindFramebuffer(gl.FRAMEBUFFER,A.fb);gl.viewport(p.x,p.y,p.sz,p.sz);PXS=p.sz;gl.useProgram(P.prog);
-    gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.enableVertexAttribArray(P.a);gl.vertexAttribPointer(P.a,2,gl.FLOAT,false,0,0);setUni(P,'out');gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
+  for(const j of jobs)for(const p of j.pins){if(p.y+p.sz>AW)continue;const P=p.P;prepC(P,p.sz,'out');paint(P,'out',A.fb,p.sz,p.x,p.y)}
   gl.bindFramebuffer(gl.FRAMEBUFFER,A.fb);gl.readPixels(0,0,AW,H,gl.RGBA,gl.UNSIGNED_BYTE,A.buf);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   for(const{n,d,E,dt,pins}of jobs){const R={img:{},val:{},c1:{},dt};E.bufs=E.bufs||{};
     for(const p of pins){if(p.y+p.sz>AW)continue;const o=(p.y*AW+p.x)*4;
@@ -3660,7 +3672,7 @@ function widths(){WD=new Map();INZ=new Set();const q=G.nodes.filter(n=>n.type===
     if(n.type==='fstart')return s==='dt'?0:Math.max(wdIn(n.id,'i'+d),wdIn(n.pair,'n'+d));
     if(n.type==='fend')return Math.max(wdIn(n.id,'n'+d),wd(n.pair,s));
     if(n.type==='group'){const g=goutOf(n);return g&&!g.mute?wdIn(g.id,s):0}
-    if(n.type==='gin'){const it=node(n.g)?.io?.ins.find(i=>'i'+i.id===s);return!it||it.mix||it.num?0:wdIn(n.g,s)}
+    if(n.type==='gin'){const it=node(n.g)?.io?.ins.find(i=>'i'+i.id===s);return!it||it.mix?0:wdIn(n.g,s)}
     if(n.type==='reroute'||n.type==='menusw'||n.type==='number')return most(n,ins(n));
     if(!EACH.has(n.type)||n.type==='math'&&n.p.type==='color')return 0;
     /* one sound joined with many: the many are mixed first, or the one would be heard once for each of them */
@@ -3671,7 +3683,7 @@ function widths(){WD=new Map();INZ=new Set();const q=G.nodes.filter(n=>n.type===
     if((n.type==='fstart'||n.type==='fend')&&node(n.pair))q.push(node(n.pair))}}
 /* how many times a node does its job */
 const times=n=>INZ.has('n'+n.id)||n.mute&&canMute(n)?0:n.type==='pan'?wdIn(n.id,'pan'):EACH.has(n.type)?Math.max(0,...sockList(n,'out').map(o=>wdAll(n.id,o.id))):0;
-const takes=l=>{const n=node(l.to.n);if(!n||INZ.has('n'+n.id))return false;if(n.type==='group'){const it=n.io?.ins.find(i=>'i'+i.id===l.to.s);return!!it&&!it.mix&&!it.num}
+const takes=l=>{const n=node(l.to.n);if(!n||INZ.has('n'+n.id))return false;if(n.type==='group'){const it=n.io?.ins.find(i=>'i'+i.id===l.to.s);return!!it&&!it.mix}
   if(n.type==='string')return!['release','pedal'].includes(l.to.s);if(n.mute&&canMute(n))return true;return(THRU.has(n.type)||times(n)>0)&&!['glide','steps','index','vary','wait','length','speed','dec'].includes(l.to.s)||times(n)>0};
 /* what goes into this wire: everything ('all'), the sounds mixed together ('mix'), or only the newest value ('one') */
 const mixes=l=>lw(l)>0&&!takes(l)&&tone(l.from.n,l.from.s),via=l=>!wdAll(l.from.n,l.from.s)?'all':!lw(l)?'one':mixes(l)?'mix':'all';
@@ -3679,7 +3691,7 @@ const cutOut=(I,s,v)=>v==='mix'?mixOut(I,s):v==='one'?oneOut(I,s):I.outs[s];
 function oneOut(I,s){const F=I.single??={};if(!F[s]){const sp=ctx.createChannelSplitter(32),g=ctx.createGain();sp.connect(g,0);I.outs[s].connect(sp);I.list.push(sp,g);F[s]=g}return F[s]}
 function mixOut(I,s){const F=I.flat??={};if(!F[s]){const sp=ctx.createChannelSplitter(32),g=ctx.createGain();for(let c=1;c<32;c++)sp.connect(g,c);I.outs[s].connect(sp);I.list.push(sp,g);F[s]=g}return F[s]}
 /* a node is built again when what its wires carry changes */
-const manySig=n=>['group','gin','gout','reroute','menusw','keyboard'].includes(n.type)?'':G.links.filter(l=>l.to.n===n.id&&lw(l)).map(l=>l.to.s+lw(l)+(mixes(l)?'m':'')).join()+(n.type==='fstart'||n.type==='fend'?itemsOf(n).map(i=>wdAll(n.id,'v'+i.id)).filter(Boolean).join('/'):times(n)?'x'+times(n)+G.links.filter(l=>l.to.n===n.id).map(l=>l.to.s):'');
+const manySig=n=>n.type==='gin'?itemsOf(n).ins.map(i=>i.num?wdIn(n.g,'i'+i.id):'').join(''):['group','gout','reroute','menusw','keyboard'].includes(n.type)?'':G.links.filter(l=>l.to.n===n.id&&lw(l)).map(l=>l.to.s+lw(l)+(mixes(l)?'m':'')).join()+(n.type==='fstart'||n.type==='fend'?itemsOf(n).map(i=>wdAll(n.id,'v'+i.id)).filter(Boolean).join('/'):times(n)?'x'+times(n)+G.links.filter(l=>l.to.n===n.id).map(l=>l.to.s):'');
 function paintMany(n){els.get(n.id)?.querySelectorAll('.sock[data-d]').forEach(e=>{const s=e.dataset.s;let on=false;const can=canOne(n.id,e.dataset.d,s);if(WD.size){if(e.dataset.d==='o')on=wd(n.id,s)>0;else{const l=linkTo(n.id,s);on=!!l&&lw(l)>0&&takes(l)}}e.classList.toggle('can',can&&!on);if(on!==e.classList.contains('many')){e.classList.toggle('many',on);if(on)e.title='Carries several values';else e.removeAttribute('title')}})}
 /* one running copy of a node per value, side by side in one wire. The ones that can do it in one go have their own `many` */
 function eachInst(n,R,W){const d=DEFS[n.type];if(d.many){const I=d.many(n,R,W);if(I)return I}
@@ -3806,68 +3818,17 @@ function refresh(){const had=WD.size||ZSEE.size;retype();soundZones();AUD=audioS
   for(const n of G.nodes)if(n.type==='group')for(const it of n.io?.ins||[]){if(it.k!=='menu')continue;const s=els.get(n.id)?.querySelector(`select[data-p="i${it.id}"]`);if(s&&[...s.options].map(o=>o.value).join('|')!==menuOpts(n,it.id,it.v).join('|')){rerender(n);break}}
   applyMenus();paintBg();paintVis();imgDirty=true;markDriven();drawWires();commit();$('#empty').hidden=G.nodes.length>1}
 
-let KIN=null;const kin=io=>[...io.ins,'>',...io.outs].map(i=>i.name||i).join('|');
-function knowGroups(){for(const n of G.nodes){if(n.type!=='group'||n.base||!(n.io?.ins.length+n.io?.outs.length))continue;if(!KIN){KIN=new Map();for(const k in TPL){if(k==='empty')continue;const r=TPL[k]().nodes.find(x=>x.g==null);KIN.set(kin(r.io),r.base)}}const b=KIN.get(kin(n.io));if(b)n.base=b}}
-/* the first Crowd was one node; in saved patches it becomes a Particles zone with a Swarm in it */
-function oldCrowds(g){let id=Math.max(...g.nodes.map(n=>n.id))+1;const MAP={x:'i2',y:'i3',follow:'i4',speed:'i5',swirl:'i6',avoid:'i7',copy:'i8',wander:'i9'};
-  for(const n of g.nodes.filter(n=>n?.type==='crowd')){const p=n.p||{},at=(type,x,q)=>{const m={id:id++,type,x:n.x+x,y:n.y,p:q};if(n.g!=null)m.g=n.g;g.nodes.push(m);return m},Z=at('pstart',-560,{count:p.count}),S=at('group',-290,Object.fromEntries(Object.entries(MAP).map(([a,b])=>[b,p[a]])));
-    for(const l of g.links)if(l.to.n===n.id&&l.to.s==='count')l.to={n:Z.id,s:'count'};else if(l.to.n===n.id&&MAP[l.to.s])l.to={n:S.id,s:MAP[l.to.s]};
-    n.type='pend';n.p={look:p.look,color:p.color,size:p.size,max:(p.speed??0.35)*2.2};n.pair=Z.id;Z.pair=n.id;const q=S.p;nestTpl(g,S.id,'swarm',{},{});Object.assign(g.nodes.find(m=>m.id===S.id).p,q);id=Math.max(...g.nodes.map(m=>m.id))+1;
-    g.links.push({from:{n:Z.id,s:'m'},to:{n:S.id,s:'i1'}},{from:{n:S.id,s:'o10'},to:{n:n.id,s:'m'}})}
-  g.nid=id;g.links.forEach((l,i)=>l.id=i+1);g.lid=g.links.length+1;return g}
-/* Grip used to be a node of its own; now it is Slow down and Sideways only in Particles End */
-function oldGrips(g){for(const n of g.nodes.filter(n=>n?.type==='pgrip')){const src=g.links.find(l=>l.to.n===n.id&&l.to.s==='m');let at=n.id,end;for(let k=0;k<200&&!end;k++){const l=g.links.find(l=>l.from.n===at&&(l.to.s==='m'||g.nodes.find(x=>x.id===l.to.n)?.type==='reroute'));if(!l)break;const t=g.nodes.find(x=>x.id===l.to.n);if(t?.type==='pend')end=t;at=l.to.n}
-    if(end)end.p={...end.p,drag:Math.max(end.p?.drag||0,Math.min(60,80*(n.p?.amt??.8)**2)),side:n.p?.side??1};
-    for(const l of g.links)if(src&&l.from.n===n.id)l.from={...src.from};g.links=g.links.filter(l=>l.to.n!==n.id&&l.from.n!==n.id);g.nodes=g.nodes.filter(x=>x!==n)}return g}
-/* Muscles used to be a node of its own; now Springs has Length, Width and Bend. Length used to set the width too */
-function oldMuscles(g){let id=Math.max(...g.nodes.map(n=>n.id))+1;const at=i=>g.nodes.find(n=>n.id===i),into=(i,s)=>g.links.find(l=>l.to.n===i&&l.to.s===s),used=new Set();
-  for(const n of g.nodes)if(n.type==='psprings'&&n.p?.wid==null&&n.p?.len!=null){n.p.wid=n.p.len;const l=into(n.id,'len');if(l)g.links.push({from:{...l.from},to:{n:n.id,s:'wid'}})}
-  for(const n of g.nodes.filter(n=>n?.type==='pmuscle')){const p=n.p||{},pid={along:'len',across:'wid'}[p.dir]||'bend',amt=into(n.id,'amt'),src=into(n.id,'m');
-    let S=src;for(let k=0;k<200&&S;k++){const m=at(S.from.n);if(m?.type==='psprings'){S=m;break}S=m&&(m.type==='reroute'?into(m.id,'in'):into(m.id,'m'))}
-    if(S?.type!=='psprings'||used.has(S.id+pid)||into(S.id,pid)){n.type='psprings';n.p={tie:'sheet',str:p.str??0.9,shape:0,damp:0,len:1,wid:1,bend:0};S=n}
-    else{g.links=g.links.filter(l=>l.to.n!==n.id);for(const l of g.links)if(src&&l.from.n===n.id)l.from={...src.from};g.links=g.links.filter(l=>l.from.n!==n.id);g.nodes=g.nodes.filter(x=>x!==n)}
-    used.add(S.id+pid);g.links=g.links.filter(l=>l!==amt);
-    const f=0.5*10**(3*((p.str??0.9)-(S.p?.str??0.7))),base=S.p?.[pid]??1,math=(q,from)=>{const m={id:id++,type:'math',x:n.x-240,y:n.y+(q.op==='subtract'?170:0),p:q};if(n.g!=null)m.g=n.g;g.nodes.push(m);g.links.push({from:{...from},to:{n:m.id,s:q.op==='subtract'?'b':'a'}});return{n:m.id,s:'value'}};S.p=S.p||{};
-    if(!amt)S.p[pid]=pid==='bend'?clamp((p.amt??0.2)*f,-1,1):clamp(base*(1-(p.amt??0.2)*f),0.1,4);
-    else{let from=math({op:'multiply',a:0,b:+f.toFixed(3)},amt.from);if(pid!=='bend')from=math({op:'subtract',a:base,b:0},from);g.links.push({from,to:{n:S.id,s:pid}})}}
-  g.nid=Math.max(g.nid||0,id);g.links.forEach((l,i)=>l.id=i+1);g.lid=g.links.length+1;return g}
-/* Color Ramp used to be a group with two colors. One that was opened up and changed, or has wires into its colors or positions, stays a group */
-function oldRamps(g){const at=(n,k)=>n.p?.['i'+n.io.ins[k].id]??n.io.ins[k].v;
-  for(const n of g.nodes.filter(isOldRamp)){n.base??='Color Ramp';const L=g.nodes.filter(x=>x.g===n.id),M=L.filter(x=>x.type==='math'),c=L.filter(x=>x.type==='mixrgb'),ids=n.io.ins.map(i=>'i'+i.id);
-    const same=L.every(x=>!x.mute&&['math','mixrgb','gin','gout','reroute'].includes(x.type))&&c.length===1&&c[0].p?.blend==='mix'&&M.map(x=>x.p?.op+(x.p?.op==='maximum'||x.p?.op==='minimum'?x.p.b:'')).sort().join()==='divide,maximum0,maximum0.0001,minimum1,subtract,subtract';
-    if(!same||g.links.some(l=>l.to.n===n.id&&ids.indexOf(l.to.s)>0))continue;
-    const p1=clamp(+at(n,2),0,1),gone=new Set(L.map(x=>x.id));n.stops=[{p:p1,c:at(n,1)},{p:Math.max(p1,clamp(+at(n,4),0,1)),c:at(n,3)}];const fac=at(n,0);
-    for(const l of g.links){if(l.to.n===n.id)l.to.s='fac';if(l.from.n===n.id)l.from.s='color'}
-    g.links=g.links.filter(l=>!gone.has(l.from.n)&&!gone.has(l.to.n));g.nodes=g.nodes.filter(x=>!gone.has(x.id));n.type='ramp';n.p={fac,interp:'linear'};if(n.label===n.base)delete n.label;delete n.base;delete n.io}return g}
-const isOldRamp=n=>n?.type==='group'&&n.io?.ins?.length===5&&!!n.io.outs&&kin(n.io)==='Fac|Color 1|Position 1|Color 2|Position 2|>|Color';
-/* Mix Color used to be a node of its own; now it is Math on colors */
-function oldMixes(g){const at=i=>g.nodes.find(n=>n.id===i),NEW={darken:'minimum',lighten:'maximum'},ids=new Set();
-  for(const n of g.nodes.filter(n=>n?.type==='mixrgb')){const p=n.p||{};ids.add(n.id);n.type='math';n.p={type:'color',op:NEW[p.blend]||p.blend||'mix',a:p.a??MATHC.a,b:p.b??MATHC.b,fac:p.fac??.5}}
-  for(const l of g.links){if(ids.has(l.from.n)&&l.from.s==='color')l.from.s='value';if(ids.has(l.to.n)&&l.to.s==='blend'){l.to.s='op';const i=at(l.from.n),G=i?.type==='gin'&&at(i.g),it=G&&G.io?.ins.find(x=>'i'+x.id===l.from.s);if(it){it.v=NEW[it.v]||it.v;const v=G.p?.[l.from.s];if(NEW[v])G.p[l.from.s]=NEW[v]}}}return g}
-/* brings a patch, a saved group or a copied piece from an older version up to date */
-function upgrade(g){for(const k in g?.sounds||{})if(!SNDS.has(k))SNDS.set(k,g.sounds[k]);const N=g?.nodes||[];if(!N.some)return g;for(const n of N)if(n?.type==='blur'&&n.p&&n.p.size!=null&&n.p.sizey==null)n.p.sizey=n.p.size;for(const n of N)if(n?.type==='rend'&&n.p&&'out'in n.p){if(n.p.out==='all'){const L=(N.find(x=>x?.id===n.pair)?.items||[]).filter(i=>i.k!=='col').map(i=>i.id);if(L.length)n.all=L}delete n.p.out}const has=f=>N.some(n=>n&&f(n)),fix=(f,k)=>{if(f)g=k(JSON.parse(JSON.stringify({...g,links:g.links||[]})))};
-  fix(has(n=>n.type==='pgrip'),oldGrips);fix(has(n=>n.type==='crowd'),oldCrowds);fix(has(n=>n.type==='pmuscle'||n.type==='psprings'&&n.p?.wid==null&&n.p?.len!=null),oldMuscles);fix(has(isOldRamp),oldRamps);fix(has(n=>oldAny(g,n)),oldAnys);fix((g.nodes||[]).some(n=>n?.type==='mixrgb'),oldMixes);return g}
-/* saved copies of Smooth, Change and Map Range learn to take any type, and Freeze and the first Hold become today's Hold. Groups edited inside are left alone */
-const HOLDS={Freeze:'fstart fend math:greater than mixrgb',Hold:'fstart fend math:greater than math:less than math:multiply math:subtract math:multiply math:add'};
 const inSeq=(N,g)=>N.filter(n=>n.g===g&&!['gin','gout','reroute'].includes(n.type));
 const seqOf=L=>L.map(n=>n.type+(n.type==='math'?':'+n.p?.op:'')).join(' ');
-const oldAny=(g,n)=>n?.type==='group'&&n.io&&!n.io.ins.some(i=>i.any)&&({Smooth:1,Change:1,'Map Range':1}[n.base]||HOLDS[n.base]===seqOf(inSeq(g.nodes,n.id)));
-function oldAnys(g){const fed=(id,s,d=0)=>{const l=g.links.find(l=>l.to.n===id&&l.to.s===s),n=l&&g.nodes.find(x=>x.id===l.from.n);if(!n||d>30)return;if(n.type==='reroute')return fed(n.id,'in',d+1);const q=l.from.s.slice(1);
-    return n.type==='group'?n.io?.outs.find(o=>'o'+o.id===l.from.s)?.k:n.type==='gin'?g.nodes.find(x=>x.id===n.g)?.io?.ins.find(o=>'i'+o.id===l.from.s)?.k:n.type==='fstart'||n.type==='fend'?(n.items||g.nodes.find(x=>x.id===n.pair)?.items||[]).find(o=>String(o.id)===q)?.k:n.type==='menusw'||n.type==='idxsw'?(n.p?.type==='color'?'col':'flt'):DEFS[n.type]?.outs.find(o=>o[0]===l.from.s)?.[2]};
-  for(const n of g.nodes.filter(n=>oldAny(g,n))){
-    if(HOLDS[n.base]){const pulse=n.base==='Hold';if(pulse&&['col','sig'].includes(fed(n.id,'i1')))continue;const own=n.label&&n.label!==n.base?n.label:null,ids=new Set([n.id]);for(let k=0;k<20;k++)g.nodes.forEach(x=>{if(ids.has(x.g))ids.add(x.id)});ids.delete(n.id);
-      g.nodes=g.nodes.filter(x=>!ids.has(x.id));g.links=g.links.filter(l=>!ids.has(l.from.n)&&!ids.has(l.to.n));const look={hid:n.hid,col:n.col,mute:n.mute,nw:n.nw};nestTpl(g,n.id,'hold',{i1:'i1',i2:'i2'},{});
-      const h=g.nodes.find(x=>x.id===n.id);if(own)h.label=own;else delete h.label;h.base='Hold';h.p.i4=pulse?'until next':'while on';for(const k in look)if(look[k])h[k]=look[k];continue}
-    if(fed(n.id,'i1')==='col')continue;const t=TPL[{Smooth:'smooth',Change:'change','Map Range':'maprange'}[n.base]](),A=inSeq(t.nodes,1),L=inSeq(g.nodes,n.id);if(seqOf(A)!==seqOf(L)||n.io.ins.length!==t.nodes[0].io.ins.length)continue;
-    ['ins','outs'].forEach(d=>t.nodes[0].io[d].forEach((o,i)=>{if(o.any&&n.io[d][i])n.io[d][i].any=1}));A.forEach((a,i)=>{if(a.any)L[i].any=1;a.items?.forEach((o,j)=>{if(o.any&&L[i].items?.[j])L[i].items[j].any=1})})}
-  g.nid=Math.max(...g.nodes.map(n=>n.id))+1;g.links.forEach((l,i)=>l.id=i+1);g.lid=g.links.length+1;return g}
-function load(g,keepView){g=upgrade(g);RAMPS.clear();closePresets();if(!keepView)RSEL.clear();
+/* sounds travel inside a patch, a saved group or a copied piece */
+function takeSounds(g){for(const k in g?.sounds||{})if(!SNDS.has(k))SNDS.set(k,g.sounds[k]);return g}
+function load(g,keepView){takeSounds(g);RAMPS.clear();closePresets();if(!keepView)RSEL.clear();
   zoneKill();inst.forEach(killInst);inst.clear();els.forEach(e=>e.remove());els.clear();SEL.clear();selL=null;SH.forEach(x=>{try{x.disconnect()}catch(e){}});SH.clear();
   G.nodes=(g.nodes||[]).filter(n=>n&&DEFS[n.type]&&n.id!=null&&isFinite(n.x)&&isFinite(n.y));const ids=new Set(G.nodes.map(n=>n.id));
   G.links=(g.links||[]).filter(l=>l?.from&&l.to&&ids.has(l.from.n)&&ids.has(l.to.n));if(!keepView)freshState();
   G.nid=g.nid||1+Math.max(0,...G.nodes.map(n=>n.id));G.lid=g.lid||1+Math.max(0,...G.links.map(l=>l.id));
   if(!keepView&&g.view)G.view={...g.view};G.bg=g.bg??null;if(!keepView)cur=null;if(cur!=null&&node(cur)?.type!=='group')cur=null;
-  knowGroups();soundZones();AUD=audioSet();widths();for(const n of G.nodes){fillDefaults(n);inst.set(n.id,makeInst(n))}
+  soundZones();AUD=audioSet();widths();for(const n of G.nodes){fillDefaults(n);inst.set(n.id,makeInst(n))}
   for(const n of G.nodes)renderNode(n);
   for(const l of G.links)wire(l,true);
   applyView();refresh()}
@@ -4029,9 +3990,6 @@ function nestTpl(g,id,key,inm,outm){const old=g.nodes.find(n=>n.id===id),t=TPL[k
   g.nodes.splice(g.nodes.indexOf(old),1,...t.nodes);
   for(const l of g.links){if(l.from.n===id)l.from.s=outm[l.from.s]??l.from.s;if(l.to.n===id)l.to.s=inm[l.to.s]??l.to.s}
   g.links.push(...t.links);return g}
-const NEST={lfo:[{wave:'i1',rate:'i2',depth:'i3',center:'i4'},{out:'o5'}],
-  hsv:[{hue:'i1',sat:'i2',val:'i3',fac:'i4',color:'i5'},{color:'o6'}],level:[{in:'i1',smooth:'i2'},{value:'o3'}],delay:[{in:'i1',time:'i2',fb:'i3',mix:'i4'},{out:'o5'}]};
-const nest=(g,id,key)=>nestTpl(g,id,key,...NEST[key]);
 const relink=g=>{g.links.forEach((l,i)=>l.id=i+1);g.lid=g.links.length+1;g.nid=Math.max(...g.nodes.map(n=>n.id))+1;return g};
 const mi=(id,name,v)=>({id,name,k:'menu',v}),si=(id,name)=>({id,name,k:'sig'}),/* takes a chord mixed into one sound, the way a pedal does */mx=(id,name)=>({id,name,k:'sig',mix:1});
 const MSW=(x,y,names,p={})=>({type:'menusw',x,y,p:{type:'value',menu:names[0],...p},items:names.map((name,i)=>({id:i+1,name}))});
@@ -4235,17 +4193,21 @@ function mkProg(fs){let c=PC.get(fs);if(!c){c={p:linkP(fs)};PC.set(fs,c)}c.g=PGE
 function sweepProgs(){for(const[k,c]of PC)if(c.g<PGEN-12){if(c.p)gl.deleteProgram(c.p);PC.delete(k)}}
 const build=(...a)=>{try{const r=compileImg(...a),p=mkProg(r.fs);return p?mkP(p,r):null}catch(e){console.warn(e);return null}};
 function linkP(fs,vs){vsh=vsh||shd(gl.VERTEX_SHADER,VS);const f=shd(gl.FRAGMENT_SHADER,fs);if(!f)return null;const p=gl.createProgram();gl.attachShader(p,vs||vsh);gl.attachShader(p,f);gl.linkProgram(p);gl.deleteShader(f);return gl.getProgramParameter(p,gl.LINK_STATUS)?p:null}
+/* a texture's filter and edges, a picture to draw into, and drawing one program over a whole picture */
+const texSet=(min,mag=min,wrap=gl.CLAMP_TO_EDGE)=>{for(const[a,b]of[[gl.TEXTURE_MIN_FILTER,min],[gl.TEXTURE_MAG_FILTER,mag],[gl.TEXTURE_WRAP_S,wrap],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,a,b)};
+const target=(size,type,lin)=>{const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,size,size,0,gl.RGBA,type,null);texSet(lin?gl.LINEAR:gl.NEAREST);
+  const fb=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);return{tex,fb,size}};
+const useP=P=>{gl.useProgram(P.prog);gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.enableVertexAttribArray(P.a);gl.vertexAttribPointer(P.a,2,gl.FLOAT,false,0,0)};
+const paint=(P,mode,fb,px,x=0,y=0,w=px,h=px,more)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(x,y,w,h);PXS=px;useP(P);setUni(P,mode);more?.();gl.drawArrays(gl.TRIANGLE_STRIP,0,4)};
 let quad=null,GLOST=false;const mkQuad=()=>{quad=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW)};if(gl)mkQuad();
 glc.addEventListener('webglcontextlost',e=>{e.preventDefault();GLOST=true});
-glc.addEventListener('webglcontextrestored',()=>{[PC,ZST,CT,CACHE,PFB,IMGT,CAMT,TXT,progs].forEach(m=>m.clear());bridges=[];zprogs=[];ATL=ZF=CF=vsh=cpyP=CP=NP=BLK=null;PARTS.clear();PERC.forEach(E=>E.Ps=null);mkQuad();GLOST=false;imgDirty=true});
+glc.addEventListener('webglcontextrestored',()=>{[PC,ZST,CT,CACHE,PFB,IMGT,CAMT,TXT,progs].forEach(m=>m.clear());bridges=[];zprogs=[];ZF=CF=vsh=cpyP=CP=NP=BLK=null;PARTS.clear();PERC.forEach(E=>E.Ps=null);mkQuad();GLOST=false;imgDirty=true});
 let bridges=[],zprogs=[],ZF=null,lastT=performance.now(),DT=1/60,ATF=0,cpyP=null;const ZST=new Map(),ZRS=new Map();
 const mkP=(prog,r)=>({prog,a:gl.getAttribLocation(prog,'p'),px:gl.getUniformLocation(prog,'uPx'),t:gl.getUniformLocation(prog,'uTime'),dt:gl.getUniformLocation(prog,'uDt'),at:gl.getUniformLocation(prog,'uAT'),ms:gl.getUniformLocation(prog,'uMouse'),
   uni:r.uni.map(([u,x])=>({...x,loc:gl.getUniformLocation(prog,u)})),smp:(r.smp||[]).map(([u,x])=>({...x,loc:gl.getUniformLocation(prog,u)})),zones:r.zones||[],body:r.body,bsize:r.bsize});
 const CACHE=new Map(),CT=new Map();let DTDIV=1,PXS=512;
 function ensC(P){const zs=[];for(const x of P.smp)if(x.kind==='cache'&&!CACHE.has(x.key)){CACHE.set(x.key,null);const P2=build(null,null,null,x.src);if(P2){CACHE.set(x.key,P2);zs.push(...P2.zones,...ensC(P2))}}return zs}
-function ctex(key,size){const k=key+'@'+size;let t=CT.get(k);if(t){t.used=FRAME;return t}const F=cfmt(),fm=F.lin?gl.LINEAR:gl.NEAREST,tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,size,size,0,gl.RGBA,F.type,null);
-  for(const[a,b]of[[gl.TEXTURE_MIN_FILTER,fm],[gl.TEXTURE_MAG_FILTER,fm],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,a,b);
-  const fb=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);t={size,tex,fb,used:FRAME};CT.set(k,t);t.used=FRAME;return t}
+function ctex(key,size){const k=key+'@'+size;let t=CT.get(k);if(t){t.used=FRAME;return t}const F=cfmt();t=target(size,F.type,F.lin);CT.set(k,t);t.used=FRAME;return t}
 /* each copy is drawn once per pass, however many nodes read it: without that, every Sharpen would draw everything before it twice */
 let PASS=0;
 function prepC(P,full,mode,sub,skip){if(!sub)PASS++;for(const x of P.smp){if(x.kind!=='cache'||x===skip)continue;const C=CACHE.get(x.key);if(!C)continue;x.size=full;
@@ -4254,10 +4216,10 @@ function prepC(P,full,mode,sub,skip){if(!sub)PASS++;for(const x of P.smp){if(x.k
     const t=ctex(x.key,size);x.cur=t.tex;x.size=size;if(t.pass===PASS&&t.mode===mode)continue;
     const own=lv&&x.src.bh!=null?loopTex(C,x.src.bh,full,mode):null;prepC(C,cv?CVS:full,mode,1,own);t.pass=PASS;t.mode=mode;if(cv&&!C.zones.length){if(t.f===FRAME)continue;t.f=FRAME}
     if(lv&&x.src.bh!=null)shrink(C,x.src.bh,full,lv);
-    PXS=size;gl.bindFramebuffer(gl.FRAMEBUFFER,t.fb);gl.viewport(0,0,size,size);gl.useProgram(C.prog);gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.enableVertexAttribArray(C.a);gl.vertexAttribPointer(C.a,2,gl.FLOAT,false,0,0);setUni(C,mode);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}}
+    paint(C,mode,t.fb,size)}}
 /* a wide blur has no fine detail, so it is worked out on a smaller picture: halved until it reaches 6 to 12 pixels. A size that varies over the picture stays at full size */
 function blurLevel(C,full){const zs=C.bsize;if(!zs||zs.includes(null)||!cfmt().lin)return 0;let r=Math.min(...zs.map(z=>Math.abs(z.samp?sampled(...z.samp):+z.n.p[z.p.id])))*full,l=0;while(r>=12&&(full>>(l+1))>=32){r/=2;l++}return l}
-function copyTo(fb,size,tex){cpyP=cpyP||linkP('precision highp float;varying vec2 vUV;uniform sampler2D t;void main(){gl_FragColor=texture2D(t,vUV);}');if(!cpyP)return;const a=gl.getAttribLocation(cpyP,'p');gl.useProgram(cpyP);gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+function copyTo(fb,size,tex){cpyP=cpyP||linkP('precision highp float;varying vec2 vUV;uniform sampler2D t;void main(){gl_FragColor=texture2D(t,vUV);}');if(!cpyP)return;useP({prog:cpyP,a:gl.getAttribLocation(cpyP,'p')});
   gl.activeTexture(gl.TEXTURE0);gl.uniform1i(gl.getUniformLocation(cpyP,'t'),0);gl.viewport(0,0,size,size);gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.bindTexture(gl.TEXTURE_2D,tex);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
 const blurSrc=(C,id)=>{const l=G.links.find(l=>l.to.n===id&&l.to.s==='color');return l&&C.smp.find(y=>y.key===l.from.n+'_'+l.from.s)};
 /* a loop's picture can be halved straight from the loop, without copying it first */
@@ -4279,20 +4241,16 @@ function freshState(){PERC.clear();if(gl){PARTS.forEach(freePart);PARTS.clear()}
 /* blur copies: half float is twice as fast to read and far finer than the screen; loops keep full precision */
 let CF=null;function cfmt(){if(CF)return CF;const h=gl.getExtension('OES_texture_half_float'),l=gl.getExtension('OES_texture_half_float_linear');gl.getExtension('EXT_color_buffer_half_float');return CF=h&&l&&fmtOk(h.HALF_FLOAT_OES)?{type:h.HALF_FLOAT_OES,lin:true}:zfmt()}
 function zclear(z){z.fb.forEach(f=>{gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT)});gl.bindFramebuffer(gl.FRAMEBUFFER,null);z.frames=0}
-function zstate(key,size){let z=ZST.get(key);if(z&&z.size===size)return z;const old=z;const F=zfmt(),fm=F.lin?gl.LINEAR:gl.NEAREST;
-  z={size,cur:old?old.cur:0,frames:0,rs:old?old.rs:0,tex:[],fb:[]};for(let i=0;i<2;i++){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,size,size,0,gl.RGBA,F.type,null);
-    for(const[a,b]of[[gl.TEXTURE_MIN_FILTER,fm],[gl.TEXTURE_MAG_FILTER,fm],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,a,b);
-    const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);z.tex.push(t);z.fb.push(f)}
+function zstate(key,size){let z=ZST.get(key);if(z&&z.size===size)return z;const old=z,F=zfmt();
+  z={size,cur:old?old.cur:0,frames:0,rs:old?old.rs:0,tex:[],fb:[]};for(let i=0;i<2;i++){const t=target(size,F.type,F.lin);z.tex.push(t.tex);z.fb.push(t.fb)}
   zclear(z);
-  if(old){cpyP=cpyP||linkP('precision highp float;varying vec2 vUV;uniform sampler2D t;void main(){gl_FragColor=texture2D(t,vUV);}');
-    if(cpyP){const a=gl.getAttribLocation(cpyP,'p');gl.useProgram(cpyP);gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);gl.viewport(0,0,size,size);gl.activeTexture(gl.TEXTURE0);gl.uniform1i(gl.getUniformLocation(cpyP,'t'),0);
-      for(let i=0;i<2;i++){gl.bindFramebuffer(gl.FRAMEBUFFER,z.fb[i]);gl.bindTexture(gl.TEXTURE_2D,old.tex[i]);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}gl.bindFramebuffer(gl.FRAMEBUFFER,null);z.frames=old.frames}
+  if(old){for(let i=0;i<2;i++)copyTo(z.fb[i],size,old.tex[i]);if(cpyP)z.frames=old.frames;gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     old.tex.forEach(t=>gl.deleteTexture(t));old.fb.forEach(f=>gl.deleteFramebuffer(f))}
   ZST.set(key,z);return z}
 const IMGT=new Map();let defImg=null;
 function imgTex(nid){const src=node(nid)?.img||null;let e=IMGT.get(nid);if(e&&e.src===src)return e.tex;if(!e){e={tex:gl.createTexture()};IMGT.set(nid,e)}e.src=src;
   const up=im=>{gl.bindTexture(gl.TEXTURE_2D,e.tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
-    for(const[a,b]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,a,b)};
+    texSet(gl.LINEAR)};
   if(!defImg){defImg=document.createElement('canvas');defImg.width=defImg.height=256;const x=defImg.getContext('2d');for(let i=0;i<256;i+=8)for(let j=0;j<256;j+=8){x.fillStyle=`hsl(${i*1.4},70%,${30+j/6+((i+j)/8%2)*8}%)`;x.fillRect(i,j,8,8)}}
   up(defImg);if(src){const im=new Image();im.onload=()=>{if(e.src===src){up(im);gl.bindTexture(gl.TEXTURE_2D,null)}};im.src=src}return e.tex}
 /* Text: drawn large once, with smaller copies so it stays smooth at any size */
@@ -4303,21 +4261,21 @@ function txtTex(nid){const n=node(nid),p=n?.p||{},w=p.weight==='bold'?700:400,ok
   c.width=pot(mw*px);c.height=pot(mh*px);x.fillStyle='#000';x.fillRect(0,0,c.width,c.height);x.fillStyle='#fff';x.font=face(px);x.textBaseline='middle';x.textAlign=p.align||'center';
   const X=c.width/2+(p.align==='left'?-1:p.align==='right'?1:0)*(mw-0.6)*px/2;L.forEach((s,i)=>x.fillText(s,X,c.height/2+(i-(L.length-1)/2)*1.2*px));
   e={key,tex:old||gl.createTexture(),w:px/c.width,h:px/c.height};TXT.set(nid,e);gl.bindTexture(gl.TEXTURE_2D,e.tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.LUMINANCE,gl.LUMINANCE,gl.UNSIGNED_BYTE,c);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.generateMipmap(gl.TEXTURE_2D);
-  for(const[a,b]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,a,b);return e}
+  texSet(gl.LINEAR_MIPMAP_LINEAR,gl.LINEAR);return e}
 let FRAME=0;const CAMT=new Map();
 function specTex(nid){const e=SPEC.get(nid);if(!e)return blackTex();if(!e.tex||e.gl!==PC){zfmt();e.gl=PC;e.tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,e.tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.LUMINANCE,512,1024,0,gl.LUMINANCE,gl.FLOAT,new Float32Array(512*1024));
-    for(const[a,b]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.REPEAT],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,a,b)}
+    texSet(gl.LINEAR,gl.LINEAR,gl.REPEAT)}
   return e.tex}
 /* new columns are added once per frame, before anything reads them */
 function specFill(){for(const[id,e]of SPEC){if(node(id)?.type!=='s2i'){if(e.tex)gl.deleteTexture(e.tex);SPEC.delete(id);continue}if(!e.q.length)continue;gl.bindTexture(gl.TEXTURE_2D,specTex(id));for(const c of e.q){gl.texSubImage2D(gl.TEXTURE_2D,0,e.head,0,1,1024,gl.LUMINANCE,gl.FLOAT,c);e.head=(e.head+1)%512}e.q.length=0}}
 let VOICES=[],VT_=null;
 function buildVoices(){VOICES=[];const zs=[];for(const n of G.nodes)if(n.type==='i2s'&&!n.mute&&isDriven(n.id,'color')){const P=build(null,null,null,{snd:n.id});if(P){VOICES.push({n,P});zs.push(...P.zones,...ensC(P))}}return zs}
 function runVoices(){if(!VOICES.length)return;if(!VT_||VT_.g!==PC){VT_=target(4,gl.UNSIGNED_BYTE);VT_.g=PC;gl.bindTexture(gl.TEXTURE_2D,VT_.tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1024,0,gl.RGBA,gl.UNSIGNED_BYTE,null);VT_.b=new Uint8Array(4096)}
-  for(const{n,P}of VOICES){prepC(P,1024,'out');gl.bindFramebuffer(gl.FRAMEBUFFER,VT_.fb);gl.viewport(0,0,1,1024);PXS=1024;gl.useProgram(P.prog);gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.enableVertexAttribArray(P.a);gl.vertexAttribPointer(P.a,2,gl.FLOAT,false,0,0);setUni(P,'out');gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  for(const{n,P}of VOICES){prepC(P,1024,'out');paint(P,'out',VT_.fb,1024,0,0,1);
     gl.readPixels(0,0,1,1024,gl.RGBA,gl.UNSIGNED_BYTE,VT_.b);const c=new Float32Array(1024),b=VT_.b;for(let i=0;i<1024;i++){const v=unpackF(b.subarray(i*4,i*4+4));c[i]=v>0?Math.min(v,1.5):0}n._c=c;inst.get(n.id)?.col?.(c.slice())}
   gl.bindFramebuffer(gl.FRAMEBUFFER,null)}
 function camTex(nid){let e=CAMT.get(nid);if(!e){e={tex:gl.createTexture(),f:-1};CAMT.set(nid,e);gl.bindTexture(gl.TEXTURE_2D,e.tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,255]));
-    for(const[a,b]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,a,b)}
+    texSet(gl.LINEAR)}
   if(e.f!==FRAME){e.f=FRAME;const C=CAMS.get(nid);if(C?.ok){gl.bindTexture(gl.TEXTURE_2D,e.tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,C.cv);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false)}}
   return e.tex}
 /* where an Oscillator is in its cycle, moved on once per frame by its frequency, so changing the frequency never jumps */
@@ -4340,8 +4298,7 @@ function setUni(P,mode){gl.uniform1f(P.t,VT);if(P.dt)gl.uniform1f(P.dt,DT/DTDIV)
 function runZones(size){const by=new Map();for(const Z of zprogs){if(!by.has(Z.zid))by.set(Z.zid,[]);by.get(Z.zid).push(Z)}
   for(const[zid,L]of by){const S=node(zid),steps=Math.max(1,Math.min(32,Math.round(+(S&&S.p.steps)||1)));DTDIV=steps;
     for(let i=0;i<steps;i++){for(const Z of L){const sz=FLAT.has(Z.key)?1:size,z=zstate(Z.key,sz),rs=ZRS.get(Z.zid)||0;if(z.rs!==rs){z.rs=rs;zclear(z)}const P=Z.P;prepC(P,sz,'state');
-        gl.bindFramebuffer(gl.FRAMEBUFFER,z.fb[1-z.cur]);gl.viewport(0,0,sz,sz);PXS=sz;gl.useProgram(P.prog);gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.enableVertexAttribArray(P.a);gl.vertexAttribPointer(P.a,2,gl.FLOAT,false,0,0);
-        setUni(P,'state');gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
+        paint(P,'state',z.fb[1-z.cur],sz)}
       for(const Z of L){const z=ZST.get(Z.key);z.cur=1-z.cur;z.frames++}}}
   DTDIV=1;gl.bindFramebuffer(gl.FRAMEBUFFER,null)}
 function buildZones(seed){zprogs=[];const q=[...new Set(seed)],seen=new Set();
@@ -4375,8 +4332,6 @@ function findBridges(){const audible=audibles();
    To notice each other they are first drawn, blurry, into a 128 x 128 field of how many are nearby and which way those go, so the cost grows with their number and not with every pair */
 const PARTS=new Map();let CP=null,BLK=null,MEM=null,MEMC=0;
 const blackTex=()=>{if(BLK)return BLK;BLK=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,BLK);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));return BLK};
-const target=(size,type,lin)=>{const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,size,size,0,gl.RGBA,type,null);const f=lin?gl.LINEAR:gl.NEAREST;for(const[a,b]of[[gl.TEXTURE_MIN_FILTER,f],[gl.TEXTURE_MAG_FILTER,f],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,a,b);
-  const fb=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);return{tex,fb,size}};
 const freeT=t=>{if(t){gl.deleteTexture(t.tex);gl.deleteFramebuffer(t.fb)}},freePart=C=>{[...C.st||[],...C.sd||[],C.look,C.field,C.out,...[...C.mem?.values()||[]].flat()].forEach(freeT);C.mem=null;for(const b of[C.buf,C.net?.v,C.net?.i])if(b)gl.deleteBuffer(b);C.net=null;C.st=C.sd=C.look=C.field=C.out=C.buf=null};
 function dotProgs(){if(CP)return CP;const vs=body=>shd(gl.VERTEX_SHADER,'attribute vec2 p;uniform sampler2D uSt,uLook;uniform float uS,uMin,uFace;varying vec4 vC;varying vec2 vD;void main(){vec4 s=texture2D(uSt,p),l=texture2D(uLook,p);vD=uFace>.5&&length(s.zw)>1e-4?normalize(s.zw):vec2(1.,0.);gl_Position=vec4(s.xy*2.-1.,0.,1.);'+body+'}'),
     dot=vs('float z=l.a*uS*(uFace>-.5?1.42:1.);gl_PointSize=max(z,uMin);vC=vec4(l.rgb,min(1.,z*z/(uMin*uMin)));if(l.a<=0.)gl_Position=vec4(9.,9.,9.,1.);'),fld=vs('gl_PointSize=14.;vC=vec4(s.zw,1.,1.);'),H='precision highp float;varying vec4 vC;varying vec2 vD;uniform float uLk;uniform sampler2D uPic;void main(){vec2 c=gl_PointCoord-.5;float d=length(c)*2.;if(d>1.)discard;';
@@ -4407,8 +4362,8 @@ function runParts(size){const F=zfmt(),H=cfmt();if(!F.full)return;
     C.mem=C.mem||new Map();for(const[k,L]of C.mem)if(!C.M.has(k)){L.forEach(freeT);C.mem.delete(k)}for(const k of C.M.keys())if(!C.mem.has(k))C.mem.set(k,[target(S,F.type),target(S,F.type)]);MEM=C.mem;MEMC=C.mc=C.mc||0;
     if(C.rs!==rs){C.rs=rs;C.fresh=true}if(!C.out||C.out.size!==size){freeT(C.out);C.out=target(size,H.type,true)}
     const bind=(u,t,loc)=>{gl.activeTexture(gl.TEXTURE0+u);gl.bindTexture(gl.TEXTURE_2D,t);gl.uniform1i(loc,u)},
-      pass=(P,to)=>{prepC(P,512,'out');gl.bindFramebuffer(gl.FRAMEBUFFER,to.fb);gl.viewport(0,0,S,S);PXS=512;gl.useProgram(P.prog);gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.enableVertexAttribArray(P.a);gl.vertexAttribPointer(P.a,2,gl.FLOAT,false,0,0);setUni(P,'out');
-        bind(13,C.sd[C.cur].tex,P.u.uSd);bind(14,C.st[C.cur].tex,P.u.uSt);bind(15,C.field.tex,P.u.uField);gl.activeTexture(gl.TEXTURE0);gl.uniform1f(P.u.uNew,C.fresh?1:0);gl.uniform1f(P.u.uNorm,128*128/(count*40));gl.uniform3f(P.u.uG,cols,count,S);gl.uniform1f(P.u.uR,rows);gl.uniform1f(P.u.uH,gap);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)},
+      pass=(P,to)=>{prepC(P,512,'out');paint(P,'out',to.fb,512,0,0,S,S,()=>{
+        bind(13,C.sd[C.cur].tex,P.u.uSd);bind(14,C.st[C.cur].tex,P.u.uSt);bind(15,C.field.tex,P.u.uField);gl.activeTexture(gl.TEXTURE0);gl.uniform1f(P.u.uNew,C.fresh?1:0);gl.uniform1f(P.u.uNorm,128*128/(count*40));gl.uniform3f(P.u.uG,cols,count,S);gl.uniform1f(P.u.uR,rows);gl.uniform1f(P.u.uH,gap)})},
       dots=(Q,to,lk,face)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,to.fb);gl.viewport(0,0,to.size,to.size);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(Q.g);bind(2,lk===2?C.pic.smp[0].cur:blackTex(),Q.uPic);bind(1,C.look.tex,Q.uLook);bind(0,C.st[C.cur].tex,Q.uSt);gl.uniform1f(Q.uS,to.size);gl.uniform1f(Q.uMin,1.5);gl.uniform1f(Q.uLk,lk);gl.uniform1f(Q.uFace,face);
         gl.bindBuffer(gl.ARRAY_BUFFER,C.buf);gl.enableVertexAttribArray(Q.p);gl.vertexAttribPointer(Q.p,2,gl.FLOAT,false,0,0);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,lk?gl.ONE_MINUS_SRC_ALPHA:gl.ONE);gl.drawArrays(gl.POINTS,0,count);gl.disable(gl.BLEND)},Q=dotProgs();
     const reborn=isDriven(id,'life')||n.p.life>0||isDriven(E.id,'die')||E.p.die>.5;if(!paused||C.fresh){if(C.sees&&!C.fresh)dots(Q.fld,C.field,0,-1);DTDIV=C.steps;for(let i=0;i<C.steps;i++){pass(C.P[0],C.st[1-C.cur]);pass(C.P[1],C.sd[1-C.cur]);/* memories move on once per frame; only when dots can be reborn they must follow every small step */
@@ -4417,7 +4372,7 @@ function runParts(size){const F=zfmt(),H=cfmt();if(!F.full)return;
   gl.bindFramebuffer(gl.FRAMEBUFFER,null)}
 let REP=null; /* which repeat the number being read belongs to */
 function runBridges(){const L=bridges.flatMap(B=>[inst.get(B.n),...CPS.get(B.n)||[]].filter(I=>I?.outs[B.s]?.offset).map(I=>({B,I}))).slice(0,4096);if(!L.length)return;const T=percTarget(64);
-  L.forEach(({B,I},i)=>{REP=I.rep;prepC(B,64,'out');gl.bindFramebuffer(gl.FRAMEBUFFER,T.fb);gl.viewport(i%64,i>>6,1,1);PXS=64;gl.useProgram(B.prog);gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.enableVertexAttribArray(B.a);gl.vertexAttribPointer(B.a,2,gl.FLOAT,false,0,0);setUni(B,'out');gl.drawArrays(gl.TRIANGLE_STRIP,0,4)});REP=null;
+  L.forEach(({B,I},i)=>{REP=I.rep;prepC(B,64,'out');paint(B,'out',T.fb,64,i%64,i>>6,1,1)});REP=null;
   gl.bindFramebuffer(gl.FRAMEBUFFER,T.fb);gl.readPixels(0,0,64,Math.ceil(L.length/64),gl.RGBA,gl.UNSIGNED_BYTE,T.buf);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   L.forEach(({B,I},i)=>I.outs[B.s].offset.setTargetAtTime(unpackF(T.buf.subarray(i*4,i*4+4)),now(),0.015))}
 function renderImages(){if(!gl||GLOST)return;const outs=G.nodes.filter(n=>n.type==='imgout');
@@ -4436,18 +4391,14 @@ function renderImages(){if(!gl||GLOST)return;const outs=G.nodes.filter(n=>n.type
   if(!paused)runVoices();runBridges();
   if(glc.width!==need){glc.width=glc.height=need}
   if(bgOn&&(bdc.width!==bw||bdc.height!==bh)){bdc.width=bw;bdc.height=bh}
-  const draw=(P,size)=>{prepC(P,size,'out');gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,size,size);PXS=size;gl.useProgram(P.prog);gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.enableVertexAttribArray(P.a);gl.vertexAttribPointer(P.a,2,gl.FLOAT,false,0,0);
-    setUni(P,'out');
-    gl.drawArrays(gl.TRIANGLE_STRIP,0,4)};
+  const draw=(P,size)=>{prepC(P,size,'out');paint(P,'out',null,size)};
   const er=ed.getBoundingClientRect();
   for(const o of outs){const P=progs.get(o.id),cv=inst.get(o.id)?.cv;if(!P)continue;
     const el=els.get(o.id),r=el&&vis(o)&&!el.classList.contains('col')?el.getBoundingClientRect():null,seen=cv&&r&&r.right>er.left&&r.left<er.right&&r.bottom>er.top&&r.top<er.bottom;
     if(bgOn&&o.id===G.bg){draw(P,BS);const side=Math.max(bw,bh);bdc.getContext('2d').drawImage(glc,0,glc.height-BS,BS,BS,(bw-side)/2,(bh-side)/2,side,side);
       if(seen)cv.getContext('2d').drawImage(glc,0,glc.height-BS,BS,BS,0,0,cv.width,cv.height);continue}
     if(!seen)continue;
-    const Z=sz(cv);prepC(P,Z,'out');gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,Z,Z);PXS=Z;gl.useProgram(P.prog);gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.enableVertexAttribArray(P.a);gl.vertexAttribPointer(P.a,2,gl.FLOAT,false,0,0);
-    setUni(P,'out');
-    gl.drawArrays(gl.TRIANGLE_STRIP,0,4);cv.getContext('2d').drawImage(glc,0,glc.height-Z,Z,Z,0,0,cv.width,cv.height)}}
+    const Z=sz(cv);draw(P,Z);cv.getContext('2d').drawImage(glc,0,glc.height-Z,Z,Z,0,0,cv.width,cv.height)}}
 let lastErr='';const guard=f=>{try{f()}catch(e){if(String(e)!==lastErr){lastErr=String(e);console.error(e)}}};
 (function loop(){requestAnimationFrame(loop);guard(()=>inst.forEach(I=>I.draw?.()));guard(renderImages)})();
 ```
