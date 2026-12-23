@@ -2243,9 +2243,9 @@ tape:()=>EB({kb:{type:'keyboard',p:{oct:4}},pn:{type:'T:piano'},m:{type:'mouse'}
   kb.freq>pn.i1 kb.gate>pn.i2 pn.o9>w.i1 slow.out>w.i2 m.x>w.i3 w.o4>out.in
   c.x>f.a f.value>s.a s.value>col.fac c.y>cy.a cy.value>ph.a t.t>ph.b ph.value>wy.a wy.value>wh.a wh.value>wo.a col.color>w2.i1 wo.value>w2.i2 m.x>w2.i3 w2.o4>img.color`,'img'),
 rd:()=>ex([
- ['camera',0,251],['fstart',275,0,{steps:5},{items:[{id:1,name:'Color',k:'col'}],pair:6}],['blur',547,86,{size:0.011}],['sharpen',800,112,{amount:3.63,size:0.013}],
- ['T:movement',742,291,{i2:0.095,i3:0.219}],['math',1052,231,{type:'color',op:'add'}],['fend',1345,103,{},{pair:1}],
- ['ramp',1704,201,{},{stops:[{p:0,c:'#440154'},{p:0.125,c:'#472d7b'},{p:0.25,c:'#3b528b'},{p:0.375,c:'#2c728e'},{p:0.5,c:'#21918c'},{p:0.625,c:'#28ae80'},{p:0.75,c:'#5ec962'},{p:0.875,c:'#addc30'},{p:1,c:'#fde725'}]}],['imgout',1997,88],['imgout',1004,443]],
+ ['camera',0,251],['fstart',275,0,{steps:1},{items:[{id:1,name:'Color',k:'col'}],pair:6}],['blur',547,86,{size:0.01,sizey:0.01}],['sharpen',800,112,{amount:3.63,size:0.013}],
+ ['T:movement',742,291,{i2:0.095,i3:0.219}],['math',1080,231,{type:'color',op:'add'}],['fend',1345,103,{},{pair:1}],
+ ['ramp',1704,201,{},{stops:[{p:0,c:'#440154'},{p:0.125,c:'#472d7b'},{p:0.25,c:'#3b528b'},{p:0.375,c:'#2c728e'},{p:0.5,c:'#21918c'},{p:0.625,c:'#28ae80'},{p:0.75,c:'#5ec962'},{p:0.875,c:'#addc30'},{p:1,c:'#fde725'}]}],['imgout',1997,88],['imgout',1103,504]],
  [[0,'color',1,'i1'],[1,'v1',2,'color'],[2,'color',3,'color'],[0,'color',4,'i1'],[4,'o4',5,'fac'],[3,'color',5,'a'],[0,'color',5,'b'],[5,'value',6,'n1'],[6,'v1',7,'fac'],[7,'color',8,'color'],[4,'o4',9,'color']]),
 mpaint:()=>tidyTop(ex([
  ['camera',0,0],['T:locate',300,0],['T:smooth',600,-200,{i2:0.1}],['T:smooth',600,0,{i2:0.1}],['T:smooth',600,200,{i2:0.3}],['math',860,200,{op:'multiply',b:10}],['math',1120,200,{op:'minimum',b:1}],

@@ -2860,8 +2860,8 @@ tape:()=>EB({kb:{type:'keyboard',p:{oct:4}},pn:{type:'T:piano'},m:{type:'mouse'}
 
 - Not shown as background. Node positions are set by hand instead of by Tidy.
 - #1 `camera`
-- #2 `fstart` {"steps":5} items [{"id":1,"name":"Color","k":"col"}] pair #7
-- #3 `blur` {"size":0.011}
+- #2 `fstart` {"steps":1} items [{"id":1,"name":"Color","k":"col"}] pair #7
+- #3 `blur` {"size":0.01,"sizey":0.01}
 - #4 `sharpen` {"amount":3.63,"size":0.013}
 - #5 `group` “Movement” = template `movement` {"i2":0.095,"i3":0.219}
 - #6 `math` {"type":"color","op":"add"}
