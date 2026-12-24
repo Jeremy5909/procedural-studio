@@ -16,7 +16,19 @@ One wire can hold a whole chord. Connect a Keyboard to an Oscillator, press thre
 
 A socket carrying several values is drawn as a diamond. Click it and it becomes a circle that passes on only the newest value. Click again to get them all back.
 
+You can make a diamond by typing several numbers into one Number node, or by plugging several wires into one input. Click a value in a Number to give it its own output.
+
 ![A Keyboard, Oscillator, Envelope, Math and Filter, joined by diamond-shaped sockets that carry every note of a chord](docs/chords.jpg)
+
+It works for pictures too. Three numbers in a Noise Texture make three pictures, Blur blurs each of them, and Image Output shows them side by side. Math can add them into one, and Index Switch picks one.
+
+![Three numbers in one wire turned into three noise pictures, each one blurred](docs/pictures.jpg)
+
+**Random** has a diamond that never fills up. Every wire you pull from it carries its own number, so three wires into an Oscillator play three random notes.
+
+### Data from the web
+
+**Web Request** downloads a picture, a sound or JSON and CSV data from an address. With data, you click the values you want and each one becomes an output. A list comes out as a diamond.
 
 ### Sound you can edit as a picture
 
@@ -79,7 +91,8 @@ Open the menu at the top right to load any of these. The [examples page](https:/
 |---|---|
 | Keyboard Synth | Two detuned saws and a sub play through a filter. Every note sends out a colored ripple. |
 | Talking Piano | A piano speaks a line from a 1961 speech using only its own notes. Read the words on screen as you listen. |
-| Generative Music | A clock steps through random notes of a pentatonic scale over a low drone. |
+| Generative Music | Three random notes at a time play as a chord over a low drone, each with a glow in its own color. |
+| Drifting Chord | Three pitches in one wire play as a chord, and every note swells on its own. |
 | Spectrogram | A piano is turned into a picture, blurred sideways, and turned back into sound. |
 | Wobbly Piano | Move the mouse to the right and the piano's pitch wobbles like a worn-out tape. |
 

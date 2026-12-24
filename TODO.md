@@ -44,3 +44,7 @@ These nodes started from ideas in Neuro by THIX. Credit it in the README again w
 ## Vectors
 
 One wire that holds X and Y, for positions, speeds and directions, so things don't have to be built once for X and once for Y. The Black Hole example uses a color wire for this (red X, green Y, blue Z) and it works well, so that may be the way. On hold: it would need Combine XY and Separate XY, which are too simple to be nodes. Find a nicer way first.
+
+## Table nodes
+
+Make the data from a Web Request easier to work with: pick a row, sort, filter, or take the average of a list. A list from Web Request has 31 values at most, because that is what one wire can hold, so a table node could also choose which 31.

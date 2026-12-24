@@ -25,10 +25,15 @@ What Procedural Studio should be, as decided by its author. Check every change a
 
 ## Wires
 
-- An input takes one wire.
+- An output is a diamond when it carries several values, and a circle when it carries one. This is the same on every node.
+- An input is a circle when the node takes values one at a time and does its job once for each. It is a diamond when the node takes them all together and gives one result.
+- A click switches an input only where both make sense, like A of Math. A click on a diamond output keeps only the newest value.
+- A diamond output holds a fixed number of values, or it is endless and gives every new wire a value of its own, like Random. No setting for how many.
+- Number puts values together with its extra inputs, and takes them apart with a click on a value. Neither needs a node of its own.
+- The same goes for pictures: a diamond in a setting of a picture node makes one picture per value, and Image Output shows them side by side.
+- Several wires in one input count as several values. An input that can only use one value takes one wire.
+- A setting that no longer counts disappears, like B of Math when A takes everything together.
 - No loops and no two-way wires. Feedback goes through the Feedback Zone.
-- A node that gets several values does its job once for each of them. Speakers and nodes that need the whole sound mix them.
-- A diamond carries all the values. A circle carries only the newest. This is the same on every node.
 - A control means the same thing everywhere.
 
 ## Groups
