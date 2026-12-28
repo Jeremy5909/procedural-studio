@@ -13,7 +13,7 @@ Where Part 1 and the code in Part 2 disagree, the code in Part 2 is the truth. C
 
 A browser node editor for **procedural sound and images**, in the spirit of TouchDesigner, Houdini and Blender's node editors. The user places nodes on an infinite canvas and wires sockets together. Wired graphs play sound live (Web Audio) and draw images live (WebGL fragment shaders). The same general nodes (Math, Value, Map Range, Feedback Zone …) work for both sound and images, and values can cross between them (an LFO can move a shader, a picture's brightness can drive a filter).
 
-Everything is one self-contained `index.html` (HTML + CSS + JS, about 550 KB). No build step and no libraries inside. The app itself only requests the Inter font from Google Fonts (without it the system font is used), and Web Request nodes download the addresses typed into them. When one of those addresses holds an AI model, the app also loads ONNX Runtime Web 1.31.1 from cdn.jsdelivr.net to run it. It runs from `file://`, a local web server, or embedded in a host page (it was hosted as a claude.ai artifact).
+Everything is one self-contained `index.html` (HTML + CSS + JS, about 640 KB). No build step and no libraries inside. The app itself only requests the Inter font from Google Fonts (without it the system font is used), and nodes with a link download from it. When there is an AI model, the app also loads ONNX Runtime Web 1.31.1 from cdn.jsdelivr.net to run it. It runs from `file://`, a local web server, or embedded in a host page (it was hosted as a claude.ai artifact).
 
 **Look:** dark UI.
 - Canvas background `#1c1e21` with a dot grid (`radial-gradient` dots `#2c2f34`, 24px spacing, scaling and panning with the view).
@@ -45,7 +45,7 @@ Everything is one self-contained `index.html` (HTML + CSS + JS, about 550 KB). N
   - Floating UI: `#menu` (add menu), `#mainMenu` (hamburger), `#fab` (bottom-right quick buttons: shortcuts ?, undo, redo, add +), `#crumbs` (group breadcrumbs), `#toast`, `#hint` (shortcut help), `#empty` ("Press Shift A or right-click to add your first node"), and `#bd` (background canvas).
 - **Main loops:**
   - `requestAnimationFrame`: each node instance's `draw()` (scopes, meters), then `renderImages()`.
-  - `setInterval` every 25 ms: each instance's `tick(until=now()+0.12)`, used to schedule ahead. Only a sound from Web Request needs it.
+  - `setInterval` every 25 ms: each instance's `tick(until=now()+0.12)`, used to schedule ahead. Nodes with a link use it to notice Every and Fetch.
 
 ## 3. Data model
 
@@ -73,8 +73,10 @@ Node = {
   stops?,                // ramp only: [{p: 0..1, c:'#rrggbb'}], 1 to 32 of them, always in order of p
   snd?,                  // sfile only: the name of its sound file. The file itself is kept once, outside the nodes (see Sound files)
   txt?,                  // text only: the words, lines separated by \n
-  url?, web?,            // every Web Request: the address; for web, what came back ('sound' or 'data'). items on a web node: [{id,name,path}], the picked values
-  feed?, flat?,          // webai and webaip: the inputs of the model [{name,type, c,h,w,lay for a picture | s for numbers}]; flat is 1 when an answer is one long row. items: [{id,name,path:[answer, column|'all'|'max'|'at'],w}], w = how many values it carries
+  url?,                  // imgtex, sfile, data, ai, aipic, aisd: the link. It takes the place of a file
+  fk?, file?, txt?,      // data, ai, aipic opened from a file: its name by content ('file:…'), what it was called, and for data the file itself (2 MB at most)
+  feed?, flat?,          // ai and aipic: the inputs of the model [{name,type, c,h,w,lay for a picture | s for numbers}]; flat is 1 when an answer is one long row
+                         // items: on data [{id,name,path}], the picked values; on ai [{id,name,path:[answer, column|'all'|'max'|'at'],w}], w = how many values it carries
   img?,                  // imgtex only: 768x768 JPEG data URL (0.86 quality, cover-cropped)
   fw?, fh?,              // frame only: size
   nw?, nh?,              // set once a node has been resized: its width, and the height of its graph, text box or keys
@@ -119,7 +121,7 @@ Sockets are 13 px circles centered on the node edge (outputs on the right of the
 
 **Types follow the wire.** Nodes aren't split by type where the job is the same:
 - **Groups with `any` sockets** (Hold, Smooth, Change, Map Range): `retype()` runs at the start of every `refresh`. If a color feeds an `any` input, all `any` sockets of that group become `col`, and so do the nodes and zone items inside marked `any`; otherwise they are `flt`. It repeats until nothing changes, so chains and nested groups settle. An `any` input keeps its number field when unwired, and a plain number counts for red, green and blue alike.
-- **Menu Switch** carries as many values as its picked input (`pickedIn`). A Web Request that only leads to inputs that are not picked rests (`restWebs`, `RESTS`, worked out in `refresh`): it downloads nothing and its model does not run until it is picked. One with nothing wired to it, or that also leads somewhere else, keeps working.
+- **Menu Switch** carries as many values as its picked input (`pickedIn`). A node with a link or a model that only leads to inputs that are not picked rests (`restWebs`, `RESTS`, worked out in `refresh`): it downloads nothing and its model does not run until it is picked. One with nothing wired to it, or that also leads somewhere else, keeps working.
 - **Index Switch and Menu Switch** work on colors while a color is wired into one of their items, also through a reroute, and on numbers otherwise (`switchType`, at the start of every `refresh`). There is no menu for it. On an Index Switch the items without a wire become color pickers and back.
 - **Math** has a Type menu (Value / Color). Wiring a color in by hand sets it to Color (`autoType`), except for Less than and Greater than, which keep comparing brightness. Color math works on each channel separately, without clamping. Math is also the mixer: **Mix** with Factor crossfades numbers, sounds or colors, and colors get the blend modes too. A color wired into Factor doesn't change the type.
 - **Zones:** Feedback and Repeat items take the kind of the wire that made them.
@@ -165,6 +167,7 @@ toT(p,v): the exact inverse, clamped to 0..1
 **Field UI:**
 - A 24px dark bar (`#1d1f23`). A fill `<b>` (`#465060`) shows `toT` as a width %. The label sits on the left, the value on the right.
 - Dragging horizontally changes t by `dx / fieldWidth` (×0.1 with Shift), after a 3 px threshold. The first move pushes an undo step.
+- **Several at once, as in Blender:** dragging up or down first picks every value field from the one that was pressed to the pointer, in the same node, and shows them in blue. Going back lets them go again. Then dragging sideways (8 px threshold) changes all of them by the same part of their range, and letting go without that opens one text input whose value goes to all of them. Enter uses it even when nothing was typed. It is one undo step. A drag that starts sideways stays on one value. Menus, colors, hidden and wired rows are skipped, and so are the fields of Timeline and Color Ramp.
 - A click without dragging opens a text input. `parseVal` accepts:
   - note names (`c#4` → 61),
   - constants: `pi`/`π`, `tau`/`τ` (2π), `e`, `phi`/`φ` (1.618…), upper or lower case,
@@ -378,7 +381,7 @@ A group's input has the shape of what it feeds inside. When several values go in
   - Dropping a second wire on A makes it a bar, unless A already had a diamond that Math works on one by one. A single wire that carries a diamond starts as a diamond, so a chord stays a chord. With a single value left, A becomes a circle again and B comes back (`tidyAlt`). Colors and pictures in A are always taken together.
 - **Distortion and Level:** as a bar (the default) they hear a chord as one sound. As a diamond they work on every note on its own: Distortion then does not make the notes growl against each other, and Level gives one level per note.
 
-- **Where they start:** a Number with extra inputs, Keyboard (Frequency, Gate, and Velocity of wired-in notes), several wires in one input, a list from Web Request, an endless diamond, and every output of Repeat End that was switched to a diamond.
+- **Where they start:** a Number with extra inputs, Keyboard (Frequency, Gate, and Velocity of wired-in notes), several wires in one input, a list from Data or AI Model, an endless diamond, and every output of Repeat End that was switched to a diamond.
 - **Several wires in one input (`join`):** dropping a wire on an input that already has one adds it when the input can use several values, and replaces the old wire otherwise (`joins`, `uses`, `usesPic`: menus and settings that take one value are replaced). The values come in the order the wires were plugged in, and the wire plugged in last is the newest. A diamond among the wires puts in all of its values. Example: Numbers 220 and 330 in Frequency of an Oscillator play two notes. At Speakers the sounds are added up in stereo. At most 31 values fit; more gives the toast "A diamond holds up to 31 values".
   - In the graph data this is a hidden node of type `join` with one item per wire, so every other rule still sees one wire per input. `flat()` gives the wires as they are drawn, from each source straight to the real input. `tidyJoins()` runs at the start of `refresh`: it removes joins without a target, and turns one with a single wire left back into a plain wire. Copy, duplicate, group, tidy, insert, the knife and pulling a wire off all work on the drawn wires. Pulling at the input takes off the wire plugged in last.
 - **Endless diamonds (`endless`, `n.each`):** a diamond that has no fixed number of values. Every wire pulled from it gets a value of its own. Random is the only one so far. A new Random starts this way (`addNode`), drawn as a hollow diamond (class `inf`). A click switches it to a circle, where all wires carry the same number.
@@ -400,7 +403,7 @@ A group's input has the shape of what it feeds inside. When several values go in
 - **Format:** one signal with more than 2 channels. Channels 1 and up are one value each, channel 0 is the newest. 1 or 2 channels keep meaning mono or stereo sound.
 - **Unused places:** a chord has room for more values than it holds. An unused place carries `NIL` (−1e-30): so close to zero that every node treats it as zero, and an Oscillator plays it as silence. Repeat End, a Keyboard and a note that is over all send it. Math and Quantize look for exactly this value and pass it on, so adding 50 to a chord does not turn the unused places into 50 Hz notes. A real 0 is still a value like any other.
 - **How many (`widths`):** worked out on every `refresh` and on loading, before nodes are built. `WD` holds the count for each output, 0 for a single value. It follows wires through joins, dots, groups, switches, Number and Feedback Zones until nothing changes. An output of a node that works once per value carries as many as its widest input.
-- **Once per value (`EACH`):** Oscillator, Noise, Filter, Delay, Envelope, Math, Quantize, Sound File, Web Request (as a sound), Index Switch, Random, Timeline. Math, Envelope, Sound File, Web Request and Random have a `many` build, one worklet that handles all channels. Filter and Delay work on all channels natively unless one of their settings carries several values. Everything else goes through `eachInst`: one instance per channel, split from the inputs and merged at the output. Panner runs once per Pan value and mixes to stereo. String reads all of its settings but Release and Pedal per note.
+- **Once per value (`EACH`):** Oscillator, Noise, Filter, Delay, Envelope, Math, Quantize, Sound File, Index Switch, Random, Timeline. Math, Envelope, Sound File and Random have a `many` build, one worklet that handles all channels. Filter and Delay work on all channels natively unless one of their settings carries several values. Everything else goes through `eachInst`: one instance per channel, split from the inputs and merged at the output. Panner runs once per Pan value and mixes to stereo. String reads all of its settings but Release and Pedal per note.
 - **Everything else on the sound side** gets one signal (`via`): a sound arrives as all channels but 0 mixed together (`mixOut`), a number as channel 0, the newest. Speakers, Reverb, Oscilloscope and Sound to Spectrogram take the mix. So do the groups Level, Distortion, Echo, Chorus and Compressor, whose Audio input has `mix`, because they should hear a chord as one sound. `mix:2` means a click can switch that off (Level, Distortion, Chorus and Compressor). A group input with `as` uses another input of the group while nothing is wired in. For sound, `asWires` joins the two gains.
 - **One sound added to many:** when Math adds, subtracts or mixes a single sound with several, the several are mixed first, or the single one would be heard once for each of them.
 - **Rebuilding:** each instance keeps `wsig` (`manySig`), a signature of what its wires carry. `refresh` rebuilds nodes whose signature changed, and reconnects wires whose `via` changed. Patches without several values are built exactly as before.
@@ -583,7 +586,7 @@ A group is a `group` node at one level plus, inside it, a `gin` node, a `gout` n
 4. Trig links crossing the boundary are dropped. Menu inputs keep the value; number inputs keep the param range.
 
 **Navigation:**
-- **Tab** or double-click on a group enters it. **Tab** with nothing selected inside goes up one level.
+- **Tab** or double-click on a group enters it. On an AI Model it shows the layers of the model. **Tab** with nothing selected inside goes up one level.
 - Breadcrumbs (`‹ Main › Group › Sub`) jump between levels.
 - Each level remembers its own view (`G.rootVw`, `group.vw`); a level without a saved view fits its contents.
 - Nodes not at the current level are hidden (`display:none`). The editor gets an `ingrp` class.
@@ -647,7 +650,7 @@ Many menu entries are **groups built from basic nodes** rather than code (Append
 - **Color Match:** `max(0, 1 − d / Tolerance)`, where d is the distance to Target in RGB, scaled so black to white is 1.
 - **Find Position:** the center and amount of the bright part of a mask. Sample (Average) of the color (x·m, y·m, m) gives `X = avg(x·m) / avg(m)`, the same for Y, and `Amount = avg(m)`. Found is `Amount > Smallest`; while nothing is found, a Feedback Zone holds the last position.
 
-**Computer Vision** (group `vision`, in Analyze) finds hands, heads, the points of a body or a whole person. Inside, each choice is a Web Request with its own model, and five Menu Switches (Score, X, Y, Size, Factor) follow the Find menu. X and Y run from 0 to 1 with Y up. Found is `Score > Threshold`. Hands and Heads have Keep Order on, so each hand or head stays in its place, and Hands leaves out rows under Threshold, because its model always answers with hundreds of rows. The points of a body always come in the same order.
+**Computer Vision** (group `vision`, in Analyze) finds hands, heads, the points of a body, a whole person, or how near things are (Depth). Inside, each choice is an AI Model, and five Menu Switches (Score, X, Y, Size, Factor) follow the Find menu. X and Y run from 0 to 1 with Y up. Found is `Score > Threshold`. Hands and Heads have Keep Order on, so each hand or head stays in its place, and Hands leaves out rows under Threshold, because its model always answers with hundreds of rows. The points of a body always come in the same order. Person and Depth answer with a picture in Factor. Depth is white where things are nearest and black where they are farthest, stretched over each picture. Only the model that is picked downloads and runs.
 
 | Find | Model | What it gives |
 |---|---|---|
@@ -722,7 +725,7 @@ Another model is added by opening the group and giving it an item with the same 
 **Rename:**
 - A renamed node or group shows its original name after the new one, in grey and in parentheses: "Swim (Wave)". A group that is not one of the Add menu's own groups (made by the user, or saved in Custom) shows "(Group)": "My thing (Group)"; if it has no name it is just "Group". If there isn't room, the new name is shortened, not the original. Frames show only their own name.
 - Double-click the title or press F2 for an inline input (max 40 chars). An empty name restores the original: the node's name, or for a group from the add menu the name it came with (`base`). Groups from older patches without `base` are recognized by their socket names on loading.
-- Double-clicking a socket label renames group sockets, zone items, picked outputs of Web Request and Menu Switch items (max 30 chars; Menu Switch names must be unique).
+- Double-clicking a socket label renames group sockets, zone items, picked outputs of Data and AI Model and Menu Switch items (max 30 chars; Menu Switch names must be unique).
 
 **Frames:** a translucent box with a header, resizable from the corner (minimum 160×40). Moving a frame moves every node fully inside it. Frames sit behind other nodes.
 
@@ -830,7 +833,7 @@ Another model is added by opening the group and giving it an item with the same 
 | M | Mute / unmute the selected nodes (zone partners follow) |
 | Ctrl G | Group the selection |
 | Ctrl/Cmd Shift click | Show a node's output in a new Image Output, Speakers or Number |
-| Tab | Enter the selected group / go up a level |
+| Tab | Enter the selected group or AI Model / go up a level |
 | F2 or double-click the title | Rename |
 | Ctrl S / Ctrl Shift S / Ctrl O | Save project / save as / open project |
 | Space | Pause or play sound and visuals |
@@ -844,7 +847,7 @@ On a Mac, Cmd works wherever Ctrl is listed, except Cmd H. Shortcuts are ignored
 
 ## 13. Persistence
 
-- **Autosave:** 250 ms after any change, to localStorage `procstudio.patch.v1`. The view saved is the root-level view. On boot the app loads it if present; otherwise it loads the empty preset (one Speakers node) and fits the view. Inside a host that supports `window.claude.hot`, its saved data wins. If the saved patch cannot be opened, a copy is kept under `procstudio.patch.v1.backup` and a toast says so. If storage is full, a toast says so once.
+- **Autosave:** 250 ms after any change, to localStorage `procstudio.patch.v1`. The view saved is the root-level view. On boot the app loads it if present; otherwise the canvas is blank, with no nodes at all. Inside a host that supports `window.claude.hot`, its saved data wins. If the saved patch cannot be opened, a copy is kept under `procstudio.patch.v1.backup` and a toast says so. If storage is full, a toast says so once.
 - **Undo:** `pushUndo()` before every user change stores `ser()`. Undo or redo reloads the graph while keeping the view and level.
 - **Project files (`.pstudio`):**
 
@@ -876,25 +879,39 @@ On a Mac, Cmd works wherever Ctrl is listed, except Cmd H. Shortcuts are ignored
 - **Chords:** with nothing wired in, the Keyboard's Frequency and Gate are 11-channel signals. Channel 0 is the newest held key. Channels 1–10 are one held key each, taking the channel that has been free the longest. See **Several values in one wire** (7.3c) for what other nodes do with them. While nothing is wired to its Gate, the place of a key that is let go becomes unused (`NIL`), which an Oscillator plays as silence; the last key stays, so a patch with only Frequency wired keeps sounding as with one note.
 - **Camera:** a "Start camera" button. Uses `getUserMedia({video})`; each frame the video is drawn mirrored and cover-cropped into a 512×512 canvas and uploaded as a texture. Before it starts, or if access is refused, the node shows a message and outputs black. Camera and microphone stop as soon as their node is gone.
 - **Microphone:** a "Start microphone" button. Uses `getUserMedia` with echo cancellation, noise suppression and auto gain all off → MediaStreamSource → Audio output.
-- **Web Request:** an address field, what came back, a Download button and a status line. `https://` is added when missing; Enter or leaving the field starts the download. The outputs follow what came back:
-  - *Picture:* the picture, cropped to a 768 px square, with Color, Alpha and Extension like Image Texture.
-  - *Sound:* its outline, with Audio, Gate, Speed and Play like Sound File.
-  - *Data (JSON, or a table with commas, semicolons or tabs):* a list of every number found (300 at most), each with its value. Clicking one adds or removes its output, as one undo step. A list is a diamond with its first 31 values; channel 0 repeats the first one. Lists inside a list of 8 or fewer count as separate values ("coordinates 3"). True and false are 1 and 0, and anything that is not a number is 0. A table without a heading row names its columns "Column 1" and so on.
-  - *AI model (a file in the ONNX format, known by the address ending in .onnx or .ort or by its first bytes):* the node becomes that model.
-    - Its inputs are the model's own. An input with a color for every pixel is a Color input; every other one is a number input, and one that wants a list takes a whole diamond in order. The model runs whenever something that goes in has changed and it is done with the last picture, 30 times a second at most. With no picture wired in it does not run.
-    - An answer of numbers appears in the same list as data. An answer with a row for each thing found gives one entry per column, and each output is a diamond with one value per row. **Rows** (1 to 31) sets how many. If the model itself says it can give more rows than it did, the output is a diamond from the start, and rows it did not give are not in use. **Keep Order** (Off, On; default Off) keeps each thing in one place of the diamond: every row of a new answer takes the place of the old row it is closest to, judged by the picked values, and values that jump around count less (`aiKeep`). The place of a row that is gone is held for a third of a second and at least two answers. New rows take a free place. With it on there is also **Threshold** (0 to 1, wireable, default 0): rows whose first picked value is under it are left out before places are given, and 0 leaves none out. An answer that is a single row gives **All** (a diamond), **Largest**, **Place of largest** (counted from 0) and each value by itself; **Columns** cuts such a row into rows of that length. Places that are not in use are `NIL`. Outputs are named after the column when the model names its columns (`score_x_y`), and can be renamed with a double click.
-    - An answer that is a picture (1, 3 or 4 colors, at least 16 px a side) becomes a Color output. **Output Range** says which numbers are black and white: Stretch (the lowest and highest in the picture), 0 to 1, -1 to 1, 0 to 255.
-    - **Input Range** says which numbers the model wants for black and white: 0 to 1, -1 to 1, 0 to 255, or ImageNet (0 to 1 with ImageNet's average and spread). It is not shown when the model takes whole bytes. **Size** (32 to 1024, default 256) shows only when the model leaves the size of its picture open.
-    - The model runs in a worker, so sound and picture never wait for it. It starts on the processor. If three runs take over 60 ms on average, the graphics card is tried once and kept when it needs less than 0.7 of the time.
-    - The status line shows the size of the file and how long one run takes. The browser keeps the last 8 models (Cache storage `procstudio.models`), so they open without downloading; Download gets a new copy. Nothing that goes into a model leaves the computer.
-  - Every downloads again after that many seconds (1 at the fastest, 0 is only once), and Fetch whenever it turns on. Neither runs while paused or muted. New data with the same shape only moves the values, so sound does not click; a new shape builds the node again and drops the wires of outputs that are gone.
-  - While it downloads and after a failure the last result stays. The status line says what went wrong: an error number from the site, a web page instead of data, no numbers, a model that cannot be opened, no internet, 30 seconds without anything arriving, or a site that does not allow downloads from web apps (CORS). A browser does not tell a wrong address from a site that refuses, so those share one message.
-  - A project saves only the address, the picked values and the inputs of a model, and downloads again when opened. Nodes with the same address share one result. Requests carry no cookies and no referrer. There is no field for a key, because it would be saved in the project.
-- **Sound File:** an "Open sound" button and the sound's outline, filled up to where it is playing. Any format the browser can decode; an unreadable file leaves the node as it was and shows a toast. `ps-sample` plays it (1 or 2 channels, smooth interpolation between samples).
+- **Files and links.** Image Texture, Sound File, Data and AI Model have a link field, an Open button and a status line. In AI Model a small button with a folder beside the link takes the place of Open. It opens a list with Select file and the ready models (`AIPRE`), each with what it does and its size. `https://` is added when missing; Enter or leaving the field starts the download. A file takes the place of a link and the other way around, each as one undo step. Files dropped on the editor make the node that fits: pictures, sounds, `.onnx` and `.ort`, `.json`, `.geojson`, `.csv` and `.tsv`.
+  - What comes back is read as what the node wants (`webParse`), so a sound in an Image Texture is an error that says so.
+  - **Every** downloads again after that many seconds (1 at the fastest, 0 is only once), and **Fetch** whenever it turns on. Both show only while the node uses a link, and neither runs while paused or muted.
+  - While it downloads and after a failure the last result stays. The status line says what went wrong: an error number from the site, a web page instead of a file, no numbers, a model that cannot be opened, no internet, 30 seconds without anything arriving, or a site that does not allow downloads from web apps (CORS). A browser does not tell a wrong address from a site that refuses, so those share one message.
+  - A project saves only the link and downloads again when opened. Nodes with the same link share one result. Requests carry no cookies and no referrer. There is no field for a key, because it would be saved in the project.
+  - A picture, a sound or data from a file is saved in the project. A model is too big for that: the project saves its name, the browser keeps the file, and on another computer the status line asks for it.
+- **Data** (JSON, or a table with commas, semicolons or tabs): a list of every number found (300 at most), each with its value. Clicking one adds or removes its output, as one undo step. A list is a diamond with its first 31 values; channel 0 repeats the first one. Lists inside a list of 8 or fewer count as separate values ("coordinates 3"). True and false are 1 and 0, and anything that is not a number is 0. A table without a heading row names its columns "Column 1" and so on. New data with the same shape only moves the values, so sound does not click; a new shape builds the node again and drops the wires of outputs that are gone.
+- **AI Model** (a file in the ONNX format, known by its first bytes):
+  - Its inputs are the model's own. An input with a color for every pixel is a Color input; every other one is a number input, and one that wants a list takes a whole diamond in order. The model runs whenever something that goes in has changed and it is done with the last picture, 30 times a second at most. With no picture wired in it does not run.
+  - An answer of numbers appears in the same list as data. An answer with a row for each thing found gives one entry per column, and each output is a diamond with one value per row. **Rows** (1 to 31) sets how many. If the model itself says it can give more rows than it did, the output is a diamond from the start, and rows it did not give are not in use. **Keep Order** (Off, On; default Off) keeps each thing in one place of the diamond: every row of a new answer takes the place of the old row it is closest to, judged by the picked values, and values that jump around count less (`aiKeep`). The place of a row that is gone is held for a third of a second and at least two answers. New rows take a free place. With it on there is also **Threshold** (0 to 1, wireable, default 0): rows whose first picked value is under it are left out before places are given, and 0 leaves none out. An answer that is a single row gives **All** (a diamond), **Largest**, **Place of largest** (counted from 0) and each value by itself; **Columns** cuts such a row into rows of that length. Places that are not in use are `NIL`. Outputs are named after the column when the model names its columns (`score_x_y`), and can be renamed with a double click.
+  - An answer that is a picture (1, 3 or 4 colors, at least 16 px a side) becomes a Color output. **Output Range** says which numbers are black and white: Stretch (the lowest and highest in the picture), 0 to 1, -1 to 1, 0 to 255.
+  - **Input Range** says which numbers the model wants for black and white: 0 to 1, -1 to 1, 0 to 255, or ImageNet (0 to 1 with ImageNet's average and spread). It is not shown when the model takes whole bytes. **Size** (32 to 1024, default 256) shows only when the model leaves the size of its picture open.
+  - The model runs in a worker, so sound and picture never wait for it. It starts on the processor. If the first run takes over 0.3 seconds, or the three after it over 60 ms on average, the graphics card is tried once and kept when it needs less than 0.7 of the time. The answer is shown before the try.
+  - **Ready models:** Stable Diffusion, Line Drawing, Rain Princess, Mosaic and Candy. Picking one sets the link, Input Range, Output Range and Size and keeps the first picture wired in and the wire to what follows (`aiPreset`, one undo step). These and Depth are known to be slow on the processor, so they begin on the graphics card when there is one (`aiHeavy`), and go to the processor if that fails.
+  - The status line shows the size of the file and how long one run takes. The browser keeps the last 8 models (Cache storage `procstudio.models`), so they open without downloading; pressing Enter in the link field gets a new copy. Nothing that goes into a model leaves the computer.
+  - **Inside a model.** A double-click or Tab opens it (`openModel`): its layers from left to right in the order they run, cut into rows that fit the screen, with the path at the top like in a group. It is only for looking. The keys that change nodes rest meanwhile, Escape goes back one level, Home shows everything.
+    - The layers are read from the file (`onnxRead`, `aiLayers`). What does not depend on the inputs is left out and counted as Weights. An activation or normalization that follows a layer, and nothing else uses, is written on it as Then. Reshape, Transpose, Cast and the like are not shown when they only follow a layer.
+    - A model with more than 16 layers folds repeats: the same run of layers (same kind, window, step and wiring) twice or more in a row, at least 4 layers together, is one box such as "4 × Convolution, Add" (`aiBoxes`). A double-click opens it. Over 60 layers, it first shows one box per repeat.
+    - A click on a layer shows the pictures it makes from what goes into the node right now, one small picture per channel, 64 at most, each from its lowest value in black to its highest in white. A click on one shows it alone. For this the model is opened a second time with the layer as an extra output: the bytes `graph { output { name } }` go at the end of the file, and ONNX merges them in. It runs again whenever the node runs, and stops when nothing is selected.
+    - A model in the ORT format runs but its layers cannot be shown.
+- **AI Model with Stable Diffusion.** The link of a Hugging Face page that holds the model in parts (`unet.onnx`, `text_encoder.onnx`, `vae_decoder.onnx` and the two lists of the tokenizer) gives the node words, a Color input, **Strength**, **Seed** and **Size**. It works with the version that needs one step, made for WebGPU with 16-bit numbers: SDXS-512-DreamShaper by IDKiro, made into ONNX by skillsafeai (CreativeML Open RAIL++-M license). A page without these files says "This page has no model the app can run. The link of an .onnx file on it may work". The node cannot be opened to see layers.
+  - The link may name a version (`/tree/…`). The page is asked once which files it has and how big they are.
+  - The files are big (882 MB here), so they download only after a click on **Download 882 MB** in the node. The status line counts the megabytes. The browser keeps them (Cache storage `procstudio.aiimage`), so later they come from the disk. A file that arrived is not downloaded again if a later one fails. All nodes with the same link share them.
+  - With nothing wired into Color the picture comes from the words alone. Strength 0 gives the picture that is wired in, 1 only the words, and 0.5 keeps its rough shapes and colors. The same Seed always gives the same picture, and one between two whole numbers is a mix of both.
+  - It draws again when the words, the picture or a setting has changed and the last picture is done. New words count when nothing was typed for 0.7 seconds. The last picture stays until the next is ready, and the status line shows the time one took.
+  - **Size** is the width and height of the picture. The files are made for 512. Another size is written over the 12 fixed shapes in them when they are opened (`resize`), and changing it opens them again. On an Apple M1 with 8 GB one picture takes about 0.8 seconds at 512, 0.46 at 384, 0.36 at 320 and 0.21 at 256. The first comes 10 to 20 seconds after the files are there. It uses 2 to 3 GB of memory.
+  - Drawing: the picture is shrunk to an eighth of Size and turned into the code the model works in with one matrix, instead of a model of its own. That is mixed into the noise the model starts from, with its average nearly taken out and each of the four layers brought back to a spread of 1. Then come one step of the model and the decoder.
+  - It needs WebGPU with 16-bit numbers and says so when the browser has none. Nothing leaves the computer. The worker ends when the last node with that link is gone, which frees its memory.
+- **Sound File:** its file or link, and the sound's outline, filled up to where it is playing. Any format the browser can decode; an unreadable file leaves the node as it was and shows a toast. `ps-sample` plays it (1 or 2 channels, smooth interpolation between samples).
   - **Play: Repeat** loops while Gate is above 0.5 and stops when it falls. **Once** starts from the beginning whenever Gate rises and plays to the end. Starts, stops and restarts fade over 128 samples so they never click.
   - **Speed** changes speed and pitch together, like a tape.
 - **Device Tilt:** tilt X/Y (−1…1) from `deviceorientation` and Shake (0…1) from `devicemotion`. Phones only.
-- **Image Texture:** an "Open image" button. The file is cover-cropped to 768², stored in the node as a JPEG data URL, and sampled with linear filtering. With no image, a colorful default checker is shown.
+- **Image Texture:** a picture from a file or a link, cover-cropped to 768², stored in the node as a JPEG data URL, and sampled with linear filtering. With no image, a colorful default checker is shown.
 
 ## 15. Categories
 
@@ -924,7 +941,7 @@ They are in [RULES.md](RULES.md).
 - Kaleidoscope, Transform, Mirror and Mandelbrot produce stable images.
 - An LFO wired into a Number shows a moving value.
 - The Mouse into a Number shows 0.5 at the center.
-- All examples load with no console errors. Node counts after loading, dots, frames and group insides included: talk 109, vocoder 77, spectro 49, swarm 121, cloth 29, curve 19, words 11, synth 97, dawn 85, round 35, drums 464, gen 114, hands 105, swap 30, julia 56, marble 75, melt 5, hole 342, pendulum 726, ink 489, rd 24.
+- All examples load with no console errors. Node counts after loading, dots, frames and group insides included: talk 109, vocoder 77, spectro 49, swarm 121, cloth 29, curve 19, words 11, synth 97, dawn 85, round 35, drums 464, gen 114, hands 105, paint 55, neon 81, julia 56, marble 75, melt 16, hole 342, pendulum 726, ink 489, rd 24.
 - In every example and group: no overlapping nodes, no wire running right to left.
 - A Repeat Zone of 4 with Oscillator (220 · (Iteration + 1)) × 0.1 added onto a carried value plays 220, 440, 660 and 880 Hz at 0.1 each; Iterations 2 leaves the first two. In the Talking Piano, a speech recognizer hears "what your country can do for you".
 - A Repeat Zone of 8 that moves a picture 1/64 to the side each time gives exactly the picture moved by 1/8, also as a zone of 4 inside a zone of 2. Blur in a zone of 3 gives exactly three Blurs in a row.
@@ -956,8 +973,8 @@ Categories in order, with header colors: Input `#b4553e`, Signal `#2b8790`, Text
 - **Microphone** — node `mic`. "The live sound from the microphone." _(search words: microphone mic audio input hearing ear voice record live)_
 - **Device Tilt** — node `motion`. "How the device is tilted, and how hard it is shaken." _(search words: motion tilt accelerometer gyroscope orientation shake phone vestibular)_
 - **Mouse** — node `mouse`. "Where the pointer is on screen, from 0 to 1, and whether a button is held." _(search words: mouse pointer cursor position xy click touch interactive)_
-- **Sound File** — node `sfile`. "A sound loaded from a file. It plays while Gate is on, or with Once, one time through whenever Gate turns on." _(search words: sound audio file sample music song voice recording wav mp3 upload load play clip loop)_
-- **Web Request** — node `web`. "Downloads a picture, a sound, data or an AI model from a web address. A model gets the inputs and results it was made with." _(search words: web request http fetch network internet online url link address api json csv table download data picture image photo sound audio ai model onnx neural network machine learning detect hand face pose depth classify)_
+- **Sound File** — node `sfile`. "A sound from a file or a link. It plays while Gate is on, or with Once, one time through whenever Gate turns on." _(search words: sound audio file link url web sample music song voice recording wav mp3 upload load play clip loop)_
+- **Data** — node `data`. "Numbers from JSON or a table (CSV), from a file or a link. Every picked value has its own output." _(search words: data json csv table numbers web request http fetch internet online url link address api download)_
 
 ### Signal
 - **Oscillator** — node `osc`. "A repeating wave, from very slow to high pitched: sine, square, saw or triangle." _(search words: osc sine sin wave square saw sawtooth triangle tri tone audio)_
@@ -978,7 +995,7 @@ Categories in order, with header colors: Input `#b4553e`, Signal `#2b8790`, Text
 - **Noise Texture** — node `noisetex`. "Cloudy fractal noise." _(search words: perlin fbm fractal clouds random)_
 - **Checker Texture** — group template `checker`. "Alternating squares of two colors." _(search words: grid squares board)_
 - **Mandelbrot Fractal** — group template `mandel`. "A Mandelbrot set texture." _(search words: fractal mandelbrot complex escape set)_
-- **Image Texture** — node `imgtex`. "A picture loaded from a file." _(search words: image picture photo file texture bitmap upload load jpg png)_
+- **Image Texture** — node `imgtex`. "A picture from a file or a link." _(search words: image picture photo file link url web texture bitmap upload load jpg png)_
 - **Text** — node `text`. "Words drawn as an image." _(search words: text words letters type font title label write)_
 - **Curve Zone** — zone pair: cstart + cend. "Draws a curve. The nodes between Start and End run for every point along it and give its X and Y." _(search words: curve zone parametric equation line path plot graph function lissajous spiral heart circle spirograph rose draw)_
 - **Shape** — group template `shape`. "A circle, ring, polygon or star." _(search words: shape circle ring polygon star sdf triangle square hexagon disc)_
@@ -1004,7 +1021,8 @@ Categories in order, with header colors: Input `#b4553e`, Signal `#2b8790`, Text
 - **Movement** — group template `movement`. "White where a picture is changing, black where it is still." _(search words: movement motion detect change difference moving activity camera track)_
 - **Color Match** — group template `match`. "White where a picture is close to a color, fading to black as it gets further from it." _(search words: color match key chroma find select mask green screen track)_
 - **Find Position** — group template `locate`. "Where the bright part of a picture is, and how much of the picture it fills." _(search words: find position track tracker locate where center blob follow)_
-- **Computer Vision** — group template `vision`. "Finds hands, heads, the points of a body or a whole person in a picture with an AI model." _(search words: computer vision ai model track tracker tracking hand hands head face body pose skeleton people detect find camera person mask cut out background green screen segment)_
+- **Computer Vision** — group template `vision`. "Finds hands, heads, the points of a body, a whole person or how near things are in a picture with an AI model." _(search words: computer vision ai model track tracker tracking hand hands head face body pose skeleton people detect find camera person mask cut out background green screen segment depth distance near far)_
+- **AI Model** — node `aisd`, which becomes `ai` or `aipic` with another model. "Runs an AI model in the ONNX format, from a file or a link. It has the inputs and results the model was made with. It starts with Stable Diffusion, which takes words and a rough picture." _(search words: ai model onnx neural network machine learning detect hand face pose depth classify style web url link stable diffusion image generate prompt words draw)_
 - **Level** — group template `level`. "How loud a sound is right now, as a number." _(search words: loudness volume amplitude envelope follower rms meter audio react)_
 
 ### Utilities
@@ -2139,14 +2157,16 @@ build(n,R){const a=R.cs(MOT.tx),b=R.cs(MOT.ty),c=R.cs(MOT.sh),f=()=>{smooth(a.of
 ```
 
 ### `imgtex` — Image Texture  (category: Texture, width 220px)
-- Flags: GLSL; custom UI
+- Flags: GLSL; custom UI; with a link also audio build, so its Every and Fetch are read
 - Outputs: `color` Color (col), `alpha` Alpha (flt)
 - Params:
   - `ext` Extension: menu: repeat / extend / clip (default repeat)
-- Menu description: A picture loaded from a file.
+  - `every` Every (0 … 3600, default 0 s [curve 3]) and `get` Fetch (0 … 1, default 0), wireable (flt), only while the node uses a link
+- Menu description: A picture from a file or a link.
 - GLSL source:
 ```js
-glsl(c){const S=c.t(c.n.id),q=c.p.ext==='repeat'?'fract(uv)':'clamp(uv,0.,1.)',v=c.v('v4',`texture2D(${S},${q})`).e,m=c.p.ext==='clip'?'(uv==clamp(uv,0.,1.)?1.:0.)':'1.';
+build(n,R){const I={outs:{color:R.cs(0),alpha:R.cs(0)}};return n.url?webRun(n,R,I):I},
+  glsl(c){const S=c.t(c.n.id),q=c.p.ext==='repeat'?'fract(uv)':'clamp(uv,0.,1.)',v=c.v('v4',`texture2D(${S},${q})`).e,m=c.p.ext==='clip'?'(uv==clamp(uv,0.,1.)?1.:0.)':'1.';
     return{color:co(`(${v}.rgb*${m})`),alpha:fl(`(${v}.a*${m})`)}}
 ```
 
@@ -2300,18 +2320,19 @@ glsl(c){const v=`vec3(${c.in('r','flt')},${c.in('g','flt')},${c.in('b','flt')})`
   - `gate` Gate: 0 … 1, default 1, wireable (flt)
   - `speed` Speed: 0.1 … 4, default 1 x [log], wireable (flt)
   - `play` Play: menu: repeat / once (default repeat)
-- Menu description: A sound loaded from a file. It plays while Gate is on, or with Once, one time through whenever Gate turns on.
+  - `every` Every (0 … 3600, default 0 s [curve 3]) and `get` Fetch (0 … 1, default 0), wireable (flt), only while the node uses a link
+- Menu description: A sound from a file or a link. It plays while Gate is on, or with Once, one time through whenever Gate turns on.
 - Audio build source:
 ```js
 many(n,R,W){return this.build(n,R,W)},
-  build(n,R,W){const B=SBUF.get(n.snd);if(n.snd&&!B)readSnd(n.snd).then(b=>{const m=node(n.id);if(b&&m?.snd===n.snd)rebuildNode(m)});return playSnd(n,R,W,B)}
+  build(n,R,W){const B=sndOf(n);if(n.snd&&!B)readSnd(n.snd).then(b=>{const m=node(n.id);if(b&&m?.snd===n.snd)rebuildNode(m)});const I=playSnd(n,R,W,B);return n.url?webRun(n,R,I):I}
 ```
 
 ## C. Group templates (`TPL`)
 
 Each is a group node with its Group Input (IN) and Group Output (OUT) and the nodes inside. Links read `from.socket→to.socket`; node numbers are local. A nested group that is a copy of another template is named instead of repeated; values written on it (`{"i2":…}`) are the settings of its inputs.
 
-It shares these with Web Request:
+It uses these:
 ```js
 /* the shape of a sound, green up to where it is playing */
 function waveView(cv,I,B){const g=cv.getContext('2d');
@@ -2324,23 +2345,21 @@ function playSnd(n,R,W,B){if(!MATHOK)return{};
     if(B)w.port.postMessage({d:Array.from({length:Math.min(2,B.numberOfChannels)},(_,c)=>B.getChannelData(c))});w.port.onmessage=e=>{I.at=e.data};return I}
 ```
 
-### `web`, `webpic`, `webai` and `webaip` — Web Request  (category: Input, width 260px)
-- One menu entry. The node's type is `webpic` while it holds a picture, `webai` for an AI model that answers with numbers, `webaip` for one that answers with a picture, and `web` otherwise.
-- Flags: audio build; custom UI; `webpic` also has the picture code of Image Texture, and `webaip` shows the model's answer; `webai` and `webaip` read their inputs like the Analyze nodes (`percept`)
-- Outputs: picture `color` (col), `alpha` (flt); sound `out` Audio (sig); data `v<item id>` (flt) per picked value; AI model `v<item id>` per picked value (flt), or per picture it answers with (col)
-- Inputs: AI model `i1`, `i2`, … one per input of the model (col or flt)
-- Params:
-  - `gate`, `speed`, `play`: as on Sound File, only for a sound. `ext`: as on Image Texture, only for a picture
+### `data` — Data  (category: Input, width 260px)
+- Flags: audio build; custom UI
+- Outputs: `v<item id>` (flt) per picked value
+- Params, only while the node uses a link:
   - `every` Every: 0 … 3600, default 0 s [curve 3], wireable (flt)
   - `get` Fetch: 0 … 1, default 0, wireable (flt)
-  - `rng` Input Range, `size` Size, `orng` Output Range, `cols` Columns, `rows` Rows, `keep` Keep Order, `least` Threshold: only for an AI model (section 14)
-- Menu description: Downloads a picture, a sound, data or an AI model from a web address. A model gets the inputs and results it was made with.
-- Source:
+- Menu description: Numbers from JSON or a table (CSV), from a file or a link. Every picked value has its own output.
+- Source, with everything Image Texture, Sound File and AI Model share with it:
 ```js
-/* ---------- Web Request ----------
-   One node in the menu. Its type is `webpic` while it holds a picture, so it counts as a picture everywhere, `webai` or `webaip` while it holds an AI model (see AI models below), and `web` otherwise, with n.web 'sound' or 'data'.
-   WEBR: address → what came back, shared by every node with that address. WEBS: node → its download. A project saves only the address and the picked values */
-const WEBR=new Map(),WEBS=new Map(),isAi=n=>n?.type==='webai'||n?.type==='webaip',isWeb=n=>n?.type==='web'||n?.type==='webpic'||isAi(n),webOf=n=>WEBR.get(n.url),webKind=n=>n.type==='webpic'?'image':isAi(n)?'model':n.web,webDrop=x=>{if(x?.src)URL.revokeObjectURL(x.src);if(x?.key)aiSend({op:'drop',key:x.key}).catch(()=>{})};let CSPAT=-1e9;
+/* ---------- files and links ----------
+   Image Texture, Sound File, Data and AI Model load a file or a web address. The address is n.url. A file is kept in the node: n.img (a picture), n.snd (the name of a sound in SNDS) or n.txt (data). A model is too big for that, so the browser keeps it. n.fk names a file of data or a model by its content, and n.file is what it was called.
+   AI Model has three types: `aipic` while its answer is a picture, `aisd` with Stable Diffusion and `ai` otherwise.
+   WEBR: webKey → what came back, shared by every node that wants the same. WEBS: node → its download */
+const WANT={imgtex:'image',sfile:'sound',data:'data',ai:'model',aipic:'model'},wantOf=n=>n.type==='aisd'?'model':WANT[n.type],WORD={image:'a picture',sound:'a sound',data:'data',model:'an AI model'};
+const WEBR=new Map(),WEBS=new Map(),isAi=n=>n?.type==='ai'||n?.type==='aipic',isWeb=n=>n?.type==='data'||isAi(n),webKey=n=>WANT[n.type]&&(n.url||n.fk)?WANT[n.type]+' '+(n.url||n.fk):'',webOf=n=>WEBR.get(webKey(n)),webDrop=x=>{if(x?.src)URL.revokeObjectURL(x.src);if(x?.key)aiSend({op:'drop',key:x.key}).catch(()=>{})};let CSPAT=-1e9;
 document.addEventListener('securitypolicyviolation',e=>{if(/connect/.test(e.effectiveDirective))CSPAT=performance.now()});
 const webUrl=t=>{t=t.trim();if(!t)return'';try{const u=new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(t)?t:'https://'+t);return/^https?:$/.test(u.protocol)?u.href:null}catch(e){return null}};
 const webNum=v=>typeof v==='number'||typeof v==='boolean'?+v:typeof v==='string'&&v.trim()!==''?Number(v):NaN,isNum=v=>isFinite(webNum(v));
@@ -2357,29 +2376,31 @@ function webTable(t){const L=t.trim().split(/\r?\n/).slice(0,20000),D=[',',';','
   const row=l=>{const o=[];let c='',q=false;for(let i=0;i<l.length;i++){const x=l[i];if(q){if(x!=='"')c+=x;else if(l[i+1]==='"'){c+=x;i++}else q=false}else if(x==='"')q=true;else if(x===D){o.push(c);c=''}else c+=x}o.push(c);return o};
   const T=L.map(row),w=T[0].length;if(T.length<2||T.filter(x=>x.length===w).length<T.length*.9)return null;const head=T[0].some(x=>!isNum(x))?T.shift():null,o={};
   for(let i=0;i<w;i++){const c=T.map(x=>x[i]);if(c.some(isNum)){let k=head?.[i]?.trim()||'Column '+(i+1);while(k in o)k+=' ';o[k]=c}}return Object.keys(o).length?o:null}
-/* works out what came back from its type, and from the content when the type says too little */
-async function webParse(b,ct,url){const h=new Uint8Array(await b.slice(0,8).arrayBuffer());if(/\.(onnx|ort)$/i.test(new URL(url).pathname)&&h[0]!==60||h[0]===8&&h[1]>0&&h[1]<32&&[18,26,34,42,50,58,66].includes(h[2])||String.fromCharCode(...h.slice(4))==='ORTM')return aiOpen(b);
+/* reads what came back as what the node wants */
+async function webParse(b,want,url){const h=new Uint8Array(await b.slice(0,8).arrayBuffer());if(/^\s*<(!doctype|html)/i.test(await b.slice(0,300).text()))throw Error(`This is a web page, not ${WORD[want]}`);
+  if(want==='model'){if(h[0]===8&&h[1]>0&&h[1]<32||String.fromCharCode(...h.slice(4))==='ORTM')return aiOpen(b,url);throw Error('This is not an AI model in the ONNX format')}
   const pic=async()=>{const src=URL.createObjectURL(b);try{const im=new Image();await new Promise((y,x)=>{im.onload=y;im.onerror=x;im.src=src});return{kind:'image',img:squarePic(im),src,note:`${im.width} × ${im.height}`}}catch(e){URL.revokeObjectURL(src);return null}};
   const snd=async()=>{try{const buf=await ctx.decodeAudioData(await b.arrayBuffer());return{kind:'sound',buf,note:fmt(buf.duration,'s')}}catch(e){return null}};
-  const dat=async()=>{const t=await b.text();if(/^\s*<(!doctype|html)/i.test(t))throw Error('This is a web page, not a picture, sound, data or AI model');let data;try{data=JSON.parse(t)}catch(e){data=t.slice(0,2000).includes('\0')?null:webTable(t)}if(data==null)return null;
+  const dat=async()=>{const t=await b.text();let data;try{data=JSON.parse(t)}catch(e){data=t.slice(0,2000).includes('\0')?null:webTable(t)}if(data==null)return null;
     const paths=webFind(data);if(!paths.length)throw Error('There are no numbers in this data');return{kind:'data',data,paths,note:paths.length===1?'1 value':`${paths.length} values`}};
-  const by=/^image\//.test(ct)?[pic]:/^(audio|video)\/|\/ogg/.test(ct)?[snd]:/json|^text\/|csv|xml/.test(ct)?[dat,pic,snd]:[pic,snd,dat];for(const f of by){const o=await f();if(o)return o}throw Error('This is not a picture, sound, data or AI model the app can read')}
-const webSay=id=>{const n=node(id),t=els.get(id)?.querySelector('.sst'),S=WEBS.get(id);if(t&&n){const bad=S?.err||isAi(n)&&AIM.get(id)?.err;t.textContent=S?.busy?(S.got>1e6?`Downloading… ${(S.got/1e6).toFixed(1)} MB`:'Downloading…'):bad||[webOf(n)?.note,isAi(n)&&AIM.get(id)?.ms&&Math.round(AIM.get(id).ms)+' ms'].filter(Boolean).join(', ');t.classList.toggle('bad',!S?.busy&&!!bad)}};
-/* models are big, so the browser keeps the last 8. Download gets a new copy */
-const KEPT='procstudio.models',webKept=async url=>{try{return await(await(await caches.open(KEPT)).match(url))?.blob()}catch(e){}},webKeep=async(url,b)=>{try{const c=await caches.open(KEPT);await c.delete(url);await c.put(url,new Response(b));for(const k of(await c.keys()).slice(0,-8))await c.delete(k)}catch(e){}};
-async function webGet(id){const n=node(id),url=n?.url;if(!url)return;let S=WEBS.get(id);if(S?.busy&&S.url===url)return;S?.stop?.abort();const stop=new AbortController();S={url,busy:true,stop,at:performance.now()};WEBS.set(id,S);webSay(id);let late=0,R=null;const wait=()=>{clearTimeout(late);late=setTimeout(()=>{S.slow=true;stop.abort()},30000)};wait();
-  try{let b=WEBR.has(url)?null:await webKept(url),ct='';const had=!!b;if(!b){const res=await fetch(url,{signal:stop.signal,credentials:'omit',referrerPolicy:'no-referrer',cache:WEBR.has(url)?'no-cache':'default'});if(!res.ok)throw Error(`The site answered with error ${res.status}`);ct=(res.headers.get('content-type')||'').toLowerCase();
-      /* the time limit starts again with every piece that arrives */const L=[],rd=res.body.getReader();for(let at=0;;){const{done,value}=await rd.read();if(done)break;L.push(value);S.got=(S.got||0)+value.length;wait();if(performance.now()-at>200){at=performance.now();webSay(id)}}b=new Blob(L,{type:ct})}
-    clearTimeout(late);R=await webParse(b,ct,url);if(R.key&&!had)webKeep(url,b)}
+  const o=await{image:pic,sound:snd,data:dat}[want]();if(o)return o;throw Error(`This is not ${WORD[want]} the app can read`)}
+const webSay=id=>{const n=node(id),t=els.get(id)?.querySelector('.sst'),S=WEBS.get(id);if(t&&n){const bad=S?.err||isAi(n)&&AIM.get(id)?.err,was=!t.textContent;t.textContent=S?.busy?(S.got>1e6?`Downloading… ${(S.got/1e6).toFixed(1)} MB`:'Downloading…'):bad||[webOf(n)&&n.fk&&n.file,webOf(n)?.note,isAi(n)&&AIM.get(id)?.ms&&Math.round(AIM.get(id).ms)+' ms'].filter(Boolean).join(', ');t.classList.toggle('bad',!S?.busy&&!!bad);if(was!==!t.textContent)requestAnimationFrame(drawWires)}};
+/* models are big, so the browser keeps the last 8 */
+const KEPT='procstudio.models',keptAt=k=>k.replace(/^file:/,'https://file.invalid/'),webKept=async k=>{try{return await(await(await caches.open(KEPT)).match(keptAt(k)))?.blob()}catch(e){}},webKeep=async(k,b)=>{try{const c=await caches.open(KEPT),url=keptAt(k);await c.delete(url);await c.put(url,new Response(b));for(const k of(await c.keys()).slice(0,-8))await c.delete(k)}catch(e){}};
+async function webGet(id){const n=node(id),key=n&&webKey(n),url=n?.url,want=n&&WANT[n.type];if(!key)return;let S=WEBS.get(id);if(S?.busy&&S.key===key)return;S?.stop?.abort();const stop=new AbortController();S={key,busy:true,stop,at:performance.now()};WEBS.set(id,S);webSay(id);let late=0,R=null;const wait=()=>{clearTimeout(late);late=setTimeout(()=>{S.slow=true;stop.abort()},30000)};wait();
+  try{if(want==='model'&&sdLink(url)){await sdFind(sdOf(url));clearTimeout(late);if(WEBS.get(id)===S&&node(id)===n){WEBS.delete(id);n.type='aisd';delete n.items;delete n.feed;webRebuild(n);commit()}return}
+    let b=n.txt!=null?new Blob([n.txt]):want==='model'&&!(url&&WEBR.has(key))?await webKept(url||n.fk):null;const had=!!b;if(!b&&!url)throw Error(`Open ${n.file||'the file'} again. This browser no longer has it`);if(!b){const res=await fetch(url,{signal:stop.signal,credentials:'omit',referrerPolicy:'no-referrer',cache:WEBR.has(key)?'no-cache':'default'});if(!res.ok)throw Error(`The site answered with error ${res.status}`);
+      /* the time limit starts again with every piece that arrives */const L=[],rd=res.body.getReader();for(let at=0;;){const{done,value}=await rd.read();if(done)break;L.push(value);S.got=(S.got||0)+value.length;wait();if(performance.now()-at>200){at=performance.now();webSay(id)}}b=new Blob(L,{type:res.headers.get('content-type')||''})}
+    clearTimeout(late);R=await webParse(b,want,url);if(R.key&&!had)webKeep(url,b)}
   catch(e){if(e instanceof TypeError)await new Promise(y=>setTimeout(y,60));S.err=S.slow?'The site took too long to answer':!(e instanceof TypeError)?e.message:performance.now()-CSPAT<2000?'This page is not allowed to download. It works in the app on its own page':navigator.onLine===false?'There is no internet connection':'The address is wrong, or this site does not let web apps download from it'}
   clearTimeout(late);S.busy=false;if(WEBS.get(id)!==S)return webDrop(R);
-  if(R){const was=WEBR.get(url);WEBR.delete(url);WEBR.set(url,R);if(was)setTimeout(webDrop,1000,was);const used=new Set(G.nodes.map(m=>m.url));for(const[u,x]of WEBR){if(WEBR.size<=16)break;if(!used.has(u)){webDrop(x);WEBR.delete(u)}}
-    for(const m of G.nodes)if(isWeb(m)&&m.url===url)webTake(m)}else webSay(id)}
+  if(R)webPut(key,R);else webSay(id)}
+function webPut(key,R){const was=WEBR.get(key);WEBR.delete(key);WEBR.set(key,R);if(was)setTimeout(webDrop,1000,was);const used=new Set(G.nodes.map(webKey));for(const[u,x]of WEBR){if(WEBR.size<=16)break;if(!used.has(u)){webDrop(x);WEBR.delete(u)}}
+  for(const m of G.nodes)if(webKey(m)===key)webTake(m)}
 /* puts what came back into a node. Only a change of shape builds it again; new numbers just move the values */
 function webTake(n){const r=webOf(n);if(!r)return;const I=inst.get(n.id),S=WEBS.get(n.id);if(S&&!S.busy)delete S.err;if(r.kind==='model')return aiTake(n);
-  if(webKind(n)===r.kind){if(r.kind==='image'){const t=els.get(n.id)?.querySelector('.itp');if(t){t.src=r.src;t.hidden=false}imgDirty=true;webSay(n.id);return}
-    if(r.kind==='data'&&I?.shape===webShape(n)){[I,...CPS.get(n.id)||[]].forEach(x=>x.put?.());webList(n);webSay(n.id);return}}
-  else{if(r.kind!=='data'||isAi(n))delete n.items;delete n.feed;delete n.flat;n.type=r.kind==='image'?'webpic':'web';if(r.kind==='image')delete n.web;else n.web=r.kind}
+  if(r.kind==='image'){const t=els.get(n.id)?.querySelector('.itp');if(t){const was=t.hidden;t.src=r.src;t.hidden=false;if(was)requestAnimationFrame(drawWires)}imgDirty=true;return webSay(n.id)}
+  if(r.kind==='data'&&I?.shape===webShape(n)){[I,...CPS.get(n.id)||[]].forEach(x=>x.put?.());webList(n);return webSay(n.id)}
   webRebuild(n)}
 function webRebuild(n){const has=new Set(outsOf(n).map(o=>o[0])),ins=new Set(paramsOf(n).map(p=>p.id));G.links.filter(l=>l.from.n===n.id&&!has.has(l.from.s)||l.to.n===n.id&&!ins.has(l.to.s)).forEach(rmLink);rebuildNode(n);refresh()}
 const webShape=n=>(n.items||[]).map(i=>i.id+':'+webWide(n,'v'+i.id)).join();
@@ -2389,39 +2410,66 @@ function webList(n){const L=els.get(n.id)?.querySelector('.wlist'),r=webOf(n),ai
   const K=all.map(p=>JSON.stringify(p)),off=k=>now.length>0&&!have.has(k),val=(p,k)=>off(k)?'missing':!now.length?'':webShow(ai?aiRead(n,p):webRead(r.data,p)),sig=K.map(k=>k+on.has(k)+off(k)).join(),was=L.hidden;L.hidden=!all.length;if(was!==L.hidden)requestAnimationFrame(drawWires);
   if(L._sig===sig){[...L.children].forEach((b,i)=>{b.lastChild.textContent=val(all[i],K[i])});return}L._sig=sig;const y=L.scrollTop;
   L.innerHTML=all.map((p,i)=>{const k=K[i],nm=ai?aiLabel(n,p):p.filter(x=>x!==null).map(x=>typeof x==='number'?x+1:x).join(' › ')||'Value';return`<button type="button" class="${on.has(k)?'on':''}${off(k)?' gone0':''}" aria-pressed="${on.has(k)}" data-w="${esc(k)}" title="${esc(nm)}"><span>${esc(nm)}</span><em>${esc(val(p,k))}</em></button>`}).join('');L.scrollTop=y}
-const WEBUI={html:n=>{const k=webKind(n),r=webOf(n);return`<input class="wurl" type="text" inputmode="url" spellcheck="false" autocomplete="off" aria-label="Address" placeholder="Address" value="${esc(n.url||'')}">${k==='image'?`<img class="itp" alt=""${r?.src?` src="${r.src}"`:' hidden'}>`:k==='sound'?'<canvas class="roll" aria-label="Sound"></canvas>':k==='data'||n.type==='webai'?'<div class="wlist"></div>':''}<button type="button" class="itb">Download</button><small class="sst" role="status"></small>`},
-  mount(el,n){const a=el.querySelector('.wurl'),L=el.querySelector('.wlist');const go=()=>{const u=webUrl(a.value);if(u===null){WEBS.get(n.id)?.stop?.abort();WEBS.set(n.id,{url:n.url,err:'This is not a web address'});return webSay(n.id)}if(u!==(n.url||'')){pushUndo();n.url=u;a.value=u;
-        if(n.items&&!isAi(n)){const has=new Set((webOf(n)?.paths||[]).map(p=>JSON.stringify(p)));if(webOf(n))n.items=n.items.filter(i=>has.has(JSON.stringify(i.path))||G.links.some(l=>l.from.n===n.id&&l.from.s==='v'+i.id))}commit()}
-      if(u)webGet(n.id);else{WEBS.get(n.id)?.stop?.abort();WEBS.delete(n.id);webSay(n.id)}};
+const OPENS={image:['image','image/*'],sound:['sound','audio/*,.wav,.mp3,.m4a,.ogg,.flac'],data:['data','.json,.geojson,.csv,.tsv,.txt,application/json,text/csv'],model:['model','.onnx,.ort']};
+const SRCUI={html:n=>{const k=wantOf(n),src=k==='image'&&(n.url?webOf(n)?.src:n.img);return`${k==='image'?`<img class="itp" alt=""${src?` src="${src}"`:' hidden'}>`:k==='sound'?'<canvas class="roll" aria-label="Sound"></canvas>':n.type==='aipic'||n.type==='aisd'?'':'<div class="wlist" hidden></div>'}${k==='model'?'<div class="two">':''}<input class="wurl" type="text" inputmode="url" spellcheck="false" autocomplete="off" aria-label="Link" placeholder="Link" value="${esc(n.url||'')}">${k==='model'?'<button type="button" class="prs" title="Choose a model" aria-label="Choose a model" aria-haspopup="menu"><svg viewBox="0 0 16 16"><path d="M1.5 3.5h4.2l1.6 2h7.2v7.5h-13z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></button></div>':`<button type="button" class="itb">Open ${OPENS[k][0]}</button>`}<input class="fin" type="file" accept="${OPENS[k][1]}" hidden><small class="sst" role="status"></small>`},
+  mount(el,n){const a=el.querySelector('.wurl'),L=el.querySelector('.wlist'),f=el.querySelector('.fin');const go=()=>{const u=webUrl(a.value);if(u===null){WEBS.get(n.id)?.stop?.abort();WEBS.set(n.id,{key:webKey(n),err:'This is not a web address'});return n.type==='aisd'?sdSay():webSay(n.id)}if(u!==(n.url||'')){pushUndo();WEBS.get(n.id)?.stop?.abort();WEBS.delete(n.id);const sd=n.type==='aisd';sdLeave(n);if(u){n.url=u;for(const k of['img','snd','fk','file','txt'])delete n[k]}else delete n.url;
+        if(n.type==='data'&&n.items&&webOf(n)){const has=new Set(webOf(n).paths.map(p=>JSON.stringify(p)));n.items=n.items.filter(i=>has.has(JSON.stringify(i.path))||G.links.some(l=>l.from.n===n.id&&l.from.s==='v'+i.id))}sd?webRebuild(n):rebuildNode(n);refresh();imgDirty=true;commit()}else if(u)webGet(n.id)};
     a.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter'){go();a.blur()}if(e.key==='Escape'){a.value=n.url||'';a.blur()}});a.addEventListener('change',()=>{if(webUrl(a.value)!==(n.url||''))go()});
-    /* leaving the address field by pressing the button has already started the download */
-    el.querySelector('.itb').addEventListener('click',go);
+    const pb=el.querySelector('.prs');pb?pb.addEventListener('click',()=>openPresets(pb,[['Select file',''],...Object.entries(AIPRE).map(([k,x])=>[k,`<small>${x.d}, ${x.mb} MB</small>`])],k=>AIPRE[k]?aiPreset(n,k):f.click())):el.querySelector('.itb').addEventListener('click',()=>f.click());f.addEventListener('change',()=>{if(f.files[0])openFile(n,f.files[0]);f.value=''});
     if(L){webList(n);L.addEventListener('wheel',e=>{if(L.scrollHeight>L.clientHeight)e.stopPropagation()});L.addEventListener('click',e=>{const b=e.target.closest('[data-w]');if(!b)return;const p=JSON.parse(b.dataset.w),its=n.items||[],i=its.findIndex(x=>JSON.stringify(x.path)===b.dataset.w);pushUndo();
       n.items=i<0?[...its,{id:Math.max(0,...its.map(x=>x.id))+1,name:isAi(n)?aiName(n,p):webName(p),path:p}]:its.filter((_,j)=>j!==i);const y=L.scrollTop;webRebuild(n);if(isAi(n))aiTake(n);const M=els.get(n.id)?.querySelector('.wlist');if(M)M.scrollTop=y;commit()})}
-    if(webKind(n)==='sound')waveView(el.querySelector('.roll'),inst.get(n.id),webOf(n)?.buf);webSay(n.id)}};
-/* Every counts in seconds and Fetch starts a download when it turns on */
+    if(WANT[n.type]==='sound')waveView(el.querySelector('.roll'),inst.get(n.id),sndOf(n));webSay(n.id)}};
+const sndOf=n=>n.url?webOf(n)?.buf:SBUF.get(n.snd);
+/* models that are known to work, with the settings they need. Rain Princess, Mosaic and Candy are Fast Neural Style from the ONNX Model Zoo (Apache 2.0). Line Drawing is Informative Drawings by Chan, Durand and Isola (MIT), made into ONNX by rocca */
+const HF='https://huggingface.co/',aiPic1=(url,input,h,out,p)=>({type:'aipic',url:HF+url,feed:[{name:input,type:'float32',c:3,h,w:h,lay:'nchw'}],items:[{id:1,name:'Color',path:[out]}],p:{rng:'unit',orng:'unit',size:256,...p}}),
+  aiStyle=(name,rev)=>aiPic1(`onnxmodelzoo/${name}-9/resolve/${rev}/${name}-9.onnx`,'input1',224,'output1',{rng:'byte',orng:'byte'});
+const AIPRE={'Stable Diffusion':{d:'A new picture from words and a rough picture',mb:882,n:()=>({type:'aisd',url:SDURL,p:{}})},
+  'Line Drawing':{d:'Pencil lines',mb:17,n:()=>aiPic1('rocca/informative-drawings-line-art-onnx/resolve/d38eccbd448cdcd228fb81d708506e5e60b41ccb/model.onnx','input',0,'output')},
+  'Rain Princess':{d:'Bold brush strokes',mb:7,n:()=>aiStyle('rain-princess','205625e4c00565b6c0946814de6165116b271e58')},
+  'Mosaic':{d:'Stained glass',mb:7,n:()=>aiStyle('mosaic','9a267ba8540fba8fb12bc78f3770e0fd9c923c56')},
+  'Candy':{d:'Bright curls',mb:7,n:()=>aiStyle('candy','f24fcf558bd4564360f41cf3b5321975a33f962f')}};
+const aiDepth=()=>aiPic1('onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model_fp16.onnx','pixel_values',0,'predicted_depth',{rng:'imagenet',orng:'stretch',size:252});
+/* these are known to be slow on the processor, so they begin on the graphics card */
+const aiHeavy=url=>!!url&&[aiDepth,...Object.values(AIPRE).map(x=>x.n)].some(f=>f().url===url);
+/* puts one in a node. The first picture going in and the first picture coming out stay wired */
+function aiPreset(n,k){const x=AIPRE[k].n();if(x.url===n.url)return;pushUndo();WEBS.get(n.id)?.stop?.abort();WEBS.delete(n.id);
+  const pic=[...new Set(['color',...(n.feed||[]).flatMap((f,i)=>f.lay?['i'+(i+1)]:[])])],outs=n.type==='ai'?[]:sockList(n,'out').map(o=>o.id),li=G.links.find(l=>l.to.n===n.id&&pic.includes(l.to.s)),lo=G.links.filter(l=>l.from.n===n.id&&l.from.s===outs[0]),ends=[li&&{...li.from},lo.map(l=>({...l.to}))];
+  if(li)rmLink(li);lo.forEach(rmLink);sdLeave(n);aiSweep(n.id);for(const q of['fk','file','items','feed','flat'])delete n[q];const{p,...rest}=x;Object.assign(n,rest);Object.assign(n.p,p);webRebuild(n);
+  const sd=n.type==='aisd';if(ends[0])addLink(ends[0],{n:n.id,s:sd?'color':'i1'});for(const to of ends[1])addLink({n:n.id,s:sd?'color':'v1'},to);refresh();imgDirty=true;commit()}
+/* a file from this computer takes the place of a link */
+async function openFile(n,f,noUndo){const want=wantOf(n);if(want==='image')return loadImgFile(n,f,noUndo);if(want==='sound')return loadSndFile(n,f,noUndo);
+  try{const txt=want==='data'?await f.text():null;if(txt?.length>2e6)throw Error('This file is too big to keep in a project. A link to it works');const u=new Uint8Array(await f.arrayBuffer());let h=2166136261;for(let i=0;i<u.length;i+=1+(u.length>>18))h=Math.imul(h^u[i],16777619);
+    const R=await webParse(f,want),m=node(n.id);if(!m)return webDrop(R);if(!noUndo)pushUndo();WEBS.get(m.id)?.stop?.abort();WEBS.delete(m.id);delete m.url;m.fk='file:'+(h>>>0).toString(36)+u.length.toString(36);m.file=f.name;if(txt!=null)m.txt=txt;else webKeep(m.fk,f);if(m.type==='aisd'){sdLeave(m);webRebuild(m)}else rebuildNode(m);refresh();webPut(webKey(m),R);commit()}
+  catch(e){WEBS.set(n.id,{key:webKey(n),err:e.message});n.type==='aisd'?sdSay():webSay(n.id)}}
+/* starts the first download. After that, Every counts in seconds and Fetch starts one when it turns on */
 function webRun(n,R,I){const ev=probe(R,+n.p.every),gt=R.cs(+n.p.get),an=R.add(ctx.createAnalyser()),z=R.gain(0),b=new Float32Array(2048);an.fftSize=2048;gt.connect(an);an.connect(z);z.connect(ctx.destination);I.ap={...I.ap,every:ev.p,get:gt.offset};I.ins=I.ins||{};if(R.copy)return I;let was=null;
-  setTimeout(()=>{if(node(n.id)!==n||!n.url||RESTS.has(n.id))return;const r=webOf(n),S=WEBS.get(n.id);if(r){if(webKind(n)!==r.kind||r.kind==='model'&&!aiSame(n,r)||r.kind==='data'&&I.shape!==webShape(n))webTake(n)}else if(S?.url!==n.url)webGet(n.id)});
-  I.tick=()=>{if(paused||!n.url||RESTS.has(n.id))return;/* it was resting until now */if(!webOf(n)&&WEBS.get(n.id)?.url!==n.url)return webGet(n.id);an.getFloatTimeDomainData(b);let on=false;for(const v of b)if(v>.5){on=true;break}const s=isDriven(n.id,'every')?ev.val():+n.p.every,S=WEBS.get(n.id),go=on&&was===false||s>0&&performance.now()-(S?.at??-1e9)>=Math.max(1,s)*1000;was=on;if(go&&!S?.busy)webGet(n.id)};return I}
-const WEBP=[P('every','Every',0,3600,0,{curve:3,u:'s',mod:1,k:'flt'}),P('get','Fetch',0,1,0,{mod:1,k:'flt'})],ofSnd=(g,w,n)=>n.web==='sound';
+  setTimeout(()=>{if(node(n.id)!==n||!webKey(n)||RESTS.has(n.id))return;const r=webOf(n);if(r){if(r.kind==='model'&&!aiSame(n,r)||r.kind==='data'&&I.shape!==webShape(n))webTake(n)}else if(WEBS.get(n.id)?.key!==webKey(n))webGet(n.id)});
+  I.tick=()=>{if(paused||!webKey(n)||RESTS.has(n.id))return;/* it was resting until now */if(!webOf(n)&&WEBS.get(n.id)?.key!==webKey(n))return webGet(n.id);if(!n.url)return;an.getFloatTimeDomainData(b);let on=false;for(const v of b)if(v>.5){on=true;break}const s=isDriven(n.id,'every')?ev.val():+n.p.every,S=WEBS.get(n.id),go=on&&was===false||s>0&&performance.now()-(S?.at??-1e9)>=Math.max(1,s)*1000;was=on;if(go&&!S?.busy)webGet(n.id)};return I}
+const WEBP=[P('every','Every',0,3600,0,{curve:3,u:'s',mod:1,k:'flt',when:(v,w,n)=>!!n?.url}),P('get','Fetch',0,1,0,{mod:1,k:'flt',when:(v,w,n)=>!!n?.url})];
+DEFS.imgtex.params.push(...WEBP);DEFS.sfile.params.push(...WEBP);
 Object.assign(DEFS,{
-web:{name:'Web Request',cat:'Input',w:260,ui:WEBUI,outs:[],params:[P('gate','Gate',0,1,1,{mod:1,k:'flt',when:ofSnd}),P('speed','Speed',0.1,4,1,{log:1,u:'x',mod:1,k:'flt',when:ofSnd}),{...S('play','Play',['repeat','once'],'repeat'),when:ofSnd},...WEBP],
-  dyn:(its,n)=>({outs:n.web==='sound'?[['out','Audio','sig']]:n.web==='data'?its.map(i=>['v'+i.id,i.name,'flt']):[]}),
-  many(n,R,W){return this.build(n,R,W)},
-  build(n,R,W){if(n.web==='sound')return webRun(n,R,playSnd(n,R,W,webOf(n)?.buf));
-    const I={outs:{},shape:webShape(n)},puts=[];for(const it of n.items||[]){const w=webWide(n,'v'+it.id),C=Array.from({length:w+1},()=>R.cs(0)),val=c=>{const v=webVals(n,it);return Array.isArray(v)?v[Math.max(0,c-1)]??0:v};
+data:{name:'Data',cat:'Input',w:260,ui:SRCUI,outs:[],params:WEBP,
+  dyn:its=>({outs:its.map(i=>['v'+i.id,i.name,'flt'])}),
+  build(n,R){const I={outs:{},shape:webShape(n)},puts=[];for(const it of n.items||[]){const w=webWide(n,'v'+it.id),C=Array.from({length:w+1},()=>R.cs(0)),val=c=>{const v=webVals(n,it);return Array.isArray(v)?v[Math.max(0,c-1)]??0:v};
       if(w){const m=I.outs['v'+it.id]=R.add(ctx.createChannelMerger(w+1));C.forEach((x,c)=>x.connect(m,0,c))}else I.outs['v'+it.id]=C[0];C.forEach((x,c)=>{x.offset.value=val(c);let was=val(c);puts.push(()=>{const v=val(c);if(v===was)return;/* a place that is not in use has to say so exactly */if(v===NIL||was===NIL){x.offset.cancelScheduledValues(now());x.offset.setValueAtTime(v,now())}else smooth(x.offset,v);was=v})})}
-    I.put=()=>puts.forEach(f=>f());return webRun(n,R,I)}},
-webpic:{name:'Web Request',cat:'Input',w:260,ui:WEBUI,sink:1,hears:1,pic:1,outs:DEFS.imgtex.outs,params:[...DEFS.imgtex.params,...WEBP],glsl:DEFS.imgtex.glsl,build:(n,R)=>webRun(n,R,{outs:{color:R.cs(0),alpha:R.cs(0)}})}});
+    I.put=()=>puts.forEach(f=>f());return webRun(n,R,I)}}});
 ```
 
-**AI models** (`webai`, `webaip`):
+### `ai` and `aipic` — AI Model  (category: Analyze, width 260px)
+- One menu entry. The node's type is `aipic` while the model answers with a picture, `aisd` with Stable Diffusion (next section) and `ai` otherwise.
+- Flags: audio build; custom UI; reads its inputs like the other Analyze nodes (`percept`); `aipic` also shows the model's answer
+- Inputs: `i1`, `i2`, … one per input of the model (col or flt)
+- Outputs: `v<item id>` per picked value (flt), or per picture it answers with (col)
+- Params: `rng` Input Range, `size` Size, `orng` Output Range, `cols` Columns, `rows` Rows, `keep` Keep Order, `least` Threshold (section 14), and `every` and `get` as on Data
+- Menu description: Runs an AI model in the ONNX format, from a file or a link. It has the inputs and results the model was made with.
+- Source:
 ```js
 /* ---------- AI models ----------
-   A Web Request whose address holds a model in the ONNX format becomes that model: its inputs are the inputs of the node (n.feed) and what it answers can be picked from the list, like data. It is `webaip` while the answer is a picture and `webai` otherwise.
+   Takes models in the ONNX format. The inputs of the model become the inputs of the node (n.feed), and what it answers can be picked from the list, like data.
    ONNX Runtime Web does the work in a worker, so neither the sound nor the picture ever waits for it. It is the one thing the app gets from elsewhere, and only when there is a model. What goes into a model stays on this computer.
    AIM: node → its last answer. AIQ: the questions the worker has not answered yet */
-function aiWorker(){const V='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/',M=new Map();let ort=null,line=Promise.resolve();
+const AIORT='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
+function aiWorker(V){const M=new Map();let ort=null,line=Promise.resolve();
   const half=v=>{const f=new Float32Array([v]),x=new Int32Array(f.buffer)[0],s=x>>16&32768,e=(x>>23&255)-112,m=x&8388607;return e<=0?s:e>30?s|31744:s|e<<10|m>>13},whole=v=>{const e=v>>10&31,m=v&1023,s=v>>15?-1:1;return e?e===31?s*1e30:s*2**(e-15)*(1+m/1024):s*2**-14*m/1024};
   const KIND={float32:Float32Array,float64:Float64Array,float16:globalThis.Float16Array||Uint16Array,uint8:Uint8Array,int8:Int8Array,uint16:Uint16Array,int16:Int16Array,int32:Int32Array,uint32:Uint32Array,int64:BigInt64Array,uint64:BigUint64Array,bool:Uint8Array};
   const open=(b,ep)=>ort.InferenceSession.create(b,{executionProviders:[ep],logSeverityLevel:3});
@@ -2429,23 +2477,25 @@ function aiWorker(){const V='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1
     if(f.px){const{px,w,h,c:C,hwc}=f,lut=Array.from({length:3},(_,c)=>Array.from({length:256},(_,v)=>put(f.rng==='byte'?v:f.rng==='signed'?v/127.5-1:f.rng==='imagenet'?(v/255-[.485,.456,.406][c])/[.229,.224,.225][c]:v/255)));
       for(let y=0;y<h;y++)for(let x=0;x<w;x++){const s=((h-1-y)*w+x)*4,p=y*w+x;if(C===1)d[p]=lut[0][Math.round(.2126*px[s]+.7152*px[s+1]+.0722*px[s+2])];else for(let c=0;c<C;c++)d[hwc?p*C+c:c*w*h+p]=c<3?lut[c][px[s+c]]:put(f.rng==='byte'?255:1)}}
     else for(let i=0;i<d.length;i++)d[i]=put(f.v.length===1?f.v[0]:f.v[i]??0);return new ort.Tensor(f.type,d,f.shape)};
-  const job=async({op,key,buf,feeds})=>{if(op==='drop'){const S=M.get(key);M.delete(key);await S?.s.release();return{}}
+  const job=async({op,key,buf,feeds,only,card:first})=>{if(op==='drop'){const S=M.get(key);M.delete(key);await S?.s.release();return{}}
     if(!ort)try{const o=await import(V+'ort.webgpu.min.mjs');o.env.wasm.wasmPaths=V;o.env.wasm.numThreads=1;o.env.logLevel='error';ort=o}catch(e){throw Error('The part of the app that runs models could not be downloaded')}
-    if(op==='open'){const b=new Uint8Array(buf);let s;try{s=await open(b,'wasm')}catch(e){throw Error('This model could not be opened')}M.set(key,{s,b,n:0,t:0});return{ins:s.inputMetadata.map(x=>({name:x.name,type:x.type,shape:x.shape?[...x.shape]:[]})),outs:[...s.outputNames],most:Object.fromEntries(s.outputMetadata.map(x=>[x.name,x.shape?[...x.shape]:[]]))}}
-    const S=M.get(key);if(!S)throw Error('This model is no longer open');const F={};for(const k in feeds)F[k]=tensor(feeds[k]);const go=async s=>{const t0=performance.now(),r=await s.run(F),o={};for(const k in r){const t=r[k];if(!KIND[t.type])continue;const g=await t.getData();o[k]={d:t.type==='float16'&&g instanceof Uint16Array?Float32Array.from(g,whole):typeof g[0]==='bigint'?Float32Array.from(g,Number):g instanceof Float32Array?g.slice():Float32Array.from(g),s:[...t.dims]};t.dispose()}return{o,ms:performance.now()-t0}};
-    const A=await go(S.s);
-    /* a slow model tries the graphics card once and stays there if that is faster. The first run on it is always slow, so the second one counts */
-    if(S.b&&++S.n>1){S.t+=A.ms;if(S.n>3){const b=S.b;S.b=null;if(S.t/3>60&&navigator.gpu)try{const g=await open(b,'webgpu');await go(g);if((await go(g)).ms<S.t/3*.7){const w=S.s;S.s=g;await w.release()}else await g.release()}catch(e){}}}
+    if(op==='open'){const b=new Uint8Array(buf);let s=null,cpu=null;if(first&&navigator.gpu)try{s=await open(b,'webgpu');cpu=b}catch(e){}if(!s)try{s=await open(b,'wasm')}catch(e){throw Error('This model could not be opened')}M.set(key,{s,b:cpu?null:b,cpu,n:0,t:0});return{ins:s.inputMetadata.map(x=>({name:x.name,type:x.type,shape:x.shape?[...x.shape]:[]})),outs:[...s.outputNames],most:Object.fromEntries(s.outputMetadata.map(x=>[x.name,x.shape?[...x.shape]:[]]))}}
+    const S=M.get(key);if(!S)throw Error('This model is no longer open');const F={};for(const k in feeds)F[k]=tensor(feeds[k]);const go=async s=>{const t0=performance.now(),r=await s.run(F),o={};for(const k in r){const t=r[k];if(!KIND[t.type]||only&&k!==only){t.dispose();continue}const g=await t.getData();o[k]={d:t.type==='float16'&&g instanceof Uint16Array?Float32Array.from(g,whole):typeof g[0]==='bigint'?Float32Array.from(g,Number):g instanceof Float32Array?g.slice():Float32Array.from(g),s:[...t.dims]};t.dispose()}return{o,ms:performance.now()-t0}};
+    /* a model that began on the graphics card and fails there goes to the processor */
+    let A;try{A=await go(S.s)}catch(e){if(!S.cpu)throw e;S.s=await open(S.cpu,'wasm');A=await go(S.s)}S.cpu=null;
+    /* a slow model tries the graphics card once and stays there if that is faster: right after the first run if that took over 0.3 seconds, or else when the next three took over 60 ms on average. The first run on the card is always slow, so the second one counts. The answer goes out before the try */
+    const card=async ms=>{const b=S.b;S.b=null;if(ms>60&&navigator.gpu)try{const g=await open(b,'webgpu');await go(g);if((await go(g)).ms<ms*.7){const w=S.s;S.s=g;await w.release()}else await g.release()}catch(e){}};
+    if(S.b){if(++S.n>1)S.t+=A.ms;else if(A.ms>300)A.next=()=>card(A.ms);if(S.n>3)A.next=()=>card(S.t/3)}
     return A};
-  onmessage=e=>{line=line.then(()=>job(e.data)).then(r=>postMessage({id:e.data.id,...r},Object.values(r.o||{}).map(x=>x.d.buffer)),x=>postMessage({id:e.data.id,err:String(x?.message||x)}))}}
+  onmessage=e=>{line=line.then(()=>job(e.data)).then(({next,...r})=>{postMessage({id:e.data.id,...r},Object.values(r.o||{}).map(x=>x.d.buffer));return next?.()},x=>postMessage({id:e.data.id,err:String(x?.message||x)}))}}
 const AIM=new Map(),AIQ=new Map();let AIW=null,AIN=0;
 const aiSend=(m,tr=[])=>new Promise((y,x)=>{const fail=()=>{AIW=null;AIQ.forEach(q=>q.x(Error('This page is not allowed to run AI models. They run in the app on its own page')));AIQ.clear()};
-  if(!AIW){if(m.op==='drop')return y();try{AIW=new Worker(URL.createObjectURL(new Blob(['('+aiWorker+')()'],{type:'text/javascript'})),{type:'module'});AIW.onmessage=e=>{const q=AIQ.get(e.data.id);AIQ.delete(e.data.id);e.data.err?q?.x(Error(e.data.err)):q?.y(e.data)};AIW.onerror=fail}catch(e){fail();return x(Error('This browser cannot run AI models'))}}
+  if(!AIW){if(m.op==='drop')return y();try{AIW=new Worker(URL.createObjectURL(new Blob([`(${aiWorker})(${JSON.stringify(AIORT)})`],{type:'text/javascript'})),{type:'module'});AIW.onmessage=e=>{const q=AIQ.get(e.data.id);AIQ.delete(e.data.id);e.data.err?q?.x(Error(e.data.err)):q?.y(e.data)};AIW.onerror=fail}catch(e){fail();return x(Error('This browser cannot run AI models'))}}
   m.id=++AIN;AIQ.set(m.id,{y,x});AIW.postMessage(m,tr)});
 /* an input with a color for every pixel takes a picture. Every other one takes numbers */
 function aiFeed(x){const s=x.shape.map(v=>typeof v==='number'&&v>0?v:0),q=s.length===4&&s[0]<2?s.slice(1):s.length===3?s:[],ch=v=>v===1||v===3||v===4,big=(...v)=>v.every(v=>!v||v>=8),chw=q.length&&(ch(q[0])||!q[0]&&!ch(q[2]))&&big(q[1],q[2]),hwc=q.length&&!chw&&ch(q[2])&&big(q[0],q[1]);
   return{name:x.name,type:x.type,...(chw||hwc?{c:(chw?q[0]:q[2])||3,h:chw?q[1]:q[0],w:chw?q[2]:q[1],lay:(s.length===4?'n':'')+(chw?'chw':'hwc')}:{s:s.map(v=>v||1)})}}
-async function aiOpen(b){const key='m'+(++AIN),r=await aiSend({op:'open',key,buf:await b.arrayBuffer()});return{kind:'model',key,feed:r.ins.map(aiFeed),outs:r.outs,rows:Object.fromEntries(Object.entries(r.most).map(([k,s])=>{while(s.length>2&&s[0]===1)s.shift();return[k,s.length===2&&s[0]>1&&s[1]<=300?s[0]:0]})),note:b.size<1e5?Math.ceil(b.size/1e3)+' kB':(b.size/1e6).toFixed(1)+' MB'}}
+async function aiOpen(b,url){const key='m'+(++AIN),r=await aiSend({op:'open',key,buf:await b.arrayBuffer(),card:aiHeavy(url)});return{kind:'model',key,blob:b,feed:r.ins.map(aiFeed),outs:r.outs,rows:Object.fromEntries(Object.entries(r.most).map(([k,s])=>{while(s.length>2&&s[0]===1)s.shift();return[k,s.length===2&&s[0]>1&&s[1]<=300?s[0]:0]})),note:b.size<1e5?Math.ceil(b.size/1e3)+' kB':(b.size/1e6).toFixed(1)+' MB'}}
 const aiText=s=>capw(String(s).replace(/[<>&"']/g,'').replace(/[_\s]+/g,' ').trim()).slice(0,24)||'Value',aiSize=(n,f)=>f.lay?[f.w||f.h||n.p.size,f.h||f.w||n.p.size]:null,aiCount=f=>f.s.reduce((a,b)=>a*b,1);
 /* an input for a list takes a whole diamond, in order */
 const aiMany=(n,s)=>{const f=/^i\d+$/.test(s)&&n.feed?.[s.slice(1)-1];return!!f&&!f.lay&&aiCount(f)>1};
@@ -2471,38 +2521,207 @@ function aiKeep(n,M,tn){if(n.p.keep!=='on'){delete M.keep;return}const old=M.kee
   M.keep[k]=P.map((o,p)=>got[p]>=0?{v:now[got[p]],r:ids[got[p]],t:tn,miss:0}:o&&{...o,r:-1,miss:o.miss+1})}}
 /* some models name their columns in the name of the answer, like score_x_y */
 const aiName=(n,[k,c])=>{if(typeof c==='string')return{all:'All',max:'Largest',at:'Place of largest'}[c];const C=aiTab(n,k)?.C,q=k.split('_');return C===1?aiText(k):q.length===C?aiText(q[c]):aiText(k)+' '+(c+1)},aiLabel=(n,p)=>{const m=(n.items||[]).find(i=>i.path[0]===p[0]&&i.path[1]===p[1]),l=AIM.get(n.id)?.res?aiName(n,p):m?.name||aiText(p[0]);return typeof p[1]==='string'&&Object.keys(AIM.get(n.id)?.res||{}).length>1?aiText(p[0])+' › '+l:l};
-const aiWide=(n,it)=>{const w=n.type==='webaip'?0:it.path[1]==='all'?it.w||0:Math.min(n.p.rows||31,it.w||0);return w>1?w:0},aiVals=(n,it)=>{const v=aiRead(n,it.path),w=aiWide(n,it);return w?Array.from({length:w},(_,i)=>(Array.isArray(v)?v[i]:i?undefined:v)??NIL):Array.isArray(v)?v[0]??0:v};
+const aiWide=(n,it)=>{const w=n.type==='aipic'?0:it.path[1]==='all'?it.w||0:Math.min(n.p.rows||31,it.w||0);return w>1?w:0},aiVals=(n,it)=>{const v=aiRead(n,it.path),w=aiWide(n,it);return w?Array.from({length:w},(_,i)=>(Array.isArray(v)?v[i]:i?undefined:v)??NIL):Array.isArray(v)?v[0]??0:v};
 const aiSame=(n,r)=>isAi(n)&&JSON.stringify(n.feed)===JSON.stringify(r.feed)&&AIM.get(n.id)?.key===r.key;
 /* puts a model or its new answer into a node. Like with data, only a change of shape builds the node again */
-function aiTake(n){const r=webOf(n);if(r?.kind!=='model')return;let M=AIM.get(n.id),ch=false;if(!aiSame(n,r)){if(!isAi(n)||JSON.stringify(n.feed)!==JSON.stringify(r.feed)){ch=true;const had=isAi(n);delete n.web;n.feed=r.feed;if(!had){n.type='webai';delete n.items}else delete n.flat}aiSweep(n.id);AIM.set(n.id,M={key:r.key,rows:{},tex:{},v:0});n.items=n.items?.filter(i=>r.outs.includes(i.path[0]));if(!n.items?.length)delete n.items}
-  if(M.res){const pics=Object.keys(M.res).filter(k=>aiPic(M.res[k])),t=pics.length?'webaip':'webai',keep=t===n.type;if(!keep){n.type=t;delete n.items;ch=true}
-    if(t==='webaip'){if(pics.join('|')!==(n.items||[]).map(i=>i.path[0]).join('|')){n.items=pics.map((k,i)=>({id:i+1,name:pics.length>1?aiText(k):'Color',path:[k]}));ch=true}M.v++}
+function aiTake(n){const r=webOf(n);if(r?.kind!=='model')return;let M=AIM.get(n.id),ch=false;if(!aiSame(n,r)){if(JSON.stringify(n.feed)!==JSON.stringify(r.feed)){ch=true;n.feed=r.feed;delete n.flat}aiSweep(n.id);AIM.set(n.id,M={key:r.key,rows:{},tex:{},v:0});n.items=n.items?.filter(i=>r.outs.includes(i.path[0]));if(!n.items?.length)delete n.items}
+  if(M.res){const pics=Object.keys(M.res).filter(k=>aiPic(M.res[k])),t=pics.length?'aipic':'ai',keep=t===n.type;if(!keep){n.type=t;delete n.items;ch=true}
+    if(t==='aipic'){if(pics.join('|')!==(n.items||[]).map(i=>i.path[0]).join('|')){n.items=pics.map((k,i)=>({id:i+1,name:pics.length>1?aiText(k):'Color',path:[k]}));ch=true}M.v++}
     else{let flat=0;for(const k in M.res){const T=aiTab(n,k);/* a model can say it finds more things than it did this time */M.rows[k]=Math.max(M.rows[k]||0,Math.min(31,T.turn||n.p.cols?T.R:Math.max(T.R,r.rows[k]||0)));if(M.rows[k]<2&&T.C>3)flat=1}if(flat&&!n.flat){n.flat=1;ch=true}
       for(const i of n.items||[]){const T=aiTab(n,i.path[0]),w=!T?i.w:i.path[1]==='all'?Math.min(31,T.d.length):typeof i.path[1]==='string'?1:M.rows[i.path[0]];if(w!==i.w){i.w=w;ch=true}}}}
-  const I=inst.get(n.id);if(ch||n.type==='webai'&&I?.shape!==webShape(n)){webRebuild(n);commit();return}
+  const I=inst.get(n.id);if(ch||n.type==='ai'&&I?.shape!==webShape(n)){webRebuild(n);commit();return}
   [I,...CPS.get(n.id)||[]].forEach(x=>x?.put?.());const tn=performance.now();if(tn-(M.seen||0)>150){M.seen=tn;webList(n);webSay(n.id)}}
-function aiSweep(id){for(const[k,M]of AIM)if(id===true||k===id||id===undefined&&!isAi(node(k))){for(const t of Object.values(M.tex))gl?.deleteTexture(t.tex);AIM.delete(k)}}
+function aiSweep(id){for(const[k,M]of AIM)if(id===true||k===id||id===undefined&&!isAi(node(k))&&node(k)?.type!=='aisd'){for(const t of Object.values(M.tex))gl?.deleteTexture(t.tex);AIM.delete(k)}
+  sdUse()}
+const pinRead=(P,k,w,h)=>{const s=Math.max(w,h),T=percTarget(s);prepC(P,s,'out');paint(P,'out',T.fb,s,0,0,w,h);gl.bindFramebuffer(gl.FRAMEBUFFER,T.fb);const b=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,b);gl.bindFramebuffer(gl.FRAMEBUFFER,null);return b};
 /* asks the model again when what goes in has changed and it is done with the last question */
 function aiRun(n,E,tn){const r=webOf(n);if(r?.kind!=='model'||!gl)return;if(!aiSame(n,r))return aiTake(n);const M=AIM.get(n.id);if(M.busy||tn-(M.at||0)<33)return;const L=n.feed;if(L.some(f=>f.lay)&&!L.some((f,i)=>f.lay&&isDriven(n.id,'i'+(i+1))))return;
-  const pins=Object.entries(E.Ps),feeds={},px={},read=(P,k,w,h)=>{const s=Math.max(w,h),T=percTarget(s);prepC(P,s,'out');paint(P,'out',T.fb,s,0,0,w,h);gl.bindFramebuffer(gl.FRAMEBUFFER,T.fb);const b=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,b);gl.bindFramebuffer(gl.FRAMEBUFFER,null);return b};
+  const pins=Object.entries(E.Ps),feeds={},px={},read=pinRead;
   L.forEach((f,i)=>{const z=aiSize(n,f),id='i'+(i+1),mine=pins.filter(([k])=>k.split('/')[0]===id);if(!mine.length)return;
     if(z){const[w,h]=z.map(v=>Math.round(v)),b=px[id]=read(mine[0][1].P,'img',w,h),c=f.c;feeds[f.name]={type:f.type,px:b,w,h,c,hwc:f.lay.endsWith('hwc'),rng:/int8/.test(f.type)?'byte':n.p.rng,shape:[...(f.lay[0]==='n'?[1]:[]),...(f.lay.endsWith('chw')?[c,h,w]:[h,w,c])]}}
     else feeds[f.name]={type:f.type,shape:f.s,v:mine.map(([,Q])=>unpackF(read(Q.P,'val',1,1)))}});
   const lp=E.Ps.least,least=lp?unpackF(read(lp.P,'val',1,1)):0,sig=JSON.stringify([n.p.rng,least,Object.values(feeds).map(f=>[f.shape,f.v])]),old=M.px;if(sig===M.sig&&Object.keys(px).every(k=>{const a=px[k],b=old?.[k];if(b?.length!==a.length)return false;const x=new Uint32Array(a.buffer),y=new Uint32Array(b.buffer);for(let i=0;i<x.length;i++)if(x[i]!==y[i])return false;return true}))return;
-  M.sig=sig;M.px=px;M.least=least;M.busy=true;M.at=tn;aiSend({op:'run',key:M.key,feeds}).then(a=>{M.res=a.o;M.ms=a.ms;delete M.err},e=>{M.err='The model stopped with an error';console.warn('AI model:',e.message);if(/no longer open/.test(e.message))M.key=0}).then(()=>{M.busy=false;if(AIM.get(n.id)!==M)return;const m=node(n.id);if(!m)return;if(M.err){M.seen=0;webSay(n.id)}else{aiKeep(m,M,performance.now());aiTake(m)}})}
+  M.sig=sig;M.px=px;M.feeds=feeds;M.least=least;M.busy=true;M.at=tn;aiSend({op:'run',key:M.key,feeds}).then(a=>{M.res=a.o;M.ms=a.ms;delete M.err},e=>{M.err='The model stopped with an error';console.warn('AI model:',e.message);if(/no longer open/.test(e.message))M.key=0}).then(()=>{M.busy=false;if(AIM.get(n.id)!==M)return;const m=node(n.id);if(!m)return;if(M.err){M.seen=0;webSay(n.id)}else{aiKeep(m,M,performance.now());aiTake(m)}})}
 /* the answer as a picture, made once for each answer */
-function aiTex(id,i){const n=node(id),M=AIM.get(id),k=n?.items?.find(x=>x.id===i)?.path[0],t=M?.res?.[k],q=t&&aiPic(t);if(!q)return blackTex();const e=M.tex[i]??={tex:gl.createTexture()},key=M.v+n.p.orng;if(e.key===key)return e.tex;e.key=key;
+function aiTex(id,i){const n=node(id),M=AIM.get(id);if(n?.type==='aisd')return sdTex(M);const k=n?.items?.find(x=>x.id===i)?.path[0],t=M?.res?.[k],q=t&&aiPic(t);if(!q)return blackTex();const e=M.tex[i]??={tex:gl.createTexture()},key=M.v+n.p.orng;if(e.key===key)return e.tex;e.key=key;
   const{c,h,w,hwc}=q,N=w*h,F=zfmt(),fl=F.type===gl.FLOAT&&F.lin,o=fl?new Float32Array(N*4):new Uint8ClampedArray(N*4),g=n.p.orng;let lo=0,hi=1;if(g==='signed')lo=-1;else if(g==='byte')hi=255;else if(g==='stretch'){lo=1e30;hi=-1e30;for(const v of t.d){if(v<lo)lo=v;if(v>hi)hi=v}}
   const m=(fl?1:255)/(hi-lo||1),full=fl?1:255;for(let y=0;y<h;y++)for(let x=0;x<w;x++){const p=y*w+x,s=((h-1-y)*w+x)*4;for(let j=0;j<3;j++)o[s+j]=clamp((t.d[hwc?p*c+(c>2?j:0):(c>2?j*N:0)+p]-lo)*m,0,full);o[s+3]=full}
   gl.bindTexture(gl.TEXTURE_2D,e.tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,fl?gl.FLOAT:gl.UNSIGNED_BYTE,fl?o:new Uint8Array(o.buffer));texSet(gl.LINEAR);return e.tex}
-const aiHasRows=n=>n.type==='webai'&&(n.items||[]).some(i=>i.w>1&&i.path[1]!=='all');
-const AIP=(its,n)=>{const L=n.feed||[],one=L.filter(f=>f.lay).length<2;return[...L.map((f,i)=>f.lay?C('i'+(i+1),one?'Color':aiText(f.name),'#000000'):F('i'+(i+1),aiText(f.name),-10,10,0,{sym:1,curve:2})),{...S('rng','Input Range',['unit','signed','byte','imagenet'],'unit'),when:()=>L.some(f=>f.lay&&!/int8/.test(f.type))},P('size','Size',32,1024,256,{int:1,u:'int',when:()=>L.some(f=>f.lay&&!f.w&&!f.h)}),{...S('orng','Output Range',['stretch','unit','signed','byte'],'stretch'),when:()=>n.type==='webaip'},P('cols','Columns',0,100,0,{int:1,u:'int',when:v=>n.type==='webai'&&(n.flat||v('cols')>0)}),P('rows','Rows',1,31,31,{int:1,u:'int',when:()=>aiHasRows(n)}),{...S('keep','Keep Order',['off','on'],'off'),when:()=>aiHasRows(n)},F('least','Threshold',0,1,0,{when:v=>aiHasRows(n)&&v('keep')==='on'}),...WEBP]};
-const AIDEF={name:'Web Request',cat:'Input',w:260,ui:WEBUI,sink:1,outs:[],params:WEBP,percept:aiRun,own:1,pins:n=>Object.fromEntries((n.feed||[]).flatMap((f,i)=>{const s='i'+(i+1),w=f.lay?0:Math.min(aiCount(f),wIn(n.id,s));return w?Array.from({length:w},(_,k)=>[s+'/'+(k+1),'val']):[[s,f.lay?'img':'val']]}).concat(aiHasRows(n)&&n.p.keep==='on'?[['least','val']]:[])),
+const aiHasRows=n=>n.type==='ai'&&(n.items||[]).some(i=>i.w>1&&i.path[1]!=='all');
+const AIP=(its,n)=>{const L=n.feed||[],one=L.filter(f=>f.lay).length<2;return[...L.map((f,i)=>f.lay?C('i'+(i+1),one?'Color':aiText(f.name),'#000000'):F('i'+(i+1),aiText(f.name),-10,10,0,{sym:1,curve:2})),{...S('rng','Input Range',['unit','signed','byte','imagenet'],'unit'),when:()=>L.some(f=>f.lay&&!/int8/.test(f.type))},P('size','Size',32,1024,256,{int:1,u:'int',when:()=>L.some(f=>f.lay&&!f.w&&!f.h)}),{...S('orng','Output Range',['stretch','unit','signed','byte'],'stretch'),when:()=>n.type==='aipic'},P('cols','Columns',0,100,0,{int:1,u:'int',when:v=>n.type==='ai'&&(n.flat||v('cols')>0)}),P('rows','Rows',1,31,31,{int:1,u:'int',when:()=>aiHasRows(n)}),{...S('keep','Keep Order',['off','on'],'off'),when:()=>aiHasRows(n)},F('least','Threshold',0,1,0,{when:v=>aiHasRows(n)&&v('keep')==='on'}),...WEBP]};
+const AIDEF={name:'AI Model',cat:'Analyze',w:260,ui:SRCUI,sink:1,outs:[],params:WEBP,percept:aiRun,own:1,pins:n=>Object.fromEntries((n.feed||[]).flatMap((f,i)=>{const s='i'+(i+1),w=f.lay?0:Math.min(aiCount(f),wIn(n.id,s));return w?Array.from({length:w},(_,k)=>[s+'/'+(k+1),'val']):[[s,f.lay?'img':'val']]}).concat(aiHasRows(n)&&n.p.keep==='on'?[['least','val']]:[])),
   /* Rows and Columns change what the outputs carry */
   aiSet:n=>(id,v,init)=>{if(!init&&(id==='cols'||id==='rows'||id==='keep'))queueMicrotask(()=>{const M=AIM.get(n.id);if(M){delete M.keep;delete M.step}if(id==='cols'){if(M)M.rows={};n.items?.forEach(i=>delete i.w)}if(M?.res)aiTake(n)})}};
 Object.assign(DEFS,{
-webai:{...AIDEF,dyn:(its,n)=>({outs:its.map(i=>['v'+i.id,i.name,'flt']),params:AIP(its,n)}),build(n,R){const I=DEFS.web.build(n,R);I.set=AIDEF.aiSet(n);return I}},
-webaip:{...AIDEF,hears:1,pic:1,dyn:(its,n)=>({outs:its.map(i=>['v'+i.id,i.name,'col']),params:AIP(its,n)}),glsl:c=>Object.fromEntries((c.n.items||[]).map(i=>['v'+i.id,co(`texture2D(${c.mdl(i.id)},clamp(uv,0.,1.)).rgb`)])),build:(n,R)=>webRun(n,R,{outs:Object.fromEntries((n.items||[]).map(i=>['v'+i.id,R.cs(0)]))})}});
+ai:{...AIDEF,dyn:(its,n)=>({outs:its.map(i=>['v'+i.id,i.name,'flt']),params:AIP(its,n)}),build(n,R){const I=DEFS.data.build(n,R);I.set=AIDEF.aiSet(n);return I}},
+aipic:{...AIDEF,hears:1,pic:1,dyn:(its,n)=>({outs:its.map(i=>['v'+i.id,i.name,'col']),params:AIP(its,n)}),glsl:c=>Object.fromEntries((c.n.items||[]).map(i=>['v'+i.id,co(`texture2D(${c.mdl(i.id)},clamp(uv,0.,1.)).rgb`)])),build:(n,R)=>webRun(n,R,{outs:Object.fromEntries((n.items||[]).map(i=>['v'+i.id,R.cs(0)]))})}});
+```
+
+**Inside a model** (opened with a double-click, see section 14):
+```js
+/* ---------- inside a model ----------
+   A double-click on an AI Model shows its layers. They are read from the file itself and only shown, never changed, so none of it is in G. LOOK is what is open: {id: the node, L: its layers, at: the folds that are opened, view, sel, pk: the layer whose picture is shown} */
+let LOOK=null;
+/* the parts of an ONNX file (a protobuf message) that say how the layers are wired */
+function onnxRead(u){const pb=(i,b)=>{const o=[],vi=()=>{let r=0,m=1,x,s=i;do{x=u[i++];r+=(x&127)*m;m*=128}while(x>127&&i<b);if(i-s>9){r=0n;for(let j=i-1;j>=s;j--)r=r<<7n|BigInt(u[j]&127);r=Number(BigInt.asIntN(64,r))}return r};
+    while(i<b){const t=vi(),f=Math.floor(t/8),w=t%8;if(w===0)o.push([f,vi()]);else if(w===2){const l=vi();o.push([f,i,i+l]);i+=l}else if(w===1||w===5){const l=w===1?8:4;o.push([f,i,i+l]);i+=l}else throw Error('protobuf');if(i>b)throw Error('protobuf')}return o};
+  const T=new TextDecoder(),str=e=>T.decode(u.subarray(e[1],e[2])),all=(M,f)=>M.filter(e=>e[0]===f),sub=(M,f)=>{const e=M.find(e=>e[0]===f);return e?pb(e[1],e[2]):[]},one=(M,f)=>{const e=M.find(e=>e[0]===f);return e?str(e):''};
+  const ints=(M,f)=>all(M,f).flatMap(e=>{if(e.length<3)return[e[1]];const o=[];for(let i=e[1];i<e[2];){let r=0,m=1,x;do{x=u[i++];r+=(x&127)*m;m*=128}while(x>127);o.push(r)}return o});
+  const tens=e=>{const M=pb(e[1],e[2]);return{name:one(M,8),dims:ints(M,1)}},info=e=>{const M=pb(e[1],e[2]);return{name:one(M,1),shape:all(sub(sub(sub(M,2),1),2),1).map(d=>pb(d[1],d[2]).find(q=>q[0]===1)?.[1]||0)}};
+  const g=sub(pb(0,u.length),7),I=all(g,5).map(tens);
+  return{nodes:all(g,1).map(e=>{const M=pb(e[1],e[2]),at={};for(const a of all(M,5)){const A=pb(a[1],a[2]),i=ints(A,8),t=A.find(q=>q[0]===5);at[one(A,1)]=i.length?i:t?tens(t):A.find(q=>q[0]===3)?.[1]}return{ins:all(M,1).map(str),outs:all(M,2).map(str),op:one(M,4),at}}),init:I,ins:all(g,11).map(info),outs:all(g,12).map(info),shapes:all(g,13).map(info)}}
+const OPN={Conv:'Convolution',ConvTranspose:'Transposed Convolution',Gemm:'Fully Connected',MatMul:'Matrix Multiply',GlobalAveragePool:'Global Average',GlobalMaxPool:'Global Maximum',Relu:'ReLU',PRelu:'PReLU',LeakyRelu:'Leaky ReLU',ReduceMean:'Average',ReduceSum:'Sum',ReduceMax:'Maximum',Concat:'Join',Upsample:'Resize',Mul:'Multiply',Sub:'Subtract',Div:'Divide',Neg:'Negate',Pow:'Power',LRN:'Local Normalization'},opName=o=>OPN[o]||o.replace(/([a-z])([A-Z])/g,'$1 $2');
+/* what follows a layer and has nothing else to work with counts as a part of it. The ones in QUIET only change how the numbers are stored */
+const PARTOF=new Set('Relu,PRelu,LeakyRelu,Clip,Sigmoid,HardSigmoid,HardSwish,Elu,Selu,Celu,Gelu,FastGelu,QuickGelu,Tanh,Softplus,Softsign,Mish,Swish,BatchNormalization,InstanceNormalization,GroupNormalization'.split(',')),QUIET=new Set('Identity,Cast,QuantizeLinear,DequantizeLinear,Reshape,Transpose,Squeeze,Unsqueeze,Flatten,Dropout'.split(','));
+/* the layers in the order they run. Everything that does not depend on the inputs, like the learned numbers, is left out and only counted */
+function aiLayers(u){const g=onnxRead(u),W=new Map(),dims=new Map(),L=[],from=new Map(),use=new Map(),live=[],mul=d=>d.reduce((a,b)=>a*b,1),shape=new Map([...g.shapes,...g.ins,...g.outs].filter(x=>x.shape.length&&x.shape.every(v=>v>0)).map(x=>[x.name,x.shape]));
+  for(const t of g.init){W.set(t.name,mul(t.dims));dims.set(t.name,t.dims)}
+  const add=l=>{L.push({then:[],ins:[],w:0,...l,shape:shape.get(l.pic)});return L.length-1};for(const i of g.ins)if(!W.has(i.name))from.set(i.name,add({t:'Input',name:i.name,io:1,out:i.name,pic:i.name}));
+  for(const n of g.nodes){const li=[...new Set(n.ins.filter(i=>i&&!W.has(i)))];if(!li.length||n.op==='Shape'||n.op==='Size'){const t=n.at.value,c=li.length?0:t?.dims?mul(t.dims):n.ins.reduce((a,i)=>a+(W.get(i)||0),0);for(const o of n.outs){W.set(o,c);const d=t?.dims||dims.get(n.ins[0]);if(d)dims.set(o,d)}continue}live.push({...n,li});for(const i of li)use.set(i,(use.get(i)||0)+1)}
+  for(const o of g.outs)use.set(o.name,(use.get(o.name)||0)+1);
+  for(const n of live){const src=n.li.map(i=>from.get(i)).filter(i=>i!=null),w=/Conv|Gemm|MatMul|Norm|PRelu|LSTM|GRU|^(Add|Sub|Mul|Div)$/.test(n.op)?n.ins.reduce((a,i)=>a+(W.get(i)||0),0):0,p=L[src[0]],quiet=QUIET.has(n.op);
+    if(n.li.length===1&&p&&!p.io&&p.out===n.li[0]&&use.get(p.out)===1&&(quiet||PARTOF.has(n.op)||['Add','Sub','Mul','Div'].includes(n.op))){p.out=n.outs[0];p.w+=w;if(!quiet){p.pic=p.out;p.shape=shape.get(p.pic);if(PARTOF.has(n.op))p.then.push(opName(n.op))}from.set(n.outs[0],src[0]);continue}
+    const d=dims.get(n.ins[1]),grp=n.at.group>1,i=add({t:n.op==='Conv'&&grp?d&&d[1]>1?'Grouped Convolution':'Depthwise Convolution':n.op==='MatMul'&&n.li.length===1?'Fully Connected':opName(n.op),op:n.op,ins:[...new Set(src)],out:n.outs[0],pic:n.outs[0],w,k:n.at.kernel_shape||(/^Conv/.test(n.op)&&d?d.slice(2):null),step:n.at.strides?.[0]>1?n.at.strides[0]:0});for(const o of n.outs)from.set(o,i)}
+  for(const o of g.outs)if(from.has(o.name))add({t:'Output',name:o.name,io:2,ins:[from.get(o.name)],pic:o.name});
+  L.forEach((l,i)=>l.sig=[l.t,l.k,l.step,l.then,l.io?i:'',l.ins.map(j=>i-j>30?'far':i-j)].join('|'));return L}
+/* what one level shows. In a long model, a run of layers that comes several times in a row is one box, {a, b: its layers, r: how many times, p: how many layers each time} */
+function aiBoxes(L,{a,b,r=1,p}){const each=(q,k)=>Array.from({length:q},k);if(r>1)return r*p>60?each(r,(_,i)=>({a:a+i*p,b:a+(i+1)*p,r:1,part:i+1})):each(b-a,(_,i)=>({a:a+i,b:a+i+1}));if(b-a<=16)return each(b-a,(_,i)=>({a:a+i,b:a+i+1}));
+  const best=i=>{let B=null;for(let p=1;p<=60&&i+2*p<=b;p++){let r=1;for(let ok=true;ok&&i+(r+1)*p<=b;){for(let j=i+r*p;j<i+(r+1)*p&&ok;j++)ok=L[j].sig===L[j-p].sig&&!L[j].io;if(ok)r++}if(r>1&&r*p>3&&!(B&&B.b-B.a>=r*p))B={a:i,b:i+r*p,r,p}}return B},A=[],T=each(b-a,(_,i)=>best(a+i));
+  for(let i=a;i<b;){const B=T[i-a];if(B&&!T.slice(i-a+1,i-a+B.p).some(q=>q&&q.b-q.a>B.b-B.a)){A.push(B);i=B.b}else{A.push({a:i,b:i+1});i++}}return A}
+const bigNum=v=>Math.round(v).toLocaleString('en').replace(/,/g,' '),dimText=s=>{s=[...s];while(s.length>1&&s[0]===1)s.shift();return s.join(' × ')};
+const lookName=(L,x)=>{const l=L[x.a];if(x.b-x.a===1)return l.io?aiText(l.name):l.t;if(x.part)return'Part '+x.part;const T=[...new Set(L.slice(x.a,x.a+x.p).map(l=>l.t))];return`${x.r} × ${T.slice(0,3).join(', ')}${T.length>3?'…':''}`};
+function lookRows(L,x){const l=L[x.b-1],w=L.slice(x.a,x.b).reduce((a,l)=>a+l.w,0),one=x.b-x.a===1,o=[];if(!one)o.push(['Layers',x.b-x.a]);if(one&&l.k?.length)o.push(['Window',l.k.join(' × ')]);if(one&&l.step)o.push(['Step',l.step]);if(l.shape)o.push(['Size',dimText(l.shape)]);if(w)o.push(['Weights',bigNum(w)]);if(one&&l.then.length)o.push(['Then',l.then.join(', ')]);return o}
+const lookCol=(L,x)=>{const l=L[x.a];return x.b-x.a>1?CATS.Utilities:l.io?CATS[l.io===1?'Input':'Output']:/Conv|Gemm|MatMul/.test(l.op)?CATS.Texture:/Pool|Resize|Upsample|Pad|Slice|DepthToSpace|SpaceToDepth/.test(l.op)?CATS.Transform:CATS.Math};
+/* a line with straight parts and round corners */
+const cornered=P=>{let d=`M${P[0]}`;for(let i=1;i<P.length-1;i++){const[a,b,c]=[P[i-1],P[i],P[i+1]],t=(p,q)=>{const l=Math.hypot(p[0]-q[0],p[1]-q[1])||1,k=Math.min(10,l/2)/l;return[q[0]+(p[0]-q[0])*k,q[1]+(p[1]-q[1])*k].map(v=>+v.toFixed(1))};d+=` L${t(a,b)} Q${b} ${t(c,b)}`}return d+` L${P.at(-1)}`};
+/* draws one level: columns from left to right in the order the layers run, cut into rows that fit the shape of the screen */
+function lookDraw(){const K=LOOK,L=K.L,lv=K.at.at(-1),X=aiBoxes(L,lv),of=new Map(),inner=lv.a>0||lv.b<L.length;X.forEach(x=>{for(let i=x.a;i<x.b;i++)of.set(i,x);x.in=new Set()});const gi={io:'Group Input',in:new Set()},go={io:'Group Output',in:new Set()};
+  for(const x of X)for(let i=x.a;i<x.b;i++)for(const j of L[i].ins){const s=of.get(j)||gi;if(s!==x)x.in.add(s)}if(inner)L.forEach((l,i)=>{if(!of.has(i))for(const j of l.ins)if(of.has(j))go.in.add(of.get(j))});
+  const last=x=>x===go||!x.io&&L[x.a].io===2,N=[...(X.some(x=>x.in.has(gi))?[gi]:[]),...X,...(go.in.size?[go]:[])];K.N=N;
+  for(const x of N)x.c=Math.max(-1,...[...x.in].map(s=>s.c))+1;for(const x of N)if(x!==gi&&!x.in.size)x.c=0;const far=Math.max(...N.map(x=>x.c));if(go.in.size)go.c=far;
+  const w=K.el.firstChild;w.innerHTML='<svg class="lw"></svg>'+N.map((x,i)=>`<div class="node ly${x.b-x.a>1?' more':''}" data-k="${i}"${x.io?'':' tabindex="0" role="button"'}><h3 style="--c:${x.io?CATS.Utilities:lookCol(L,x)}"><span title="${esc(x.io||lookName(L,x))}"><b>${esc(x.io||lookName(L,x))}</b></span></h3><div class="body">${x.io?'':lookRows(L,x).map(([a,b])=>`<p><span>${a}</span><em title="${esc(b)}">${esc(b)}</em></p>`).join('')}</div>${last(x)?'':'<i class="sock"></i>'}${[...x.in].map(()=>'<i class="sock in"></i>').join('')}</div>`).join('');
+  N.forEach((x,i)=>{x.el=w.children[i+1];const n=x.in.size;x.h=Math.max(x.el.offsetHeight,38+n*16)});
+  const cols=[];for(const x of N)(cols[x.c]??=[]).push(x);const CW=256,NW=190,tall=c=>c.reduce((a,x)=>a+x.h+18,-18),W=K.el.clientWidth,H=K.el.clientHeight;let Q=cols.length,z0=0;
+  for(let q=Math.min(4,cols.length);q<=cols.length;q++){let h=0;for(let i=0;i<cols.length;i+=q)h+=Math.max(...cols.slice(i,i+q).map(tall))+80;const z=Math.min(W/(q*CW),H/h,.9);if(z>z0+1e-6){z0=z;Q=q}}
+  const E=N.flatMap(x=>[...x.in].map(s=>({s,x}))),R=Array.from({length:Math.ceil(cols.length/Q)},()=>({up:[],dn:0})),row=x=>Math.floor(x.c/Q);let side=0;
+  for(const e of E){const a=row(e.s),b=row(e.x);if(a===b){if(e.x.c-e.s.c>1){const U=R[a].up;let k=U.findIndex(q=>q.every(o=>o[1]<=e.s.c||o[0]>=e.x.c));if(k<0)k=U.push([])-1;U[k].push([e.s.c,e.x.c]);e.up=k}}else{e.d1=R[a].dn++;if(b-a>1){e.d2=R[b-1].dn++;e.m=side++}}}
+  let y=0;R.forEach((q,i)=>{q.y=y;const C=cols.slice(i*Q,(i+1)*Q),h=Math.max(...C.map(tall)),t=y+q.up.length*10+14;C.forEach((c,j)=>{for(const x of c)x.y0=[...x.in].reduce((a,s)=>a+(row(s)===i?s.y+s.h/2:t+h/2),0)/(x.in.size||1);c.sort((a,b)=>a.y0-b.y0);let v=t+(h-tall(c))/2;for(const x of c){x.x=j*CW;x.y=v;v+=x.h+18}});q.b=t+h+16;y=q.b+q.dn*8+16});
+  for(const x of N){x.el.style.cssText=`left:${x.x}px;top:${x.y}px;height:${x.h}px`;const S=[...x.in].sort((a,b)=>row(a)-row(b)||a.y-b.y),k=last(x)?0:1,so=x.el.querySelectorAll('.sock');x.at=new Map();x.oy=x.y+30+(x.h-30)/2;if(k)so[0].style.top=x.oy-x.y+'px';S.forEach((s,i)=>{const t=30+(i+.5)*(x.h-30)/S.length;x.at.set(s,x.y+t);so[i+k].style.top=t+'px'})}
+  w.firstChild.innerHTML=E.map((e,i)=>{const x1=e.s.x+NW,y1=e.s.oy,x2=e.x.x,y2=e.x.at.get(e.s),j=i%4*5,a=x1+18+j,b=x2-18-j,q=R[row(e.s)];if(e.d1==null)return`<path class="w" d="${e.up==null?bez(x1,y1,x2,y2):cornered([[x1,y1],[a,y1],[a,q.y+6+e.up*10],[b,q.y+6+e.up*10],[b,y2],[x2,y2]])}"/>`;
+    const g=q.b+e.d1*8,t=e.m==null?[]:[[-34-e.m*8,g],[-34-e.m*8,R[row(e.x)-1].b+e.d2*8]],h=t.length?t[1][1]:g;return`<path class="w" d="${cornered([[x1,y1],[a,y1],[a,g],...t,[b,h],[b,y2],[x2,y2]])}"/>`}).join('');
+  K.box=[Math.min(0,-34-side*8),0,Math.min(Q,cols.length)*CW-66,y];if(lv.view)K.view={...lv.view};else lookFit();lookView();lookPick(null);paintCrumbs()}
+function lookView(){const{x,y,z}=LOOK.view;LOOK.el.firstChild.style.transform=`translate(${x}px,${y}px) scale(${z})`;Object.assign(LOOK.el.style,{backgroundSize:24*z+'px '+24*z+'px',backgroundPosition:x+'px '+y+'px'})}
+function lookFit(){const K=LOOK,[a,b,c,d]=K.box,W=K.el.clientWidth,H=K.el.clientHeight,z=clamp(Math.min((W-60)/(c-a),(H-110)/(d-b)),.05,1);K.view={z,x:(W-(c-a)*z)/2-a*z,y:Math.max(50,(H-(d-b)*z)/2)-b*z}}
+function openModel(id){const n=node(id);if(!isAi(n)||!webKey(n))return;closeLook();const el=$('#look');el.hidden=false;el.innerHTML='<div class="lworld"></div><small class="lsay" role="status"></small><aside hidden></aside>';LOOK={id,el,view:{x:0,y:0,z:1},at:[],N:[]};document.body.classList.add('looking');SEL.clear();selL=null;paintSel();drawWires();if(!webOf(n)&&!WEBS.get(id)?.busy)webGet(id);paintCrumbs();lookTick()}
+function closeLook(){if(!LOOK)return;lookPick(null);LOOK.el.hidden=true;LOOK.el.innerHTML='';LOOK=null;document.body.classList.remove('looking');paintCrumbs()}
+/* i: how many folds stay open */
+function lookTo(i){const K=LOOK;if(i<0)return closeLook();if(K.at[i]===K.at.at(-1))return;K.at.length=i+1;lookDraw()}
+function lookInto(x){if(x?.b-x?.a>1){LOOK.at.at(-1).view={...LOOK.view};LOOK.at.push({...x,name:lookName(LOOK.L,x)});lookDraw()}}
+/* the picture a layer makes. The same model is opened a second time with that layer as an extra output, which only needs the name of the layer at the end of the file, and gets the same inputs as the node */
+function lookPick(x){const K=LOOK,old=K.pk;if(old?.key)aiSend({op:'drop',key:old.key}).catch(()=>{});K.pk=null;K.sel=x;K.N.forEach(q=>q.el?.classList.toggle('sel',q===x));const A=K.el.querySelector('aside');A.hidden=!x;if(!x)return;const l=K.L[x.b-1],pk=K.pk={name:l.pic,l};
+  A.innerHTML=`<h4>${esc(lookName(K.L,x))}</h4><canvas aria-label="The picture this layer makes"></canvas><small role="status"></small>`;A.querySelector('canvas').addEventListener('click',e=>{if(!pk.g)return;const c=e.currentTarget.getBoundingClientRect(),i=Math.floor((e.clientX-c.left)/c.width*pk.g.c)+pk.g.c*Math.floor((e.clientY-c.top)/c.height*pk.g.r);pk.one=pk.one!=null?null:i<pk.g.n?i:null;lookPaint()});
+  if(l.io===2)return lookTick();const T=new TextEncoder().encode(l.pic),vi=v=>{const o=[];while(v>127){o.push(v&127|128);v>>=7}o.push(v);return o},V=[10,...vi(T.length),...T],O=[98,...vi(V.length),...V],key='k'+(++AIN);
+  new Blob([K.r.blob,new Uint8Array([58,...vi(O.length),...O])]).arrayBuffer().then(buf=>aiSend({op:'open',key,buf})).then(()=>{if(LOOK?.pk!==pk)return aiSend({op:'drop',key}).catch(()=>{});pk.key=key;lookTick()},()=>{pk.err='This layer cannot be shown';lookSay()});lookTick()}
+function lookSay(){const K=LOOK,pk=K?.pk;if(!pk)return;const t=K.el.querySelector('aside small'),l=pk.l,n=node(K.id);t.textContent=pk.err||(pk.res?[dimText(pk.res.s),pk.one!=null?`Picture ${pk.one+1} of ${pk.g.all}`:pk.g?.all>pk.g?.n?`First ${pk.g.n} of ${pk.g.all} pictures`:''].filter(Boolean).join(', '):AIM.get(K.id)?.feeds?'Working…':'This model has not run yet')}
+/* each channel is a small picture of its own, from its lowest value in black to its highest in white */
+function lookPaint(){const pk=LOOK?.pk,t=pk?.res;if(!t)return;let s=[...t.s];while(s.length>1&&s[0]===1)s.shift();if(!s.length)s=[1];while(s.length>3)s.splice(0,2,s[0]*s[1]);const list=s.length===1;if(list){const n=s[0],w=n>32?Math.ceil(Math.sqrt(n)):n;s=[1,Math.ceil(n/w),w]}else if(s.length===2)s=[1,...s];
+  const hwc=!list&&t.s.length>3&&(s[0]===s[1]?s[1]!==s[2]:s[1]!==s[2]&&s[2]<Math.min(s[0],s[1])),[C,H,W]=hwc?[s[2],s[0],s[1]]:s,N=Math.min(C,64),one=pk.one!=null&&pk.one<N?pk.one:null,m=one!=null?1:N,c=Math.ceil(Math.sqrt(m*H/W))||1,r=Math.ceil(m/c),cv=LOOK.el.querySelector('aside canvas'),full=Math.round((cv.clientWidth||276)*dpr),k=full/(c*W),tw=full/c,th=Math.max(list?16*dpr:1,H*k);
+  pk.g={c,r,n:one!=null?1:N,all:C};cv.width=full;cv.height=Math.round(th*r);const g=cv.getContext('2d'),q=document.createElement('canvas');q.width=W;q.height=H;const qg=q.getContext('2d'),im=qg.createImageData(W,H),gap=m>1?dpr:0;g.imageSmoothingEnabled=k<1;
+  for(let i=0;i<m;i++){const ch=one??i;let lo=Infinity,hi=-Infinity;const at=p=>hwc?p*C+ch:ch*H*W+p;for(let p=0;p<H*W;p++){const v=t.d[at(p)];if(v<lo)lo=v;if(v>hi)hi=v}const f=hi>lo?255/(hi-lo):0;for(let p=0;p<H*W;p++){const v=(t.d[at(p)]-lo)*f||0;im.data[p*4]=im.data[p*4+1]=im.data[p*4+2]=v;im.data[p*4+3]=255}qg.putImageData(im,0,0);g.drawImage(q,(i%c)*tw,Math.floor(i/c)*th,tw-gap,th-gap)}lookSay()}
+function lookTick(){const K=LOOK;if(!K)return;const n=node(K.id);if(!isAi(n))return closeLook();const r=webOf(n),S=WEBS.get(n.id),say=K.el.querySelector('.lsay');
+  if(!r){say.textContent=S?.err||'Downloading…';return}
+  if(K.r!==r){K.r=r;K.L=null;K.at=[];if(K.pk)lookPick(null);r.layers??=r.blob.arrayBuffer().then(b=>aiLayers(new Uint8Array(b)));r.layers.then(L=>{if(LOOK!==K||K.r!==r)return;if(!L.some(l=>!l.io))throw 0;K.L=L;say.textContent='';K.at=[{a:0,b:L.length}];lookDraw()}).catch(e=>{if(e)console.warn(e);say.textContent='The layers of this model cannot be shown'});return}
+  const pk=K.pk,M=AIM.get(n.id);if(!pk)return;if(pk.l.io===2){const t=M?.res?.[pk.name];if(t&&t!==pk.res){pk.res=t;lookPaint()}return lookSay()}
+  if(pk.key&&!pk.busy&&!pk.err&&M?.feeds&&M.feeds!==pk.fed){pk.busy=true;pk.fed=M.feeds;aiSend({op:'run',key:pk.key,feeds:M.feeds,only:pk.name}).then(a=>{pk.res=a.o[pk.name];if(!pk.res)pk.err='This layer cannot be shown';else if(!pk.l.shape){pk.l.shape=pk.res.s}},()=>{pk.err='This layer cannot be shown'}).then(()=>{pk.busy=false;if(LOOK?.pk===pk){pk.err?lookSay():lookPaint();lookTick()}})}lookSay()}
+setInterval(()=>LOOK&&lookTick(),60);
+{const el=$('#look'),P=new Map();let tap={t:0},moved=0,gap=0;const zoom=(cx,cy,k)=>{const v=LOOK.view,b=el.getBoundingClientRect(),x=cx-b.left,y=cy-b.top,z=clamp(v.z*k,.05,2.5);v.x=x-(x-v.x)*z/v.z;v.y=y-(y-v.y)*z/v.z;v.z=z;lookView()},far=()=>{const[a,b]=[...P.values()];return Math.hypot(a[0]-b[0],a[1]-b[1])};
+  el.addEventListener('wheel',e=>{if(e.target.closest('aside'))return;e.preventDefault();if(!e.ctrlKey&&(e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY))){LOOK.view.x-=e.deltaX||e.deltaY;return lookView()}zoom(e.clientX,e.clientY,Math.exp(-e.deltaY*(e.ctrlKey?.01:.0015)))},{passive:false});
+  el.addEventListener('pointerdown',e=>{if(e.target.closest('aside'))return;P.set(e.pointerId,[e.clientX,e.clientY]);if(P.size===1)moved=0;else gap=far();try{el.setPointerCapture(e.pointerId)}catch(_){}});
+  el.addEventListener('pointermove',e=>{const o=P.get(e.pointerId);if(!o||!LOOK)return;const dx=e.clientX-o[0],dy=e.clientY-o[1];P.set(e.pointerId,[e.clientX,e.clientY]);moved+=Math.abs(dx)+Math.abs(dy);if(moved<4)return;LOOK.view.x+=dx/P.size;LOOK.view.y+=dy/P.size;if(P.size===2){const g=far(),[a,b]=[...P.values()];zoom((a[0]+b[0])/2,(a[1]+b[1])/2,g/(gap||g));gap=g}else lookView()});
+  const up=e=>{if(!P.delete(e.pointerId)||!LOOK||moved>=4||e.type!=='pointerup')return;const d=document.elementFromPoint(e.clientX,e.clientY)?.closest('#look .ly'),x=d&&LOOK.N[+d.dataset.k],t=performance.now();if(x&&!x.io&&tap.x===x&&t-tap.t<400&&x.b-x.a>1){tap={t:0};return lookInto(x)}tap={x,t};if(!x||x.io)lookPick(null);else if(LOOK.sel!==x)lookPick(x)};el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
+  el.addEventListener('contextmenu',e=>e.preventDefault());
+  /* while a model is open, the keys that change nodes rest */
+  addEventListener('keydown',e=>{if(!LOOK||e.target.closest?.('input,textarea,select'))return;const k=e.key.toLowerCase(),mod=e.metaKey||e.ctrlKey,x=LOOK.N[+document.activeElement?.dataset?.k];if(!mod&&k===' '||mod&&(k==='s'||k==='o')||!menu.hidden)return;if($('#hint').classList.contains('show')&&k==='escape')return;e.stopImmediatePropagation();if(mod)return;
+    if(k==='escape'&&LOOK.sel){e.preventDefault();lookPick(null)}else if(k==='escape'){e.preventDefault();lookTo(LOOK.at.length-2)}else if(k==='tab'&&!x){e.preventDefault();if(LOOK.sel?.b-LOOK.sel?.a>1)lookInto(LOOK.sel);else lookTo(LOOK.at.length-2)}else if(k==='home'&&LOOK.L){lookFit();lookView()}else if(k==='enter'&&x&&!x.io)LOOK.sel===x?lookInto(x):lookPick(x)},true);
+  for(const t of['copy','cut','paste'])addEventListener(t,e=>{if(LOOK)e.stopImmediatePropagation()},true)}
+```
+
+### `aisd` — AI Model with Stable Diffusion  (category: Analyze, width 260px)
+- The third type of AI Model. A new AI Model starts as this, with the link `SDURL`. A node also becomes `aisd` when its link is a Hugging Face page with Stable Diffusion in parts, and goes back to `ai` with another link or a file (`sdLeave`).
+- Flags: GLSL; custom UI; reads its inputs like the Analyze nodes (`percept`)
+- Inputs: `color` Color (col)
+- Outputs: `color` Color (col)
+- Params:
+  - `strength` Strength: 0 … 1, default 0.5, wireable (flt)
+  - `seed` Seed: 0 … 1000, default 0, wireable (flt)
+  - `psize` Size: menu 256, 320, 384, 512, default 384
+- Its words are in `n.txt`, like those of Text. "a glowing flower, black background" when nothing was typed.
+- How it behaves is in section 14. Source:
+```js
+/* ---------- Stable Diffusion in AI Model ----------
+   The link of a Hugging Face page that holds Stable Diffusion in parts, in the version that needs one step (SDXS), gives AI Model its third type, `aisd`. It takes words and a rough picture and answers with a new picture. One part reads the words, one draws in a small coded picture with four numbers for every 8 × 8 pixels, and one turns that into the picture.
+   The files are big, so they are downloaded only after a click, and the browser keeps them (SDB). A worker does the drawing for every node with the same link. The part for the words is large and rarely needed, so it gets a worker of its own that ends when the words are read.
+   SDS: link → what is known about it. st: '' or 'find' until it is looked up, 'none' without the files, 'load' while they download, 'have' with them. The last picture of a node is in AIM */
+/* the model a new AI Model starts with: SDXS-512-DreamShaper by IDKiro, made into ONNX by skillsafeai (CreativeML Open RAIL++-M) */
+const SDURL='https://huggingface.co/skillsafeai/sdxs-512-dreamshaper-onnx-webgpu/tree/b23bf8f4f809a0beb6d095bf52b5854e0b66caef';
+const SDB='procstudio.aiimage',SDF=['tokenizer/vocab.json','tokenizer/merges.txt','vae_decoder.onnx','text_encoder.onnx','unet.onnx'],SDS=new Map();
+const sdLink=u=>/^https:\/\/huggingface\.co\/([\w.-]+\/[\w.-]+)(?:\/tree\/([\w.-]+))?\/?$/.exec(u||''),sdOf=u=>{let S=SDS.get(u);if(!S)SDS.set(u,S={url:u,st:'',got:0,mb:0,err:'',words:new Map(),W:null,busy:false,last:0,at:0});return S};
+function sdWorker(V,U,B){let ort=null,unet=null,dec=null,size=0;const file=async f=>{const r=await(await caches.open(B)).match(U+f);if(!r)throw Error('The model is no longer in this browser');return r};
+  /* the files are made for pictures of 512. The size stands in the shapes of the inputs and outputs and in twelve small lists inside, so another one can be written over them */
+  const resize=(b,n)=>{if(n===64)return b;const dv=new DataView(b.buffer),h=n/2,q=n/4,L=[[[1,1024,640],[1,h*h,640]],[[1,32,32,640],[1,h,h,640]],[[1,256,1280],[1,q*q,1280]],[[1,16,16,1280],[1,q,q,1280]]],is=(i,a)=>a.every((v,j)=>dv.getUint32(i+j*8,true)===v&&dv.getUint32(i+j*8+4,true)===0);
+    const num=i=>{let r=0,m=1,c;do{c=b[i++];r+=(c&127)*m;m*=128}while(c>127);return[r,i]},walk=(i,e,at)=>{while(i<e){const[t,j]=num(i),f=t>>>3,w=t&7;if(w===2){const[l,k]=num(j),p=at+'.'+f;i=k+l;if((p==='.7.5'||p==='.7.1')&&l<400){for(let x=k;x+24<=i;x++)for(const[from,to]of L)if(x+from.length*8<=i&&is(x,from)){to.forEach((v,y)=>dv.setUint32(x+y*8,v,true));break}}else if(p==='.7'||/^\.7\.1[12](\.2(\.1(\.2(\.1)?)?)?)?$/.test(p))walk(k,i,p)}
+      else if(w===0){const[v,k]=num(j);if(f===1&&/^\.7\.1[12]\.2\.1\.2\.1$/.test(at)){if(v===64)b[j]=n;else if(v===512){b[j]=n*8&127|128;b[j+1]=n*8>>7}}i=k}else i=j+(w===5?4:8)}};walk(0,b.length,'');return b};
+  const open=async(f,n=64)=>ort.InferenceSession.create(resize(new Uint8Array(await(await file(f)).arrayBuffer()),n),{executionProviders:['webgpu'],logSeverityLevel:3}),one=async(s,...v)=>{const r=await s.run(Object.fromEntries(s.inputNames.map((k,i)=>[k,v[i]]))),t=r[s.outputNames[0]],d=(await t.getData()).slice();t.dispose();return d},T=(d,s,k='float32')=>new ort.Tensor(k,d,s);
+  const ready=async()=>{if(ort)return;const a=await navigator.gpu?.requestAdapter();if(!a?.features.has('shader-f16'))throw Error('This browser cannot run this model on the graphics card');let o;try{o=await import(V+'ort.webgpu.min.mjs')}catch(e){throw Error('The part of the app that runs models could not be downloaded')}o.env.wasm.wasmPaths=V;o.env.wasm.numThreads=1;o.env.logLevel='error';ort=o};
+  /* CLIP splits words into known pieces by joining the pair of letters that is highest in its list, again and again */
+  const pieces=async s=>{const vocab=await(await file('tokenizer/vocab.json')).json(),rank=new Map((await(await file('tokenizer/merges.txt')).text()).split('\n').slice(1).filter(Boolean).map((l,i)=>[l,i])),to=(a,n)=>Array.from({length:n},(_,i)=>a+i),bs=[...to(33,94),...to(161,12),...to(174,82)],B=new Map(bs.map(b=>[b,String.fromCharCode(b)]));for(let i=0,q=256;i<256;i++)if(!B.has(i))B.set(i,String.fromCharCode(q++));
+    const ids=[49406];for(const w of s.toLowerCase().match(/'s|'t|'re|'ve|'m|'ll|'d|\p{L}+|\p{N}|[^\s\p{L}\p{N}]+/gu)||[]){const p=[...new TextEncoder().encode(w)].map(b=>B.get(b));p[p.length-1]+='</w>';for(;;){let b=Infinity,k=-1;for(let i=0;i<p.length-1;i++){const r=rank.get(p[i]+' '+p[i+1])??Infinity;if(r<b){b=r;k=i}}if(k<0)break;p.splice(k,2,p[k]+p[k+1])}ids.push(...p.map(x=>vocab[x]??49407))}
+    return[...ids.slice(0,76),...Array(77).fill(49407)].slice(0,77)};
+  const noise=(n,len)=>{let a=Math.imul(n+1,2654435761)>>>0;const r=()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};return Float32Array.from({length:len},()=>Math.sqrt(-2*Math.log(1-r()))*Math.cos(2*Math.PI*r()))};
+  /* what the coded picture is for a color (red, green, blue, 1). Measured: it is right for 95% of it, and a fourth model is not needed */
+  const CODE=[[1.8,1.795,-.444,-.738],[1.508,3.821,-1.233,-2.51],[-3.53,2.216,.201,1.099],[-.49,1.657,-2.853,.998]];
+  const draw=async({rgb,emb,str,seed,n})=>{if(size!==n){size=0;await unet?.release();await dec?.release();unet=await open('unet.onnx',n);dec=await open('vae_decoder.onnx',n);size=n}const N=n*n,t0=performance.now(),x=new Float32Array(4*N),L=new Float32Array(4*N),D=new Float32Array(4*N),f=Math.floor(seed),m=(seed-f)*Math.PI/2,a=noise(f,4*N),b=m>0?noise(f+1,4*N):a;
+    for(let i=0;i<4*N;i++)x[i]=m>0?a[i]*Math.cos(m)+b[i]*Math.sin(m):a[i];
+    /* the picture is pushed into the noise the model starts from. Its overall color counts little, and each of the four layers gets the spread the model expects */
+    if(rgb){let all=0;for(let c=0;c<4;c++){const C=CODE[c];let s=0;for(let i=0;i<N;i++)s+=L[c*N+i]=C[0]*rgb[i]+C[1]*rgb[N+i]+C[2]*rgb[2*N+i]+C[3];s/=N;for(let i=0;i<N;i++){const v=L[c*N+i]-s;all+=v*v;D[c*N+i]=v+.07*s}}
+      const q=.7*(1-str)/Math.max(str,.01)/Math.max(Math.sqrt(all/4/N),.4);for(let c=0;c<4;c++){let u=0,v=0;for(let i=0;i<N;i++)u+=x[c*N+i]+=q*D[c*N+i];u/=N;for(let i=0;i<N;i++)v+=(x[c*N+i]-u)**2;v=Math.sqrt(v/N)||1;for(let i=0;i<N;i++)x[c*N+i]/=v}}
+    /* one step from step 999: take away the noise the model finds */
+    const S=14.614646911621094,A=1/Math.sqrt(S*S+1),e=await one(unet,T(x,[1,4,n,n]),T(new Float32Array([999]),[1]),T(emb,[1,77,768])),back=rgb?Math.max(0,1-2*str):0,z=x.map((v,i)=>{const y=(v-S*A*e[i])/A;return y+(L[i]-y)*back}),o=await one(dec,T(z,[1,4,n,n])),W=n*8,P=W*W,px=new Uint8ClampedArray(P*4);
+    for(let y=0;y<W;y++)for(let i=0;i<W;i++){const p=y*W+i,s=((W-1-y)*W+i)*4;for(let c=0;c<3;c++)px[s+c]=(o[c*P+p]/2+.5)*255;px[s+3]=255}return{px,w:W,ms:performance.now()-t0}};
+  let line=Promise.resolve();onmessage=({data:m})=>{line=line.then(async()=>{await ready();if(m.words==null)return draw(m);const s=await open('text_encoder.onnx');return{emb:await one(s,T(BigInt64Array.from(await pieces(m.words),BigInt),[1,77],'int64'))}}).then(r=>postMessage(r,[(r.px||r.emb).buffer]),e=>postMessage({err:String(e?.message||e)}))}}
+const sdNew=S=>{const w=new Worker(URL.createObjectURL(new Blob([`(${sdWorker})(${[AIORT,S.base,SDB].map(x=>JSON.stringify(x))})`],{type:'text/javascript'})),{type:'module'});return{end:()=>w.terminate(),ask:(m,tr=[])=>new Promise((y,x)=>{w.onmessage=e=>e.data.err?x(Error(e.data.err)):y(e.data);w.onerror=()=>x(Error('This page is not allowed to run AI models. They run in the app on its own page'));w.postMessage(m,tr)})}};
+const sdStop=S=>{S.W?.end();S.W=null;S.busy=false},sdUse=()=>{for(const S of SDS.values())if(S.W&&!G.nodes.some(n=>n.type==='aisd'&&n.url===S.url))sdStop(S)};
+const sdFail=(S,e)=>{console.warn('Stable Diffusion:',e.message);S.err=/^(This|The) /.test(e.message)?e.message:'The model stopped with an error';if(/no longer in this/.test(e.message)){S.st='none';S.got=0}sdSay()};
+const sdSay=()=>{for(const n of G.nodes){const el=n.type==='aisd'&&els.get(n.id);if(!el)continue;const S=sdOf(n.url),M=AIM.get(n.id),b=el.querySelector('.sdl'),t=el.querySelector('.sst'),was=b.hidden+!t.textContent,bad=WEBS.get(n.id)?.err||S.err;b.hidden=S.st!=='none';b.textContent=`Download ${S.mb} MB`;t.textContent=S.st==='load'?`Downloading… ${Math.round(S.got/1e6)} of ${S.mb} MB`:bad||(S.st!=='have'?'':M?.px?Math.round(M.ms)+' ms':'Starting…');t.classList.toggle('bad',!!bad&&S.st!=='load');if(was!==b.hidden+!t.textContent)requestAnimationFrame(drawWires)}};
+const sdHas=async f=>!!await(await caches.open(SDB)).match(f);
+/* asks the page which files it has, once. The answer is kept with the files, so later it works without internet */
+async function sdFind(S){if(S.st==='find')return S.wait;if(S.st)return;S.st='find';return S.wait=(async()=>{try{const c=await caches.open(SDB).catch(()=>{throw Error('This browser cannot keep the model')});let K=await(await c.match(S.url))?.json();
+    if(!K){const[,name,rev='main']=sdLink(S.url),r=await fetch(`https://huggingface.co/api/models/${name}/revision/${rev}?blobs=true`,{credentials:'omit',referrerPolicy:'no-referrer'});if(!r.ok)throw Error(`The site answered with error ${r.status}`);const d=await r.json(),has=new Map(d.siblings.map(x=>[x.rfilename,x.size]));if(SDF.some(f=>!(has.get(f)>0)))throw Error('This page has no model the app can run. The link of an .onnx file on it may work');
+      K={base:`https://huggingface.co/${name}/resolve/${d.sha}/`,files:SDF.map(f=>[f,has.get(f)])};await c.put(S.url,new Response(JSON.stringify(K)))}
+    S.base=K.base;S.files=K.files;S.mb=Math.round(K.files.reduce((a,f)=>a+f[1],0)/1e6);S.err='';S.st=(await Promise.all(K.files.map(f=>sdHas(S.base+f[0])))).every(Boolean)?'have':'none'}catch(e){S.st='';S.err=e instanceof TypeError?await sdNet():e.message;throw Error(S.err)}finally{sdSay()}})()}
+const sdNet=async()=>{await new Promise(y=>setTimeout(y,60));return performance.now()-CSPAT<2000?'This page is not allowed to download. It works in the app on its own page':navigator.onLine===false?'There is no internet connection':'The download did not work'};
+/* every file goes straight to the browser's own store, piece by piece, so it never sits in memory. A file that is there already is not downloaded again */
+async function sdGet(S){if(S.st!=='none')return;S.st='load';S.err='';S.got=0;sdSay();let slow=false;try{const c=await caches.open(SDB);
+    for(const[f,size]of S.files){const u=S.base+f;if(await sdHas(u)){S.got+=size;continue}const from=S.got,stop=new AbortController();let late=0,said=0;const wait=()=>{clearTimeout(late);late=setTimeout(()=>{slow=true;stop.abort()},30000)};wait();
+      try{const r=await fetch(u,{signal:stop.signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'});if(!r.ok)throw Error(`The site answered with error ${r.status}`);
+        await c.put(u,new Response(r.body.pipeThrough(new TransformStream({transform(p,k){S.got+=p.length;wait();if(performance.now()-said>250){said=performance.now();sdSay()}k.enqueue(p)}}))));if(S.got-from!==size){await c.delete(u);throw Error('The download was cut off')}}finally{clearTimeout(late)}}
+    S.st='have'}
+  catch(e){S.st='none';S.err=slow?'The site took too long to answer':e.name==='QuotaExceededError'?'There is not enough free space for the model':/^The /.test(e.message)?e.message:await sdNet()}sdSay()}
+/* back to an AI Model that opens one file */
+const sdLeave=n=>{if(n.type!=='aisd')return;n.type='ai';delete n.txt;AIM.delete(n.id)};
+/* draws again when the words, the picture or a setting changed and the last picture is done */
+function sdRun(n,E,tn){const S=sdOf(n.url);if(!gl||S.st!=='have'||S.err)return;let M=AIM.get(n.id);if(!M)AIM.set(n.id,M={tex:{},v:0});const w=wordsOf(n).trim();if(w!==M.w){M.wt=M.w==null?-1e9:tn;M.w=w}
+  const emb=S.words.get(w);if(!emb){if(S.read||tn-M.wt<700)return;S.read=true;const W=sdNew(S);W.ask({words:w}).then(r=>{S.words.set(w,r.emb);if(S.words.size>12)S.words.delete(S.words.keys().next().value)}).catch(e=>sdFail(S,e)).then(()=>{W.end();S.read=false});return}
+  /* with several nodes, the others get a turn first */
+  if(S.busy||S.read||tn-(M.at||0)<33||S.last===n.id&&tn-S.at<120&&G.nodes.some(m=>m!==n&&m.type==='aisd'&&m.url===n.url&&!m.mute))return;M.at=tn;
+  const val=k=>unpackF(pinRead(E.Ps[k].P,'val',1,1)),str=clamp(val('strength'),0,1),seed=clamp(val('seed'),0,1e6),c=+n.p.psize/8,z=c*4,px=isDriven(n.id,'color')?pinRead(E.Ps.color.P,'img',z,z):null,sig=[w,str,seed,c].join('|'),old=M.in;
+  if(sig===M.sig&&!px===!old&&(!px||new Uint32Array(px.buffer).every((v,i)=>v===old[i])))return;M.sig=sig;M.in=px&&new Uint32Array(px.buffer);
+  let rgb=null;if(px){const N=c*c;rgb=new Float32Array(3*N);for(let y=0;y<z;y++)for(let x=0;x<z;x++){const s=((z-1-y)*z+x)*4,p=(y>>2)*c+(x>>2);for(let j=0;j<3;j++)rgb[j*N+p]+=px[s+j]/4080}}
+  const W=S.W??=sdNew(S);S.busy=true;W.ask({rgb,emb,str,seed,n:c}).then(r=>{if(S.W!==W)return;S.busy=false;S.last=n.id;S.at=performance.now();if(AIM.get(n.id)!==M)return;M.px=r.px;M.size=r.w;M.ms=r.ms;M.v++;imgDirty=true;sdSay()},e=>{if(S.W===W){sdStop(S);sdFail(S,e)}})}
+function sdTex(M){if(!M?.px)return blackTex();const e=M.tex[0]??={tex:gl.createTexture()};if(e.key!==M.v){e.key=M.v;gl.bindTexture(gl.TEXTURE_2D,e.tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,M.size,M.size,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(M.px.buffer));texSet(gl.LINEAR)}return e.tex}
+const SDUI={html:n=>TXTUI.html(n)+SRCUI.html(n)+'<button type="button" class="itb sdl" hidden></button>',mount(el,n){TXTUI.mount(el,n);SRCUI.mount(el,n);el.querySelector('.sdl').addEventListener('click',()=>sdGet(sdOf(n.url)));sdFind(sdOf(n.url)).catch(()=>{});sdSay()}};
+DEFS.aisd={name:'AI Model',cat:'Analyze',w:260,ui:SDUI,words:'a glowing flower, black background',outs:[['color','Color','col']],ins:[['color','Color','col']],params:[F('strength','Strength',0,1,0.5),F('seed','Seed',0,1000,0),S('psize','Size',['256','320','384','512'],'384')],percept:sdRun,own:1,pins:{color:'img',strength:'val',seed:'val'},
+  glsl:c=>({color:co(`texture2D(${c.mdl(0)},clamp(uv,0.,1.)).rgb`)})};
 ```
 
 ### `smooth` — Smooth
@@ -2710,14 +2929,15 @@ drum:()=>TB('Drum',{ins:[mi(1,'Type','Kick'),fr(2,'Gate',0,0,1),fr(3,'Pitch',1,0
 - Outputs: o4 `flt` Found; o5 `flt` X; o6 `flt` Y; o7 `flt` Size (only with Hands and Heads); o8 `flt` Factor (only with Person, which has none of the others)
 
 ```js
-vision:()=>{const m=(url,feed,out,cols,w,p)=>({type:'webai',url,feed,items:cols.map(([name,c],i)=>({id:i+1,name,path:[out,c],w})),p}),pic=(name,s,lay,type='float32')=>({name,type,c:3,h:s,w:s,lay}),num=(name,type='float32')=>({name,type,s:[1]}),pick=name=>({...MSW(0,0,['Hands','Heads','Body','Person']),label:name}),pts=[2,['Hands','Heads','Body']];
-  return TB('Computer Vision',{ins:[ci(1,'Color','#000000'),mi(2,'Find','Hands'),{...fr(3,'Threshold',0.4,0,1),when:pts}],outs:[{...fo(4,'Found'),when:pts},{...fo(5,'X'),when:pts},{...fo(6,'Y'),when:pts},{...fo(7,'Size'),when:[2,['Hands','Heads']]},{...fo(8,'Factor'),when:[2,['Person']]}]},{
+vision:()=>{const m=(url,feed,out,cols,w,p)=>({type:'ai',url,feed,items:cols.map(([name,c],i)=>({id:i+1,name,path:[out,c],w})),p}),pic=(name,s,lay,type='float32')=>({name,type,c:3,h:s,w:s,lay}),num=(name,type='float32')=>({name,type,s:[1]}),pick=name=>({...MSW(0,0,['Hands','Heads','Body','Person','Depth']),label:name}),pts=[2,['Hands','Heads','Body']];
+  return TB('Computer Vision',{ins:[ci(1,'Color','#000000'),mi(2,'Find','Hands'),{...fr(3,'Threshold',0.4,0,1),when:pts}],outs:[{...fo(4,'Found'),when:pts},{...fo(5,'X'),when:pts},{...fo(6,'Y'),when:pts},{...fo(7,'Size'),when:[2,['Hands','Heads']]},{...fo(8,'Factor'),when:[2,['Person','Depth']]}]},{
   h:{...m('https://raw.githubusercontent.com/PINTO0309/hand-gesture-recognition-using-onnx/e2deb2e024c855b2d7d875975c4ff3f636b6e83b/model/palm_detection/palm_detection_full_inf_post_192x192.onnx',[pic('input',192,'nchw')],'pdscore_boxx_boxy_boxsize_kp0x_kp0y_kp2x_kp2y',[['Score',0],['X',1],['Y',2],['Size',3]],31,{rows:4,keep:'on'}),label:'Hands'},
   f:{...m('https://huggingface.co/garavv/blazeface-onnx/resolve/a16bb9a2e4c9ce966518ef9b82beaa897dc71b28/blaze.onnx',[pic('image',128,'nchw'),num('conf_threshold'),num('max_detections','int64'),num('iou_threshold')],'selectedBoxes',[['Nose X',8],['Nose Y',9],['Left edge',1],['Right edge',3]],31,{rows:4,i3:4,i4:0.3,keep:'on'}),label:'Heads'},
   b:{...m('https://huggingface.co/Xenova/movenet-singlepose-lightning/resolve/ed0f314bb7356fd1dbf1e4f52c2d40791bf6534f/onnx/model.onnx',[pic('input',192,'nhwc','int32')],'output_0',[['Score',2],['X',1],['Y',0]],17,{rng:'byte'}),label:'Body'},
-  p:{type:'webaip',url:'https://huggingface.co/onnx-community/mediapipe_selfie_segmentation/resolve/be49485c8e027524be38591817fc5cd31bd9d00e/onnx/model.onnx',feed:[pic('pixel_values',256,'nchw')],items:[{id:1,name:'Color',path:['alphas']}],p:{orng:'unit'},label:'Person'},
+  p:{type:'aipic',url:'https://huggingface.co/onnx-community/mediapipe_selfie_segmentation/resolve/be49485c8e027524be38591817fc5cd31bd9d00e/onnx/model.onnx',feed:[pic('pixel_values',256,'nchw')],items:[{id:1,name:'Color',path:['alphas']}],p:{orng:'unit'},label:'Person'},
+  d:{...aiDepth(),label:'Depth'},
   is:op('greater than',{b:-1},'Is there a head?'),wd:op('subtract',{},'Width of head'),ss:pick('Score'),sx:pick('X'),sy:pick('Y'),sz:pick('Size'),sf:pick('Factor'),fd:op('greater than',{},'Over Threshold?'),up:op('subtract',{a:1},'Up is 1')},`
-  I.i1>h.i1 I.i1>f.i1 I.i1>b.i1 I.i1>p.i1 I.i3>f.i2 I.i3>h.least I.i2>ss.menu I.i2>sx.menu I.i2>sy.menu I.i2>sz.menu I.i2>sf.menu p.v1>sf.i4 f.v1>is.a f.v4>wd.a f.v3>wd.b
+  I.i1>h.i1 I.i1>f.i1 I.i1>b.i1 I.i1>p.i1 I.i1>d.i1 I.i3>f.i2 I.i3>h.least I.i2>ss.menu I.i2>sx.menu I.i2>sy.menu I.i2>sz.menu I.i2>sf.menu p.v1>sf.i4 d.v1>sf.i5 f.v1>is.a f.v4>wd.a f.v3>wd.b
   h.v1>ss.i1 is.value>ss.i2 b.v1>ss.i3 h.v2>sx.i1 f.v1>sx.i2 b.v2>sx.i3 h.v3>sy.i1 f.v2>sy.i2 b.v3>sy.i3 h.v4>sz.i1 wd.value>sz.i2
   ss.out>fd.a I.i3>fd.b sy.out>up.b fd.value>O.o4 sx.out>O.o5 up.value>O.o6 sz.out>O.o7 sf.out>O.o8`)},
 ```
@@ -2813,6 +3033,19 @@ vision:()=>{const m=(url,feed,out,cols,w,p)=>({type:'webai',url,feed,items:cols.
 - #14 `reroute`
 - #15 `reroute`
 - Links: IN.i4→#4.b, IN.i2→#5.a, #4.value→#5.b, #5.value→#6.a, #6.value→#7.a, #7.value→#8.a, #8.value→#9.a, #9.value→#10.a, #10.value→#11.a, #14.out→#11.b, #15.out→#12.a, #11.value→#12.b, #12.value→OUT.o5, IN.i3→#13.in, #13.out→#14.in, IN.i1→#15.in
+
+### `drawline` — Stroke
+
+A glowing piece of line from the last mouse position to this one, there only if the button was held in both. Used by the Neon Drawing example, not in the Add menu.
+
+```js
+drawline:()=>TB('Stroke',{ins:[fr(1,'X',0.5,0,1),fr(2,'Y',0.5,0,1),fr(3,'Button',0,0,1),fr(4,'Last X',0.5,0,1),fr(5,'Last Y',0.5,0,1),fr(6,'Last Button',0,0,1),fr(7,'Size',0.02,0.002,0.2,{curve:2})],outs:[fo(8,'Factor')]},{
+  c:{type:'coords'},dx:op('subtract',{},'Move X'),dy:op('subtract',{},'Move Y'),ax:op('subtract',{},'From last X'),ay:op('subtract',{},'From last Y'),px:op('multiply'),py:op('multiply'),p:op('add'),qx:op('multiply'),qy:op('multiply'),q:{...op('add'),items:[{id:1}],p:{op:'add',i1:1e-6}},al:op('divide'),cl:op('clamp 0 to 1',{},'How far along'),
+  mx:op('multiply'),my:op('multiply'),ex:op('subtract'),ey:op('subtract'),d:op('distance'),r:op('divide',{},'In sizes'),s:op('multiply'),g:op('exponent',{},'Glow'),n:op('multiply',{b:-1}),b:op('multiply',{},'Held twice'),o:op('multiply')},`
+  I.i1>dx.a I.i4>dx.b I.i2>dy.a I.i5>dy.b c.x>ax.a I.i4>ax.b c.y>ay.a I.i5>ay.b ax.value>px.a dx.value>px.b ay.value>py.a dy.value>py.b px.value>p.a py.value>p.b dx.value>qx.a dx.value>qx.b dy.value>qy.a dy.value>qy.b qx.value>q.a qy.value>q.b
+  p.value>al.a q.value>al.b al.value>cl.a cl.value>mx.a dx.value>mx.b cl.value>my.a dy.value>my.b ax.value>ex.a mx.value>ex.b ay.value>ey.a my.value>ey.b ex.value>d.a ey.value>d.b d.value>r.a I.i7>r.b r.value>s.a r.value>s.b s.value>n.a n.value>g.a
+  I.i3>b.a I.i6>b.b g.value>o.a b.value>o.b o.value>O.o8`)
+```
 
 ### `edge` — Soft Edge
 - Inputs: i1 `flt` Distance = 0 (-1…1); i2 `flt` Softness = 0.004 (0…0.2, curve 2)
@@ -3943,20 +4176,34 @@ hands:()=>EB({cam:{type:'camera'},vi:{type:'T:vision'},
   sh:{type:'T:shape',p:{i4:0.05,i8:0.12}},gl:op('multiply'),al:{...op('add'),alt:['a']},mx:{type:'math',p:{type:'color',op:'add',b:'#ffb03a'},label:'Glow'},im:{type:'imgout'}},`
   cam.color>vi.i1 vi.o5>qu.value qu.freq>os.freq vi.o4>en.gate en.value>lo.a vi.o6>lo.b os.out>so.a lo.value>so.b so.value>rv.in rv.out>out.in
   vi.o5>sh.i2 vi.o6>sh.i3 sh.o9>gl.a vi.o4>gl.b gl.value>al.a al.value>mx.fac cam.color>mx.a mx.value>im.color`,'im'),
-swap:()=>EB({cam:{type:'camera'},vi:{type:'T:vision',p:{i2:'Person'}},t:{type:'time',p:{speed:0.12}},no:{type:'noisetex',p:{scale:2,detail:6}},
-  co:{type:'ramp',stops:[{p:0.25,c:'#1b1147'},{p:0.45,c:'#7a2f8f'},{p:0.6,c:'#f0718a'},{p:0.8,c:'#ffd9a0'}]},mx:{type:'math',p:{type:'color',op:'mix'}},im:{type:'imgout'}},`
-  cam.color>vi.i1 t.t>no.w no.fac>co.fac co.color>mx.a cam.color>mx.b vi.o8>mx.fac mx.value>im.color`,'im'),
+
 ```
 
-### `swap` — Background Swap
-"An AI model finds you in the camera picture and puts moving clouds behind you."
+### `paint` — Living Painting
+"An AI model repaints the camera picture in bold brush strokes. Slow chords play, and the louder they get, the more of the painting shows."
 
-Factor of Computer Vision, set to Person, mixes the camera picture over a Noise Texture colored by a Color Ramp.
+AI Model runs Rain Princess, a Fast Neural Style model from the ONNX Model Zoo (Apache 2.0), on the camera picture. Piano Roll plays four slow chords through one Oscillator. Loudness of Audio Analyzer, read before the Reverb, is the Factor between the camera picture and the painting. It goes from about 0.2 between chords to 1.
 
 ```js
-swap:()=>EB({cam:{type:'camera'},vi:{type:'T:vision',p:{i2:'Person'}},t:{type:'time',p:{speed:0.12}},no:{type:'noisetex',p:{scale:2,detail:6}},
-  co:{type:'ramp',stops:[{p:0.25,c:'#1b1147'},{p:0.45,c:'#7a2f8f'},{p:0.6,c:'#f0718a'},{p:0.8,c:'#ffd9a0'}]},mx:{type:'math',p:{type:'color',op:'mix'}},im:{type:'imgout'}},`
-  cam.color>vi.i1 t.t>no.w no.fac>co.fac co.color>mx.a cam.color>mx.b vi.o8>mx.fac mx.value>im.color`,'im'),
+paint:()=>EB({cam:{type:'camera'},ai:AIPRE['Rain Princess'].n(),
+  ro:{type:'roll',p:{bpm:75,steps:32},items:[[[0,5],[8,5]],[[16,5],[24,5]],[[0,5]],[[8,5],[16,5]],[[0,5],[24,5]],[[8,5],[16,5],[24,5]]].map(on=>({on}))},qu:{type:'quant',p:{scale:'minor pentatonic',root:'D',oct:3,range:1}},
+  os:{type:'osc',p:{wave:'sawtooth'}},en:{type:'env',p:{attack:0.5,decay:0.3,sustain:0.8,release:0.9}},ch:op('multiply'),fi:{type:'filter',p:{type:'lowpass',cutoff:900}},rv:{type:'reverb',p:{size:3,mix:0.35}},out:{type:'output',p:{vol:0.3}},
+  an:{type:'T:analyzer',p:{i2:1.5}},mx:{type:'math',p:{type:'color',op:'mix'}},im:{type:'imgout'}},`
+  cam.color>ai.i1 ro.row>qu.value qu.freq>os.freq ro.gate>en.gate os.out>ch.a en.value>ch.b ch.value>fi.in fi.out>rv.in rv.out>out.in
+  fi.out>an.i1 an.o6>mx.fac cam.color>mx.a ai.v1>mx.b mx.value>im.color`,'im'),
+```
+
+### `neon` — Neon Drawing
+"Draw glowing strokes and an AI model turns them into a flower, over and over while you draw. Change its words to get something else."
+
+A Feedback Zone holds the drawing and where the mouse was a frame ago. The group Stroke adds a glowing piece of line from there to where the mouse is now, in a color that slowly changes. AI Model makes a picture from the drawing with Stable Diffusion, and Smooth fades from one picture to the next. While the button is held, the drawing itself is added on top, so the stroke is there before the next picture is. R clears the drawing.
+
+```js
+neon:()=>EB({m:{type:'mouse'},t:{type:'time',p:{speed:0.08},label:'Color changes'},fr:op('fraction'),rp:{type:'ramp',stops:[{p:0,c:'#19e01f'},{p:0.3,c:'#c8f01a'},{p:0.5,c:'#ffe21a'},{p:0.75,c:'#ff5a8a'},{p:1,c:'#19e01f'}]},
+  Z:{type:'fstart',items:[{id:1,name:'Drawing',k:'col'},{id:2,name:'X',k:'flt'},{id:3,name:'Y',k:'flt'},{id:4,name:'Button',k:'flt'}],pair:'E'},br:{type:'T:drawline'},mx:{type:'math',p:{type:'color',op:'mix'},label:'Draw'},E:{type:'fend',pair:'Z'},
+  ai:{type:'aisd',url:SDURL,txt:'glowing neon flower, translucent petals, black background'},sm:{type:'T:smooth',p:{i2:0.25}},sh:{type:'T:smooth',p:{i2:0.3},label:'While you draw'},ad:{type:'math',p:{type:'color',op:'add'}},im:{type:'imgout'}},`
+  t.t>fr.a fr.value>rp.fac rp.color>mx.b Z.v1>mx.a m.x>br.i1 m.y>br.i2 m.down>br.i3 Z.v2>br.i4 Z.v3>br.i5 Z.v4>br.i6 br.o8>mx.fac mx.value>E.n1 m.x>E.n2 m.y>E.n3 m.down>E.n4
+  E.v1>ai.color ai.color>sm.i1 sm.o3>ad.a E.v1>ad.b m.down>sh.i1 sh.o3>ad.fac ad.value>im.color`,'im'),
 ```
 
 ### `julia` — Julia Morph
@@ -4631,7 +4878,7 @@ function stringCore(sr){
 const SNDS=new Map([['asknot','data:audio/mpeg;base64,…']]),SBUF=new Map();
 const readSnd=async k=>{const u=SNDS.get(k);if(!u)return null;if(!SBUF.has(k))try{const b=atob(u.slice(u.indexOf(',')+1)),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);SBUF.set(k,await ctx.decodeAudioData(a.buffer))}catch(e){return null}return SBUF.get(k)};
 function loadSndFile(n,file,noUndo){const r=new FileReader();r.onload=async()=>{const u=r.result;let h=2166136261;for(let i=0;i<u.length;i+=1+(u.length>>16))h=Math.imul(h^u.charCodeAt(i),16777619);const k=(h>>>0).toString(36)+u.length.toString(36);SNDS.set(k,u);
-    if(!await readSnd(k)){SNDS.delete(k);return toast('That file could not be opened as a sound')}const m=node(n.id);if(!m)return;if(!noUndo)pushUndo();m.snd=k;rebuildNode(m);refresh();commit()};r.readAsDataURL(file)}
+    if(!await readSnd(k)){SNDS.delete(k);return toast('That file could not be opened as a sound')}const m=node(n.id);if(!m)return;if(!noUndo)pushUndo();m.snd=k;unlink(m);rebuildNode(m);refresh();commit()};r.readAsDataURL(file)}
 /* the shape of a sound, green up to where it is playing */
 function waveView(cv,I,B){const g=cv.getContext('2d');
     let was='',top=null,W=0;const peaks=()=>{W=cv.width;top=new Float32Array(W);if(!B)return;const x=B.getChannelData(0),s=x.length/W;let m=1e-6;for(let i=0;i<W;i++){let v=0;const e=Math.min(x.length,(i+1)*s);for(let j=Math.floor(i*s);j<e;j+=1+(s>>9))v=Math.max(v,Math.abs(x[j]));top[i]=v;m=Math.max(m,v)}for(let i=0;i<W;i++)top[i]/=m};
@@ -4641,9 +4888,6 @@ function waveView(cv,I,B){const g=cv.getContext('2d');
 function playSnd(n,R,W,B){if(!MATHOK)return{};
   const w=R.add(new AudioWorkletNode(ctx,'ps-sample',{numberOfInputs:W?2:0,numberOfOutputs:1,outputChannelCount:[W?W+1:Math.min(2,B?.numberOfChannels||1)]})),ins={};if(W)['gate','speed'].forEach((k,i)=>{(ins[k]=R.gain(1)).connect(w,0,i)});const I={at:-1,ins,ap:{gate:w.parameters.get('gate'),speed:w.parameters.get('speed')},outs:{out:w},set(id,v){if(id==='play')w.port.postMessage({loop:v!=='once'})},kill(){w.port.postMessage('__stop')}};
     if(B)w.port.postMessage({d:Array.from({length:Math.min(2,B.numberOfChannels)},(_,c)=>B.getChannelData(c))});w.port.onmessage=e=>{I.at=e.data};return I}
-const SFUI={html:()=>'<canvas class="roll" aria-label="Sound"></canvas><button type="button" class="itb">Open sound</button><input type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac" hidden>',
-  mount(el,n){const f=el.querySelector('input'),cv=el.querySelector('canvas'),I=inst.get(n.id),B=SBUF.get(n.snd);el.querySelector('.itb').addEventListener('click',()=>f.click());f.addEventListener('change',()=>{if(f.files[0])loadSndFile(n,f.files[0]);f.value=''});
-    waveView(cv,I,B)}};
 ```
 
 ### Spectrogram worklets
@@ -4798,7 +5042,7 @@ const MAC=/Mac|iPhone|iPad/.test(navigator.platform||navigator.userAgent),MOD=MA
 const helpShow=on=>{$('#hint').classList.toggle('show',on);$('[data-fab=help]').setAttribute('aria-expanded',on)};
 {const K=s=>s.split(/ ([/,]) /).map((x,i)=>i%2?`<i>${x==='/'?'or':''}</i>`:x.split(' ').map(k=>`<kbd>${k}</kbd>`).join('')).join(''),T=[
   ['Nodes',[['Shift A / Right-click','Add'],['X','Delete'],['Shift X','Delete, keep wires'],['M','Mute'],[MOD+' D / Shift D','Duplicate'],[`${MOD} C , ${MOD} X , ${MOD} V`,'Copy, cut, paste'],['F2 / Double-click','Rename'],[MOD+' G','Group'],[MOD+' Shift Click','Show a node\'s output'],['Tab / Double-click','Open or close a group']]],
-  ['Layout',[['L','Tidy'],['H','Collapse'],['Shift H / Ctrl H','Hide unused sockets'],['Home','Fit view'],['Double-click','Zoom into a Timeline or Piano Roll, and back'],['Shift Drag','Box select'],['Ctrl Drag','Cut wires'],[(MAC?'Option':'Alt')+' Drag','Add reroutes'],[MOD+' A','Select all']]],
+  ['Layout',[['L','Tidy'],['H','Collapse'],['Shift H / Ctrl H','Hide unused sockets'],['Drag down, then sideways','Change several values'],['Home','Fit view'],['Double-click','Zoom into a Timeline or Piano Roll, and back'],['Shift Drag','Box select'],['Ctrl Drag','Cut wires'],[(MAC?'Option':'Alt')+' Drag','Add reroutes'],[MOD+' A','Select all']]],
   ['Play',[['Space','Pause or play'],['R','Reset'],['A … K','Piano keys, once the Keyboard node is clicked'],['Z , X','Piano octave down, up']]],
   ['Project',[[MOD+' Z','Undo'],[MOD+' Shift Z','Redo'],[MOD+' S','Save'],[MOD+' Shift S','Save as'],[MOD+' O','Open']]]];
   $('#hint').innerHTML=T.map(([h,L])=>`<section><h4>${h}</h4>${L.map(([k,t])=>`<div><span>${t}</span><b>${K(k)}</b></div>`).join('')}</section>`).join('');
@@ -4858,7 +5102,7 @@ function whole(id,s,seen=new Set()){const n=node(id),key=id+'.'+s;if(!n||seen.ha
   if(n.type==='group'){const it=n.io?.ins.find(i=>'i'+i.id===s),g=G.nodes.find(x=>x.type==='gin'&&x.g===id);return!!it&&(it.mix?mixIn(n,it):it.all?!n.io.ins.some(i=>i.mix&&!mixIn(n,i)):!!g&&next(g.id,s))}if(n.type==='gout')return next(n.g,s);if(n.type==='reroute')return next(id);if(n.type==='menusw')return/^i\d/.test(s)&&next(id);
   if(n.type==='string')return!['release','pedal'].includes(s);if(n.type==='pan'&&s==='pan')return true;
   if(EACH.has(n.type)||['number','keyboard','pan','fstart','fend','rstart','rend'].includes(n.type))return false;return s==='in'&&sdesc(id,s,'i')?.k==='sig'}
-const EACH=new Set(['osc','noise','filter','delayline','env','math','quant','sfile','idxsw','web','random','timeline']),THRU=new Set(['reroute','gin','gout','menusw','number','keyboard','fstart','fend']);
+const EACH=new Set(['osc','noise','filter','delayline','env','math','quant','sfile','idxsw','random','timeline']),THRU=new Set(['reroute','gin','gout','menusw','number','keyboard','fstart','fend']);
 /* what the numbers of an Index Switch stand for: one per wire, or one per value where a wire carries several (c is its channel) */
 const slotsOf=n=>{const see=(WD.size||PD.size)&&node(n.id)===n;return itemsOf(n).flatMap(it=>{const w=see?wIn(n.id,'i'+it.id):0;return w?Array.from({length:w},(_,c)=>({it,c:c+1})):[{it,c:0}]})},packed=n=>n.type==='idxsw'&&slotsOf(n).some(s=>s.c),
   opens=(n,s)=>!n.mute&&(n.type==='join'&&!!foldsTo(n)||n.type==='math'&&s==='a'&&folds(n)||n.type==='idxsw'&&/^i\d/.test(s)||isAi(n)&&aiMany(n,s)),lastOf=n=>'i'+itemsOf(n).at(-1)?.id;
@@ -4866,7 +5110,7 @@ const linkTo=(id,s)=>G.links.find(l=>l.to.n===id&&l.to.s===s),wdIn=(id,s)=>{cons
 /* does it matter that this input gets several values? Dots, groups and zones pass them on, so there it depends on what follows. With `deep` a node that works on each value only counts when something after it uses the results, and a sound input counts too, since it plays them all. That is what decides whether an input is offered as a diamond */
 function uses(id,s,deep,seen=new Set()){const n=node(id),key=id+'.'+s;if(!n||seen.has(key))return false;seen.add(key);const d=s.slice(1);
   const next=(m,o)=>{const L=G.links.filter(l=>l.from.n===m&&(o==null||l.from.s===o));if(!L.length)return!deep||sockList(node(m),'out').some(x=>(o==null||x.id===o)&&x.k!=='col'&&!isPicture(m,x.id));return L.some(l=>uses(l.to.n,l.to.s,deep,seen)||deep&&sdesc(l.to.n,l.to.s,'i').k==='sig'&&tone(l.from.n,l.from.s))};
-  if(opens(n,s))return true;if(INZ.has('n'+id)||n.web==='data')return false;if(n.type==='join')return next(id);
+  if(opens(n,s))return true;if(INZ.has('n'+id)||n.type==='data')return false;if(n.type==='join')return next(id);
   if(n.mute&&canMute(n))return sockList(n,'out').some(o=>passSock(n,o)?.id===s&&next(id,o.id));
   if(n.type==='group'){const it=n.io?.ins.find(i=>'i'+i.id===s),g=G.nodes.find(x=>x.type==='gin'&&x.g===id);return!!it&&!mixIn(n,it)&&!!g&&next(g.id,s)}
   if(n.type==='gout')return next(n.g,s);if(n.type==='reroute')return next(id);if(n.type==='menusw')return/^i\d/.test(s)&&n.p.type!=='color'&&next(id);
@@ -4875,13 +5119,13 @@ function uses(id,s,deep,seen=new Set()){const n=node(id),key=id+'.'+s;if(!n||see
   return EACH.has(n.type)&&!(n.type==='math'&&n.p.type==='color')&&(!deep||next(id))}
 /* a sound, and not an on-off made from one */
 const tone=(id,s)=>{const n=node(id);return!!n&&!(n.type==='math'&&/ than$/.test(n.p.op))&&isSound(id,s)};
-function widths(){WD=new Map();PD=new Map();INZ=new Set();const q=G.nodes.filter(n=>n.type==='keyboard'||n.type==='roll'||n.type==='join'||n.type==='number'&&n.items?.length||n.web==='data'||n.type==='webai'||n.type==='rend'&&zoned(n)&&sendsAll(n)),R=G.links.filter(l=>endless(l.from.n));if(!q.length)return;
+function widths(){WD=new Map();PD=new Map();INZ=new Set();const q=G.nodes.filter(n=>n.type==='keyboard'||n.type==='roll'||n.type==='join'||n.type==='number'&&n.items?.length||n.type==='data'||n.type==='ai'||n.type==='rend'&&zoned(n)&&sendsAll(n)),R=G.links.filter(l=>endless(l.from.n));if(!q.length)return;
   for(const S of ZON.keys())if(node(S))for(const k of zoneVary(node(S),()=>true))INZ.add(k);
   const most=(n,L)=>Math.max(0,...L.map(s=>wdIn(n.id,s))),ins=n=>sockList(n,'in').map(i=>i.id);
   const calc=(n,o)=>{if(o.k==='col'||o.k==='menu'||INZ.has('n'+n.id))return 0;const s=o.id,d=s.slice(1);
     if(n.mute&&canMute(n)){const i=passSock(n,o);return i?wdIn(n.id,i.id):0}
     if(n.type==='keyboard')return s==='note'?0:isDriven(n.id,'freq')||isDriven(n.id,'gate')?31:s==='vel'?wdIn(n.id,'vel'):10;
-    if(n.type==='roll')return n.items.length;if(n.web==='data'||n.type==='webai')return webWide(n,s);
+    if(n.type==='roll')return n.items.length;if(n.type==='data'||n.type==='ai')return webWide(n,s);
     if(n.type==='rend')return zoned(n)&&allOf(n,s)?(v=>isFinite(v)?clamp(Math.round(v),1,31):31)(fixedNum(node(n.pair),'iters')):0;
     if(n.type==='join'){const l=G.links.find(l=>l.from.n===n.id);return l&&!foldsTo(n)&&uses(l.to.n,l.to.s)?Math.min(31,itemsOf(n).reduce((t,i)=>t+Math.max(1,wdIn(n.id,'i'+i.id)),0)):0}
     if(n.type==='fstart')return s==='dt'?0:Math.max(wdIn(n.id,'i'+d),wdIn(n.pair,'n'+d));
@@ -4899,7 +5143,7 @@ function widths(){WD=new Map();PD=new Map();INZ=new Set();const q=G.nodes.filter
     const near=ok=>Math.max(0,...ins(n).filter(i=>i!==s&&(!ok||ok(i))).map(i=>linkTo(id,i)).filter(l=>l&&!endless(l.from.n)).map(lw));
     if(n.type==='reroute')return far(id);if(n.type==='menusw')return n.p.type==='color'||s==='menu'?0:Math.max(near(),far(id));if(n.type==='gout')return far(n.g,s);if(n.type==='group'){const g=G.nodes.find(x=>x.type==='gin'&&x.g===id),it=n.io?.ins.find(i=>'i'+i.id===s);return!g||!it||mixIn(n,it)?0:far(g.id,s)}
     if(n.type==='string')return['release','pedal'].includes(s)?0:near(i=>!['release','pedal'].includes(i));if(n.type==='keyboard')return near(i=>['freq','gate','vel'].includes(i));
-    if(!EACH.has(n.type)||n.type==='idxsw'||n.web||n.type==='math'&&(n.p.type==='color'||folds(n)))return 0;return Math.max(near(),sockList(n,'out').some(o=>isSound(id,o.id))||endless(id)?0:far(id))};
+    if(!EACH.has(n.type)||n.type==='idxsw'||n.type==='math'&&(n.p.type==='color'||folds(n)))return 0;return Math.max(near(),sockList(n,'out').some(o=>isSound(id,o.id))||endless(id)?0:far(id))};
   const run=()=>{for(let k=0;q.length&&k<20000;k++){const n=q.shift();let ch=false;for(const o of sockList(n,'out')){const w=calc(n,o),key=n.id+'.'+o.id;if(w!==wdAll(n.id,o.id)){w?WD.set(key,w):WD.delete(key);ch=true}}if(!ch)continue;
     for(const l of G.links){if(l.from.n!==n.id)continue;const t=node(l.to.n);if(!t)continue;q.push(t);if(t.type==='group'){const i=G.nodes.find(x=>x.type==='gin'&&x.g===t.id);if(i)q.push(i)}else if(t.type==='gout'){const g=node(t.g);if(g)q.push(g)}else if(t.type==='fend'&&node(t.pair))q.push(node(t.pair))}
     if((n.type==='fstart'||n.type==='fend')&&node(n.pair))q.push(node(n.pair))}};
@@ -4930,7 +5174,7 @@ function readsOf(l,k,seen=new Set()){const w=pw(l),key=l.id+'/'+k;if(!w||!k||k>w
   if(n.type==='join'||n.type==='number'){let c=0;for(const i of n.type==='join'?itemsOf(n).map(i=>'i'+i.id):numIds(n)){const x=pwIn(n.id,i);if(k<=c+(x||1))return x?at(n.id,i,k-c):[];c+=x||1}return[]}
   if(n.type==='group'){const g=goutOf(n);return g?at(g.id,s):[]}if(n.type==='gin')return at(n.g,s);return[n.id,...(n.pair!=null?[n.pair]:[])].flatMap(id=>sockList(node(id),'in').filter(i=>laned(i)&&!(n.type==='math'&&i.id==='a'&&folds(n))).flatMap(i=>at(id,i.id)))}
 /* how many times a node does its job */
-const times=n=>INZ.has('n'+n.id)||n.mute&&canMute(n)||n.web==='data'?0:n.type==='pan'?wdIn(n.id,'pan'):EACH.has(n.type)?Math.max(0,...sockList(n,'out').map(o=>wdAll(n.id,o.id))):0;
+const times=n=>INZ.has('n'+n.id)||n.mute&&canMute(n)||n.type==='data'?0:n.type==='pan'?wdIn(n.id,'pan'):EACH.has(n.type)?Math.max(0,...sockList(n,'out').map(o=>wdAll(n.id,o.id))):0;
 const takes=l=>{const n=node(l.to.n);if(n&&opens(n,l.to.s))return true;if(n?.type==='join')return wdAll(n.id,'out')>0;if(!n||INZ.has('n'+n.id))return false;if(n.type==='group'){const it=n.io?.ins.find(i=>'i'+i.id===l.to.s);return!!it&&!mixIn(n,it)}
   if(n.type==='string')return!['release','pedal'].includes(l.to.s);if(n.mute&&canMute(n))return true;return(THRU.has(n.type)||times(n)>0)&&!['glide','steps','index','vary','wait','length','speed','dec'].includes(l.to.s)||times(n)>0};
 /* what goes into this wire: everything ('all'), the sounds mixed together ('mix'), or only the newest value ('one') */
@@ -5002,7 +5246,7 @@ function flat(){if(!G.nodes.some(n=>n.type==='join'))return G.links;const J=new 
   return G.links.flatMap(l=>J.has(l.from.n)?[]:J.has(l.to.n)?J.get(l.to.n).map(o=>({id:l.id,from:l.from,to:o.to,at:l.to})):l)}
 const withJoins=S=>G.nodes.filter(n=>n.type==='join'&&G.links.some(l=>l.from.n===n.id&&S.has(l.to.n))).map(n=>n.id);
 /* can this wire carry several values? Its source may still be loading */
-const SEVERAL=l=>lwp(l)>0||!!srcOf(l.to.n,l.to.s)&&['web','webai','group','rend'].includes(node(srcOf(l.to.n,l.to.s).from.n)?.type);
+const SEVERAL=l=>lwp(l)>0||!!srcOf(l.to.n,l.to.s)&&['data','ai','group','rend'].includes(node(srcOf(l.to.n,l.to.s).from.n)?.type);
 /* a join that lost its input goes, one with a single wire left becomes that wire, and each input has a join of its own */
 function tidyJoins(){for(const n of G.nodes.filter(n=>n.type==='join')){const L=itemsOf(n).map(i=>linkTo(n.id,'i'+i.id)).filter(Boolean),O=G.links.filter(l=>l.from.n===n.id);
     const keep=O.length&&L.length>1,tos=O.map(l=>({...l.to})),from=L.map(l=>({...l.from}));
@@ -5040,11 +5284,11 @@ function switchType(n){const t=itemsOf(n).some(i=>srcKind(n.id,'i'+i.id)==='col'
   if(n.type==='idxsw')for(const{id}of itemsOf(n)){const v=n.p['i'+id];if(v!=null&&(typeof v==='string')!==(t==='color'))n.p['i'+id]=t==='color'?greyHex(v):+lumHex(v).toFixed(3)}rebuildNode(n);return true}
 /* the input a Menu Switch passes on */
 const pickedIn=n=>{const its=itemsOf(n),v=menuVal(n,'menu');return'i'+(its.find(i=>i.name===v)||its[0])?.id};
-/* a Web Request rests while everything it leads to ends in a Menu Switch that has something else picked: it downloads nothing and its model does not run */
+/* a node that loads something rests while everything it leads to ends in a Menu Switch that has something else picked: it downloads nothing and its model does not run */
 const RESTS=new Set();function restWebs(){RESTS.clear();if(!G.nodes.some(n=>n.type==='menusw'))return;
   const on=(id,s,seen)=>{const L=G.links.filter(l=>l.from.n===id&&(s==null||l.from.s===s));return!L.length||L.some(l=>{const n=node(l.to.n),k=l.to.n+'.'+l.to.s;if(!n||seen.has(k))return false;seen.add(k);if(n.type==='menusw')return l.to.s===pickedIn(n)&&on(n.id,null,seen);if(n.type==='number')return true;
     if(n.type==='gout')return on(n.g,l.to.s,seen);if(n.type==='group'){const g=G.nodes.find(x=>x.type==='gin'&&x.g===n.id);return!g||on(g.id,l.to.s,seen)}return on(n.id,null,seen)})};
-  for(const n of G.nodes)if(isWeb(n)&&!on(n.id,null,new Set()))RESTS.add(n.id)}
+  for(const n of G.nodes)if((n.url||isWeb(n))&&!on(n.id,null,new Set()))RESTS.add(n.id)}
 function retype(){for(let pass=0;pass<40;pass++){let ch=false;for(const n of G.nodes)if((n.type==='idxsw'||n.type==='menusw')&&!n.any&&switchType(n))ch=true;for(const g of [...G.nodes]){
     if(g.type==='group'){const i=g.io?.ins.find(i=>i.snd);if(i){const l=srcOf(g.id,'i'+i.id),snd=!!l&&srcKind(g.id,'i'+i.id)!=='col'&&isSound(l.from.n,l.from.s);const[P,Q]=SWAP[g.base]||SWAP.Hold;if(snd!==(i.k==='sig')&&plain(g,snd?P:Q)){swapIn(g,snd?Q:P);ch=true}if(g.io.ins.find(i=>i.snd).k==='sig')continue}}if(g.type!=='group'||!g.io?.ins.some(i=>i.any))continue;
     const k=g.io.ins.some(i=>i.any&&srcKind(g.id,'i'+i.id)==='col')?'col':'flt',L=[...g.io.ins,...g.io.outs].filter(i=>i.any),t=k==='col'?'color':'value';if(L.every(i=>i.k===k))continue;
@@ -5127,13 +5371,13 @@ function refresh(){tidyJoins();
   for(const n of G.nodes)if(n.type==='idxsw'){const N=slotsOf(n).length;if(N<SLOTN.get(n.id)&&n.p.index>N-1){const p=paramsOf(n)[0];setP(n,inst.get(n.id),p,N-1);showP(n,p)}SLOTN.set(n.id,N)}
   /* a group's menu offers the choices of whatever it is wired to inside */
   for(const n of G.nodes)if(n.type==='group')for(const it of n.io?.ins||[]){if(it.k!=='menu')continue;const s=els.get(n.id)?.querySelector(`select[data-p="i${it.id}"]`);if(s&&[...s.options].map(o=>o.value).join('|')!==menuOpts(n,it.id,it.v).join('|')){rerender(n);break}}
-  applyMenus();restWebs();paintBg();paintVis();imgDirty=true;markDriven();drawWires();commit();$('#empty').hidden=G.nodes.length>1}
+  applyMenus();restWebs();paintBg();paintVis();imgDirty=true;markDriven();drawWires();commit();$('#empty').hidden=G.nodes.length>0}
 
 const inSeq=(N,g)=>N.filter(n=>n.g===g&&!['gin','gout','reroute'].includes(n.type));
 const seqOf=L=>L.map(n=>n.type+(n.type==='math'?':'+n.p?.op:'')).join(' ');
 /* sounds travel inside a patch, a saved group or a copied piece */
 function takeSounds(g){for(const k in g?.sounds||{})if(!SNDS.has(k))SNDS.set(k,g.sounds[k]);return g}
-function load(g,keepView){takeSounds(g);SLOTN.clear();RAMPS.clear();closePresets();if(!keepView){RSEL.clear();LSEL.clear();LINEX.clear();ZOOMED=null}
+function load(g,keepView){closeLook();takeSounds(g);SLOTN.clear();RAMPS.clear();closePresets();if(!keepView){RSEL.clear();LSEL.clear();LINEX.clear();ZOOMED=null}
   zoneKill();inst.forEach(killInst);inst.clear();els.forEach(e=>e.remove());els.clear();SEL.clear();selL=null;SH.forEach(x=>{try{x.disconnect()}catch(e){}});SH.clear();ASW.clear();
   G.nodes=(g.nodes||[]).filter(n=>n&&DEFS[n.type]&&n.id!=null&&isFinite(n.x)&&isFinite(n.y));const ids=new Set(G.nodes.map(n=>n.id));
   G.links=(g.links||[]).filter(l=>l?.from&&l.to&&ids.has(l.from.n)&&ids.has(l.to.n));if(!keepView)freshState();
@@ -5253,7 +5497,7 @@ function zoneBuild(){const Z=ZC={cut:[],parts:[],seen:new Set()},VY=new Map(),CY
     const num=v=>{const i=B.nums.push(v)-1,go=now=>v=>{if(B.w)B.w.port.postMessage({i,v,now});else B.nums[i]=v};return{i,set value(v){go(true)(v)},cancelScheduledValues(){},setTargetAtTime:go(false)}},ap={a:num(0),b:num(0),fac:num(1)};q.a={n:ap.a.i};q.b={n:ap.b.i};q.f={n:ap.fac.i};
     const I={list:[],ins:{a:{B,k,s:'a'},b:{B,k,s:'b'},fac:{B,k,s:'f'}},ap,outs:{value:{B,k,n}},set(id){if(id==='op')I.sync()},sync(){const M=B.ops.get(n.id),t=!!facOn(n),w=n.p.op+t;if(w!==M.was&&B.w){M.was=w;B.w.port.postMessage({op:n.p.op,t,steps:M.steps})}}};for(const p of paramsOf(n))setC(n,I,p,n.p[p.id],true);return I};
   /* one channel is enough unless something upstream is in stereo */
-  const wide=(n,seen=new Set())=>{if(seen.has(n.id))return false;seen.add(n.id);if(n.type==='sfile'||n.type==='web')return((n.type==='web'?webOf(n)?.buf:SBUF.get(n.snd))?.numberOfChannels||1)>1;if(['osc','string','noise'].includes(n.type))return false;if(['math','filter','delayline','reroute','join','number'].includes(n.type))return feeds(n).some(r=>wide(r,seen));return sockList(n,'out').some(o=>o.k==='sig')};
+  const wide=(n,seen=new Set())=>{if(seen.has(n.id))return false;seen.add(n.id);if(n.type==='sfile')return(sndOf(n)?.numberOfChannels||1)>1;if(['osc','string','noise'].includes(n.type))return false;if(['math','filter','delayline','reroute','join','number'].includes(n.type))return feeds(n).some(r=>wide(r,seen));return sockList(n,'out').some(o=>o.k==='sig')};
   const seal=()=>{for(const B of BANK.values()){const done=new Map(),L=[],go=k=>{if(done.has(k))return;done.set(k,-1);for(const s of['a','b','f'])if(B.steps[k][s].s!=null)go(B.steps[k][s].s);done.set(k,L.push(B.steps[k])-1)};B.steps.forEach((_,k)=>go(k));
       for(const q of B.steps)for(const s of['a','b','f'])if(q[s].s!=null)q[s]={s:done.get(q[s].s)};for(const M of B.ops.values())M.steps=M.steps.map(k=>done.get(k));
       const outs=[...new Set(B.to.map(t=>t.o.k))];outs.forEach((k,i)=>B.steps[k].o=i);const N=outs.length;if(!N)continue;
@@ -5342,13 +5586,13 @@ const zi=(...L)=>L.map(([name,k='flt'],i)=>({id:i+1,name,k})),op=(o,p,label)=>MN
 ```js
 /* ---------- automatic layout ----------
    Left to right in columns, no overlaps, as few crossings as it can find, and reroute dots only where a wire would otherwise run behind a node. */
-const UIH={camera:242,imgout:282,imgtex:48,keyboard:74,mic:48,motion:48,output:86,scope:86,text:72,ramp:116,sfile:120,timeline:246};
+const UIH={camera:242,imgout:282,keyboard:74,mic:48,motion:48,output:86,scope:86,text:72,aisd:154,ramp:116,sfile:158,timeline:246};
 function rowsY(n,t){const d=DEFS[n.type]||{},grp=id=>t.nodes.find(x=>x.id===id),its=n.type==='gin'||n.type==='gout'?grp(n.g)?.io||NOIO:n.type==='group'?n.io||NOIO:n.type==='rend'||n.type==='fend'?n.items||grp(n.pair)?.items||[]:n.items||[];
   let r={};if(d.dyn)try{r=d.dyn(its,n)||{}}catch(e){}
 
   const o={},i={};let y=35;const add=(m,id,h)=>{if(m)m[id]=y+h/2;y+=h};
   for(const x of r.outs||d.outs||[])add(o,x[0],28);if(d.virt===1||d.virt==='o')add(null,0,28);
-  if(d.ui)add(null,0,n.type==='imgtex'&&n.img?250:isWeb(n)?{image:343,sound:181,data:259,model:n.type==='webai'&&n.items?.length?259:103}[webKind(n)]||103:n.type==='number'?t.links.some(l=>l.to.n===n.id)?n.picks?96+24*(n.picks.length>4?Math.ceil(n.picks.length/2):n.picks.length):83:0:n.type==='roll'?74+20*(n.items?.length||8):UIH[n.type]||0);
+  if(d.ui)add(null,0,n.type==='imgtex'?n.url?305:n.img?288:86:isWeb(n)?webKey(n)&&n.type!=='aipic'&&(n.type==='data'||n.items?.length)?(n.type==='data'?259:221):n.type==='data'?103:65:n.type==='number'?t.links.some(l=>l.to.n===n.id)?n.picks?96+24*(n.picks.length>4?Math.ceil(n.picks.length/2):n.picks.length):83:0:n.type==='roll'?74+20*(n.items?.length||8):UIH[n.type]||0);
   for(const x of r.ins||d.ins||[])add(i,x[0],28);for(const p of r.params||d.params||[])if(shown(n,p,t.links))add(i,p.id,p.sel?30:28);
   if(n.type==='fstart')add(null,0,42);if(d.virt===1||d.virt==='i')add(null,0,28);
   return{o,i,h:y+9}}
@@ -5470,7 +5714,7 @@ function passes(S){if(PASSES.has(S.id))return PASSES.get(S.id);PASSES.set(S.id,f
 let RKB=false;
 function repeatSteady(E,S,s){if(RKB||!zfmt().full||!(fixedNum(S,'iters')>=12))return false;RKB=true;try{const c=compileImg(null,null,null,{n:E.id,s,rz:1});return!c.smp.length&&!c.zones.length&&!c.uni.some(([,x])=>x.samp||x.alive)&&!/\bu(Time|Dt|AT|Mouse|Px)\b/.test(c.body.join('\n'))}finally{RKB=false}}
 /* a picture that a Blur or Sharpen already keeps a copy of is read from there, or everything before it would be drawn twice */
-const NOCOPY=new Set(['fstart','fend','blur','sharpen','sort','imgtex','webpic','camera','text','icolor','reroute','gin','group']),copied=l=>!NOCOPY.has(node(l.from.n)?.type)&&G.links.some(m=>m.from.n===l.from.n&&m.from.s===l.from.s&&m.to.s==='color'&&['blur','sharpen'].includes(node(m.to.n)?.type)&&!node(m.to.n).mute);
+const NOCOPY=new Set(['fstart','fend','blur','sharpen','sort','imgtex','camera','text','icolor','reroute','gin','group']),copied=l=>!NOCOPY.has(node(l.from.n)?.type)&&G.links.some(m=>m.from.n===l.from.n&&m.from.s===l.from.s&&m.to.s==='color'&&['blur','sharpen'].includes(node(m.to.n)?.type)&&!node(m.to.n).mute);
 const TY={col:'vec3',flt:'float',v2:'vec2',v3:'vec3',v4:'vec4'};
 function compileImg(out,val,st,cc){const smp=new Map(),zones=new Set(),lines=[],uni=new Map(),memo=new Map(),busy=new Set(),loops=new Map();let deep=(cc?.many||1)-1,lane=cc?.ln||0,k=0,bsize=null,moved=0,sharp=cc?.part!=null?1:0;
   /* a copy only fits where each pixel looks at its own place */
@@ -5668,7 +5912,7 @@ const freeZ=z=>{z.tex.forEach(t=>gl.deleteTexture(t));z.fb.forEach(f=>gl.deleteF
 function freeC(k){const t=CT.get(k);if(t){gl.deleteTexture(t.tex);gl.deleteFramebuffer(t.fb);CT.delete(k)}}
 function freeUnused(){for(const[k,z]of ZST){const[zid,it]=k.split('_'),S=node(+zid);if(S?.type!=='fstart'||!itemsOf(S).some(i=>i.id===+it)){freeZ(z);ZST.delete(k)}}
   for(const k of[...CT.keys()])if(!CACHE.get(k.slice(0,k.lastIndexOf('@')).replace(/~.*/,'').replace(/^dn(\d+)_\d+$/,'bh$1')))freeC(k);
-  for(const[M,...ty]of[[IMGT,'imgtex','webpic'],[CAMT,'camera'],[TXT,'text']])for(const[id,e]of M)if(!ty.includes(node(id)?.type)){gl.deleteTexture(e.tex);M.delete(id)}}
+  for(const[M,...ty]of[[IMGT,'imgtex'],[CAMT,'camera'],[TXT,'text']])for(const[id,e]of M)if(!ty.includes(node(id)?.type)){gl.deleteTexture(e.tex);M.delete(id)}}
 /* a different patch starts with empty loops and memories; undo keeps them */
 function freshState(){PERC.clear();aiSweep(true);if(gl){PARTS.forEach(freePart);PARTS.clear()}if(gl)for(const[k,z]of ZST){freeZ(z);ZST.delete(k)}}
 /* blur copies: half float is twice as fast to read and far finer than the screen; loops keep full precision */
@@ -5681,16 +5925,16 @@ function zstate(key,size){let z=ZST.get(key);if(z&&z.size===size)return z;const 
     old.tex.forEach(t=>gl.deleteTexture(t));old.fb.forEach(f=>gl.deleteFramebuffer(f))}
   ZST.set(key,z);return z}
 const IMGT=new Map();let defImg=null;
-function imgTex(nid){const web=node(nid)?.type==='webpic',src=(web?webOf(node(nid))?.img:node(nid)?.img)||null;let e=IMGT.get(nid);if(e&&e.src===src)return e.tex;if(!e){e={tex:gl.createTexture()};IMGT.set(nid,e)}e.src=src;
+function imgTex(nid){const n=node(nid),src=(n?.url?webOf(n)?.img:n?.img)||null;let e=IMGT.get(nid);if(e&&e.src===src)return e.tex;if(!e){e={tex:gl.createTexture()};IMGT.set(nid,e)}e.src=src;
   const up=im=>{gl.bindTexture(gl.TEXTURE_2D,e.tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
     texSet(gl.LINEAR)};
-  if(web){up(src||Object.assign(document.createElement('canvas'),{width:1,height:1}));return e.tex}
+  if(n?.url){up(src||Object.assign(document.createElement('canvas'),{width:1,height:1}));return e.tex}
   if(!defImg){defImg=document.createElement('canvas');defImg.width=defImg.height=256;const x=defImg.getContext('2d');for(let i=0;i<256;i+=8)for(let j=0;j<256;j+=8){x.fillStyle=`hsl(${i*1.4},70%,${30+j/6+((i+j)/8%2)*8}%)`;x.fillRect(i,j,8,8)}}
   up(defImg);if(src){const im=new Image();im.onload=()=>{if(e.src===src){up(im);gl.bindTexture(gl.TEXTURE_2D,null)}};im.src=src}return e.tex}
 /* Text: drawn large once, with smaller copies so it stays smooth at any size */
 const TXT=new Map(),FONTS={sans:'Inter,system-ui,sans-serif',serif:'Georgia,"Times New Roman",serif',mono:'ui-monospace,Menlo,Consolas,monospace',impact:'Impact,"Arial Black",sans-serif'};
-function txtTex(nid){const n=node(nid),p=n?.p||{},w=p.weight==='bold'?700:400,ok=document.fonts?.check?.(`${w} 20px Inter`)??true,key=[n?.txt??'Text',p.font,w,p.align,ok].join('|');let e=TXT.get(nid);if(e?.key===key)return e;
-  const old=e?.tex,c=document.createElement('canvas'),x=c.getContext('2d'),L=(n?.txt??'Text').split('\n'),max=Math.min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)),face=px=>`${w} ${px}px ${FONTS[p.font]||FONTS.sans}`;x.font=face(100);
+function txtTex(nid){const n=node(nid),p=n?.p||{},w=p.weight==='bold'?700:400,ok=document.fonts?.check?.(`${w} 20px Inter`)??true,key=[wordsOf(n),p.font,w,p.align,ok].join('|');let e=TXT.get(nid);if(e?.key===key)return e;
+  const old=e?.tex,c=document.createElement('canvas'),x=c.getContext('2d'),L=(wordsOf(n)).split('\n'),max=Math.min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)),face=px=>`${w} ${px}px ${FONTS[p.font]||FONTS.sans}`;x.font=face(100);
   const mw=Math.max(1,...L.map(s=>x.measureText(s).width))/100+0.6,mh=L.length*1.2+0.4,px=Math.min(320,max/mw,max/mh),pot=v=>Math.min(max,2**Math.ceil(Math.log2(Math.max(2,v))));
   c.width=pot(mw*px);c.height=pot(mh*px);x.fillStyle='#000';x.fillRect(0,0,c.width,c.height);x.fillStyle='#fff';x.font=face(px);x.textBaseline='middle';x.textAlign=p.align||'center';
   const X=c.width/2+(p.align==='left'?-1:p.align==='right'?1:0)*(mw-0.6)*px/2;L.forEach((s,i)=>x.fillText(s,X,c.height/2+(i-(L.length-1)/2)*1.2*px));
@@ -5761,7 +6005,7 @@ function flatZones(){const use=new Map();for(const Z of zprogs){const by=new Set
 const shows=n=>(n.type==='number'?numIds(n):[]).some(s=>{const l=srcOf(n.id,s),E=l&&node(l.from.n);return!!l&&(wdIn(n.id,s)>0||E?.type==='rend'&&allOf(E,l.from.s))});
 function audibles(){const memo=new Map();
   const audible=id=>{if(memo.has(id))return memo.get(id);memo.set(id,false);const n=node(id);if(!n)return false;const d=DEFS[n.type];let r=false;
-    if(!d.glsl||d.hears||zoned(n)||packed(n)||shows(n))r=true;
+    if(!d.glsl||(typeof d.hears==='function'?d.hears(n):d.hears)||zoned(n)||packed(n)||shows(n))r=true;
     else if(n.type==='gout')r=n.g!=null&&audible(n.g);
     else if(n.type==='fend'&&audible(n.pair))r=true;
     else if(d.build){if(n.type==='group'){const gi=G.nodes.find(x=>x.type==='gin'&&x.g===n.id);if(gi&&audible(gi.id))r=true}

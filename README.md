@@ -28,15 +28,17 @@ It works for pictures too. Three numbers in a Noise Texture make three pictures,
 
 ### Data from the web
 
-**Web Request** downloads a picture, a sound or JSON and CSV data from an address. With data, you click the values you want and each one becomes an output. A list comes out as a diamond.
+**Image Texture** and **Sound File** take a file or a link. **Data** does the same for JSON and CSV: you click the values you want and each one becomes an output. A list comes out as a diamond.
 
 ### AI models
 
-**Computer Vision** finds hands, heads, the points of a body or a whole person in a picture. Pick which one from its menu. Hands, heads and points come out as positions in a diamond, so two hands can play two notes. Person gives a picture that is white where you are, which you can use to swap your background. Only the model you pick is downloaded.
+**Computer Vision** finds hands, heads, the points of a body, a whole person or how near things are in a picture. Pick which one from its menu. Hands, heads and points come out as positions in a diamond, so two hands can play two notes. Person gives a picture that is white where you are, which you can use to swap your background. Depth gives a picture that is white where things are near and black where they are far. Only the model you pick is downloaded.
 
-To use your own model, paste its address into **Web Request** and the node turns into that model, with the model's own inputs and a list of its results to pick from. An object detector gives you a score and a position for everything it finds. A style or depth model gives you a picture.
+To use your own model, paste its link into **AI Model** or open the file with the folder button beside it, and the node gets the model's own inputs and a list of its results to pick from. An object detector gives you a score and a position for everything it finds. A style or depth model gives you a picture. Double-click the node to look inside the model: its layers, how they are wired, and the pictures each one makes from what you feed it.
 
-It takes models in the ONNX format, which many models on [Hugging Face](https://huggingface.co/models?library=onnx) come in. They run on your computer, so your camera picture never leaves it.
+AI Model starts with [Stable Diffusion](https://huggingface.co/skillsafeai/sdxs-512-dreamshaper-onnx-webgpu). It takes words and a rough picture, such as a drawing or the camera, and makes a new picture that follows its shapes and colors. On an Apple M1 that takes about half a second. A smaller Size is faster. The folder button also lists a few more that work: Line Drawing, Rain Princess, Mosaic and Candy. Stable Diffusion is 882 MB, downloads after a click, and stays in your browser. It needs a browser that can use the graphics card for this, such as Chrome.
+
+AI Model takes models in the ONNX format, which many models on [Hugging Face](https://huggingface.co/models?library=onnx) come in. All of them run on your computer, so your camera picture never leaves it.
 
 ### Sound you can edit as a picture
 
@@ -120,7 +122,8 @@ Open the menu at the top right to load any of these. The [examples page](https:/
 | Marble | Noise warps straight stripes into slowly flowing marble. |
 | Julia Morph | A Julia fractal, worked out with Math nodes in a Repeat Zone, slowly changes shape. |
 | Lissajous Curve | A sine and a cosine draw a turning line. |
-| Background Swap | An AI model cuts you out of the camera picture and puts moving clouds behind you. |
+| Living Painting | An AI model repaints the camera picture in brush strokes. Slow chords play, and the louder they get, the more of the painting shows. |
+| Neon Drawing | Draw glowing strokes, and an AI model turns them into a flower while you draw. Change its words to get something else. It downloads 882 MB the first time, after a click. |
 | Melting Clouds | Glowing clouds melt into long streaks as Pixel Sort lines up their pixels from dark to bright. |
 | Reaction Diffusion | Blur and Sharpen in a loop grow the camera picture into maze-like patterns. |
 | Black Hole | Light bends around a black hole with a ring of glowing gas. |
@@ -181,6 +184,6 @@ Procedural Studio is inspired by three programs:
 - [Houdini](https://www.sidefx.com/products/houdini/), for building everything from small general nodes, and for loops drawn as a start and an end
 - [TouchDesigner](https://derivative.ca), for live sound and images in one patch
 
-AI models run on [ONNX Runtime Web](https://onnxruntime.ai) (MIT license), which is downloaded when a model is used. Computer Vision uses the palm, face and person models from Google's [MediaPipe](https://github.com/google-ai-edge/mediapipe) and Google's MoveNet (all Apache 2.0). The converted face model comes from [garavv](https://huggingface.co/garavv/blazeface-onnx), MoveNet from [Xenova](https://huggingface.co/Xenova/movenet-singlepose-lightning), the person model from [onnx-community](https://huggingface.co/onnx-community/mediapipe_selfie_segmentation), and the palm model from [PINTO0309](https://github.com/PINTO0309/hand-gesture-recognition-using-onnx) (Apache 2.0 license).
+AI models run on [ONNX Runtime Web](https://onnxruntime.ai) (MIT license), which is downloaded when a model is used. Computer Vision uses the palm, face and person models from Google's [MediaPipe](https://github.com/google-ai-edge/mediapipe) and Google's MoveNet (all Apache 2.0). The converted face model comes from [garavv](https://huggingface.co/garavv/blazeface-onnx), MoveNet from [Xenova](https://huggingface.co/Xenova/movenet-singlepose-lightning), the person model from [onnx-community](https://huggingface.co/onnx-community/mediapipe_selfie_segmentation), and the palm model from [PINTO0309](https://github.com/PINTO0309/hand-gesture-recognition-using-onnx) (Apache 2.0 license). The depth model is [Depth Anything V2 Small](https://huggingface.co/onnx-community/depth-anything-v2-small) (Apache 2.0). Rain Princess, Mosaic and Candy come from the [ONNX Model Zoo](https://github.com/onnx/models) (Apache 2.0). Line Drawing is [Informative Drawings](https://github.com/carolineec/informative-drawings) by Caroline Chan, Frédo Durand and Phillip Isola (MIT), [converted by rocca](https://huggingface.co/rocca/informative-drawings-line-art-onnx). Neon Drawing uses [SDXS-512-DreamShaper](https://huggingface.co/IDKiro/sdxs-512-dreamshaper) by IDKiro, based on DreamShaper by Lykon, with a decoder by madebyollin (MIT), [converted by skillsafeai](https://huggingface.co/skillsafeai/sdxs-512-dreamshaper-onnx-webgpu). Its license (CreativeML Open RAIL++-M) has rules about what you may use it for.
 
 The voice in Talking Piano is John F. Kennedy's inaugural address from 20 January 1961. It's in the public domain and comes from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:JFK_inaugural_address.ogg).

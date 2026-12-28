@@ -47,4 +47,4 @@ One wire that holds X and Y, for positions, speeds and directions, so things don
 
 ## Table nodes
 
-Make the data from a Web Request easier to work with: pick a row, sort, filter, or take the average of a list. A list from Web Request has 31 values at most, because that is what one wire can hold, so a table node could also choose which 31.
+Make the numbers from Data easier to work with: pick a row, sort, filter, or take the average of a list. A list from Data has 31 values at most, because that is what one wire can hold, so a table node could also choose which 31.

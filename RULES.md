@@ -62,7 +62,7 @@ What Procedural Studio should be, as decided by its author. Check every change a
 
 - Work like Blender where possible.
 - A double click on a graph zooms into it smoothly, and the next one goes back.
-- With nothing saved, the app opens an example.
+- The first time someone opens the app, the canvas is blank. Later it opens what they made last.
 - The canvas fills the screen. No top bar, and shortcuts stay behind the **?** button.
 - Picture quality comes before speed. Make drawing smarter, and don't lower the quality.
 
@@ -70,7 +70,7 @@ What Procedural Studio should be, as decided by its author. Check every change a
 
 - Few, easy to follow, and spread across what the app does. No two show the same thing.
 - Show what the app can do with ordinary nodes.
-- A new kind of node comes with an example.
+- Add an example only when the author asks for one. A new node, model or setting does not need one.
 
 ## Left out on purpose
 
@@ -79,7 +79,7 @@ Don't add these unless the author asks:
 - cells and cellular automata
 - steps in Timeline, or a separate step sequencer or drum pad node (Piano Roll does those jobs: how it is wired decides if its rows are pitches or instruments)
 - Notes Zone and Growth Zone
-- AI models built into the app, or a separate node for each model (Web Request brings in any model from its address, and Computer Vision is a group that picks between a few)
+- AI models built into the app, or a separate node for each model (AI Model opens any model from a file or a link, and Computer Vision is a group that picks between a few). Stable Diffusion is a link in AI Model too. A short list of tested models opens from the small button beside the link, with Select file on top. Models that find things in a picture go in Computer Vision
 - 3D shapes and a recorder
 - a text-to-speech node, a Grains node
 - Skew on Transform
