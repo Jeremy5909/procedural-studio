@@ -42,7 +42,7 @@ If you plug a sound straight into an image node, the app adds the two converters
 
 **Timeline** draws how values change from start to end. Each line you draw is an output, so one Timeline can open a filter, raise the volume and move a picture together. Double-click its graph to zoom in for detail.
 
-Set its Type to Steps and it becomes a grid of squares you click on and off. Every row is an output that can hit a **Drum**, play a sound file or start anything else.
+**Piano Roll** is a grid of notes. Send its Row through Quantize into a Piano and the rows are the notes of a scale, or split its Gate with a Number and each row plays its own **Drum**. Each row shows the note or drum it plays. Click to add a note, drag its end to make it longer, and right-click to delete it.
 
 ### Loops
 
@@ -99,10 +99,9 @@ Open the menu at the top right to load any of these. The [examples page](https:/
 | Talking Piano | A piano speaks a line from a 1961 speech using only its own notes. Read the words on screen as you listen. |
 | Generative Music | Three random notes at a time play as a chord over a low drone, each with a glow in its own color. |
 | Sunrise | One Timeline opens up a chord and fades it out while the sun climbs and the sky turns to day. |
-| Drum Loop | Four drums on a grid you can click, a second Timeline that brings them in and out, and a buzzing bass that ducks under the kick. |
-| Drifting Chord | Three pitches in one wire play as a chord, and every note swells on its own. |
+| Piano Round | Two Piano Rolls of different lengths play one piano, so the melody and the low notes line up differently every time around. |
+| Drum Loop | Four drums in a Piano Roll, a Timeline that brings them in and out, and a buzzing bass that ducks under the kick. |
 | Spectrogram | A piano is turned into a picture, blurred sideways, and turned back into sound. |
-| Wobbly Piano | Move the mouse to the right and the piano's pitch wobbles like a worn-out tape. |
 
 **Images**
 
@@ -112,7 +111,6 @@ Open the menu at the top right to load any of these. The [examples page](https:/
 | Julia Morph | A Julia fractal, worked out with Math nodes in a Repeat Zone, slowly changes shape. |
 | Lissajous Curve | A sine and a cosine draw a turning line. |
 | Reaction Diffusion | Blur and Sharpen in a loop grow the camera picture into maze-like patterns. |
-| Motion Paint | Moving in front of the camera paints trails and plays a tone. |
 | Black Hole | Light bends around a black hole with a ring of glowing gas. |
 | Falling Pendulum | Four stacked arms tip over and swing, and the tip traces a glowing line. |
 | Ink | Ink drifts and curls like a real liquid. Drag to pull it around. |
@@ -131,14 +129,11 @@ Open the menu at the top right to load any of these. The [examples page](https:/
 | Touch the Words | Words made of 16,000 dots scatter around the mouse and find their way back. |
 | Swarm | Glowing dots chase the mouse. |
 | Cloth | A sheet hangs in the wind. Grab it and fling it around. |
-| Eel | A springy body swims by bending itself. |
 
-| | |
-|---|---|
-| ![Words made of dots, scattering around the mouse](docs/words.jpg) | ![Cloth hanging in the wind](docs/cloth.jpg) |
-| Touch the Words | Cloth |
-| ![Glowing dots swarming after the mouse](docs/swarm.jpg) | ![An eel made of tied dots](docs/eel.jpg) |
-| Swarm | Eel |
+| | | |
+|---|---|---|
+| ![Words made of dots, scattering around the mouse](docs/words.jpg) | ![Cloth hanging in the wind](docs/cloth.jpg) | ![Glowing dots swarming after the mouse](docs/swarm.jpg) |
+| Touch the Words | Cloth | Swarm |
 
 ## Shortcuts
 

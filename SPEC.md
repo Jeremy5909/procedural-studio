@@ -29,6 +29,7 @@ Everything is one self-contained `index.html` (HTML + CSS + JS, about 550 KB). N
   - `ps-maths`: the Math of every repeat of a Repeat Zone at once (7.3).
   - `ps-sample`: plays a Sound File.
   - `ps-keys`: a Keyboard with notes wired in.
+  - `ps-roll`: Piano Roll.
   - `ps-fold`: works all values of a diamond into one (7.3c).
   - `ps-math`: per-sample binary math on params `a` and `b`; the op is chosen by `port.postMessage(opName)`.
   - `ps-env`: an ADSR driven by a `gate` param.
@@ -61,7 +62,8 @@ Node = {
   one?,                  // diamond outputs switched to one value: 'o' + socket id (7.3c)
   alt?,                  // inputs switched to their other shape, by socket id (7.3c)
   picks?,                // Number: places of the values that have an output of their own, from 1 (7.3c)
-  /* timeline: items = its lines, [{id, name, lo, hi, m: linear|ease|constant, pts: [[place 0..1, height 0..1], …] in order}], 1 to 16 lines of 1 to 32 points. Lines may also have on: [places of the steps that are on, from 0], used while p.type is steps */
+  /* timeline: items = its lines, [{id, name, lo, hi, m: linear|ease|constant, pts: [[place 0..1, height 0..1], …] in order}], 1 to 16 lines of 1 to 32 points. */
+  /* roll: items = its rows from the top, [{name (only when renamed), on: [[start, length], …] in steps, in order}], 1 to 24 rows */
   each?,                 // Random: its output is an endless diamond (7.3c)
   mute?:1, col?:1, hid?:1, // muted, collapsed, unused sockets hidden (col and hid exclude each other)
   pair?,                 // zone partner: rstart<->rend, fstart<->fend, pstart<->pend
@@ -368,7 +370,7 @@ An input is always the shape that fits its node, wired or not: Oscillator, Filte
   - **In sound (`ps-random`, `tapOf`):** each wire has a small worklet of its own, a tap, with the wire's id as its key. All taps of a node share one clock (`RC`), so they change at the same moment. The number is worked out from key and step alone, so adding or removing a wire leaves the other wires' numbers as they are.
   - **In a picture (`rnd`):** the number is read from the sound side as a value from 0 to 1, and Min and Max are worked out in the shader, so they can be pictures. In a Repeat Zone each repeat works out its own number from the step, its place in the loop and the wire.
 - **Putting together in Number:** the + at the bottom of a Number adds an input (`n.items`), × takes it away. With one input the row is called Value; with more they are numbered from 0. Its Value output is then a diamond with one value per input, and a diamond wired into one of them puts in all of its values: a typed 1, a chord of 100 and 200, and a typed 7 give 1, 100, 200, 7. The rows show which numbers they stand for, like "1–2".
-- **Showing and separating them:** a Number with a diamond wired in lists every value with its number and draws one line per value in the same color. A click on a value gives it an output of its own, labelled with its number, and another click takes it away with its wires (`numPick`, saved as `n.picks`, one undo step). A picked value is marked in the list and stays there when the diamond gets shorter; it then shows "–" and gives 0. The Value output still passes everything on. This works for numbers, sounds and pictures. Unused places are left out, so a keyboard shows only the held keys.
+- **Showing and separating them:** a Number with a diamond wired in lists every value with its number and draws one line per value in the same color. A click on a value gives it an output of its own, labelled with its number, and another click takes it away with its wires (`numPick`, saved as `n.picks`, one undo step). A value that is not in use, like a key that is up, stays in the list and can be clicked for as long as its line is on the graph (120 readings, 6 to 8 seconds), faded and with its last number; the list also holds still while the mouse is down on it. A picked value is marked in the list and stays there when the diamond gets shorter; it then shows "–" and gives 0. The Value output still passes everything on. This works for numbers, sounds and pictures. Unused places are left out, so a keyboard shows only the held keys.
 - **Format:** one signal with more than 2 channels. Channels 1 and up are one value each, channel 0 is the newest. 1 or 2 channels keep meaning mono or stereo sound.
 - **Unused places:** a chord has room for more values than it holds. An unused place carries `NIL` (−1e-30): so close to zero that every node treats it as zero, and an Oscillator plays it as silence. Repeat End, a Keyboard and a note that is over all send it. Math and Quantize look for exactly this value and pass it on, so adding 50 to a chord does not turn the unused places into 50 Hz notes. A real 0 is still a value like any other.
 - **How many (`widths`):** worked out on every `refresh` and on loading, before nodes are built. `WD` holds the count for each output, 0 for a single value. It follows wires through joins, dots, groups, switches, Number and Feedback Zones until nothing changes. An output of a node that works once per value carries as many as its widest input.
@@ -395,7 +397,7 @@ An input is always the shape that fits its node, wired or not: Oscillator, Filte
   - **Only the newest:** Feedback Zones, Particles Zones, Spectrogram to Sound, and nodes that measure a picture. Inside a zone that runs in sound, nodes take one value per input.
   - Every picture costs as much as one would on its own, but at the size of its cell in the grid.
 - **Look:** a diamond socket has the class `many`. A circle that can become a diamond (class `can`) shows a faint one while the mouse is over it. A wire that carries several values is thicker (class `many`: 5 px, 6 px while selected). Menu sockets are small squares.
-- **Click to switch:** outputs react to a click only on the nodes that make the values: Keyboard, Random (circle or endless diamond) and Repeat End (last or every repeat). On every other node the output just shows what it carries (`canOne`). Clicking a diamond output of a Keyboard without dragging turns it into a circle that carries only the newest key (`oneOut`, channel 0), and clicking again brings all of them back. This is saved as `n.one`, a list like `["ofreq"]` (`o`, then the socket id), and can be undone. To take one value out of any other diamond, use Number or Index Switch. Dragging more than 5 px pulls a wire as usual. An input that can only use one value, such as Steps per frame of a Feedback Zone, takes the newest. `uses` follows the value through dots, groups and zones to see what is done with it.
+- **Click to switch:** outputs react to a click only on the nodes that make the values: Keyboard, Piano Roll, Random (circle or endless diamond) and Repeat End (last or every repeat). On every other node the output just shows what it carries (`canOne`). Clicking a diamond output of a Keyboard or Piano Roll without dragging turns it into a circle that carries only the newest key (`oneOut`, channel 0), and clicking again brings all of them back. This is saved as `n.one`, a list like `["ofreq"]` (`o`, then the socket id), and can be undone. To take one value out of any other diamond, use Number or Index Switch. Dragging more than 5 px pulls a wire as usual. An input that can only use one value, such as Steps per frame of a Feedback Zone, takes the newest. `uses` follows the value through dots, groups and zones to see what is done with it.
 
 ### 7.3a Curve Zone (`cstart` … `cend`)
 
@@ -691,7 +693,7 @@ Many menu entries are **groups built from basic nodes** rather than code (Append
 - Click selects; Shift-click adds or removes.
 - Dragging empty space with Shift or Cmd draws a box selection.
 - **Ctrl drag cuts wires**, as in Blender. It starts on empty space or on a wire, with the left button (or the right button with Ctrl held). A thin dashed white line follows the pointer; every wire it crosses turns red and dashed, and all of them are removed on release as one undo step. Escape cancels. Only wires visible at the current group level can be cut. On a Mac, Ctrl click is also a right click, so the browser's `contextmenu` event is ignored during the drag, and a Ctrl click without a drag opens the add menu on release. Crossing test: each wire is sampled every 6 px and its segments are tested against each new segment of the pointer's path.
-- **Option drag adds reroutes** (Alt on Windows), starting on empty space or on a wire. It is the only shortcut for it. Blender uses Shift right-drag, but some browsers, Brave among them, always open their own menu on that and a page can't stop it. It uses the same line as cutting, but crossed wires turn white. On release each crossed wire gets a Reroute where the line crossed it; wires leaving the same output share one, at the average of their crossings. The new dots are selected, and it is one undo step. Without a drag nothing happens.
+- **Option drag adds reroutes** (Alt on Windows), starting on empty space or on a wire. It is the only shortcut for it. Blender uses Shift right-drag, but some browsers, Brave among them, always open their own menu on that and a page can't stop it. It uses the same line as cutting, but crossed wires turn white. On release each crossed wire gets a Reroute where the line crossed it; wires leaving the same output share one, and so do wires that end in the same input, both at the average of their crossings. In the second case the wires meet in the dot, in the order they had, and a single wire goes on to the input. Sounds that go into Math's A together keep a dot each, since a stereo sound would lose its sides. The new dots are selected, and it is one undo step. Without a drag nothing happens.
 - Plain dragging on empty space pans; a click on empty space clears the selection.
 - Click a wire to select it. Delete or X removes it.
 
@@ -741,11 +743,15 @@ Many menu entries are **groups built from basic nodes** rather than code (Append
 - **Double click on the graph (`zoomTo`, `glideTo`):** the view glides in 0.34 s until the graph and its controls fill the screen, up to 8× zoom. The next double click, or Escape, glides back to exactly where the view was. The path grows around one still point, so nothing slides past. Turning the wheel or pressing the mouse stops the glide. The graph is drawn again at the new size, so it stays sharp. A point that the first of the two clicks added is taken back. With reduced motion set in the system, the view jumps.
 - Edits are heard and seen at once, without rebuilding anything (`LINEP` tells the running copies). Only a new or removed line rebuilds the node.
 
-**Timeline with Type Steps (`STEPUI`):** every output row shows its steps between its name and its socket, so a row, its steps and its wire are in one line. Above them is a bar with the beat numbers and an orange playhead (drag it to move the playhead), under them are `+` (add a row), `−` (remove the picked row) and Clear row.
-- A press on a step turns it on or off. Dragging on does the same to every step it crosses, in other rows too, as one undo step. With a row focused, Left and Right move along the steps, Up and Down change the row, and Space or Enter turns a step on or off.
-- Steps that are on have the row's color. The others change shade every beat (Steps per beat), and the step being played is lighter. A picked row has a bolder name.
-- A double click on the bar zooms into the node, and the next one goes back. On the steps themselves it only clicks twice.
-- Switching the Type keeps both the lines' points and the steps. Names that were never changed turn from Line 1 into Row 1 and back, and the node is made 440 px wide unless it was resized (`stepsOn`).
+**Piano Roll (`ROLLUI`):** one line per row, 20 px high without gaps, with its name on the left, so the rows make one grid. The shade changes every beat. Above the grid is a bar with the beat numbers; dragging in it moves the playhead, an orange line through all rows. Under the grid are a strip and Clear, which removes all notes. Notes are light blue, and white while they play.
+- **Add:** a press on an empty square adds a note of one step, and dragging on makes it longer. It never starts inside another note or runs into the next one.
+- **Move and resize:** dragging the right end of a note changes its length, dragging anywhere else moves it, also to other rows. Notes snap to whole steps, with Shift to quarters. Where a note lands on others in its row they are cut short, or go if they start under it. While dragging, everything it only passed over comes back (`lay`, from the state at the start of the drag).
+- **Delete:** a right click (or Ctrl-click), also dragged across several notes, or a double click on a note that was already there.
+- **Rows:** dragging the strip adds rows below or takes them away, from 1 to 24. A row with notes stays. The arrow keys do the same with the strip focused.
+- **Names:** a row is called after what it plays (`rowPlays`, looked up four times a second while drawing): the note when Row reaches a Quantize ("C4"), or else the node that makes a sound and has the row's gate to itself, by its title or a Drum's type ("Snare"). The search follows Reroutes, groups and Number, and for Gate also Math. With nothing found it shows its place, counted from 0 at the top like the values in a Number. A double click on the name gives the row one of its own, which is saved and always wins; an empty name takes it away.
+- **Keys:** with a row focused, Left and Right move along the steps, Shift with them changes the note's length, Up and Down change the row, Space or Enter adds or deletes a note, Delete deletes it.
+- A double click on the bar zooms into the node, and the next one goes back.
+- Edits are heard at once without rebuilding (`LINEP`). Only a new or removed row rebuilds the node.
 
 **Color Ramp:** its own interface, from top to bottom: buttons `+`, `−`, Flip, Even, Presets; a 26 px bar showing the gradient; under it one marker per stop (a small house shape holding the stop's color, with a thin line up across the bar; the picked one is white); then the picked stop's Position field and color. Interpolation and Factor are normal rows below that.
 - Dragging a marker moves its stop (×0.1 with Shift) and it may pass its neighbors. Pressing the bar picks the nearest stop and drags it from there. Ctrl/Cmd-click or double-click on the bar adds a stop there with the color the gradient has at that spot. Double-clicking a marker opens its color picker.
@@ -793,7 +799,7 @@ Many menu entries are **groups built from basic nodes** rather than code (Append
 | Space | Pause or play sound and visuals |
 | R | Reset |
 | Home | Fit view |
-| Double-click a Timeline graph | Zoom into it, and back (11) |
+| Double-click a Timeline graph, or the bar above a Piano Roll's grid | Zoom into it, and back (11) |
 | Escape | Close the shortcuts panel, or clear the selection |
 | Keyboard node focused | A W S E D F T G Y H U J K O L P ; ' play semitones 0–17; Z / X shift the octave |
 
@@ -874,7 +880,7 @@ They are in [RULES.md](RULES.md).
 - Kaleidoscope, Transform, Mirror and Mandelbrot produce stable images.
 - An LFO wired into a Number shows a moving value.
 - The Mouse into a Number shows 0.5 at the center.
-- All examples load with no console errors. Node counts after loading, dots, frames and group insides included: drift 15, synth 94, talk 105, gen 150, julia 54, marble 75, tape 167, rd 24, hole 341, pendulum 736, ink 482, swarm 119, curve 18, words 11, cloth 28, eel 61, mpaint 172, spectro 45.
+- All examples load with no console errors. Node counts after loading, dots, frames and group insides included: synth 95, talk 109, dawn 85, round 33, drums 458, gen 112, julia 53, spectro 48, marble 76, rd 24, hole 339, pendulum 734, ink 492, swarm 120, curve 18, words 11, cloth 28.
 - In every example and group: no overlapping nodes, no wire running right to left.
 - A Repeat Zone of 4 with Oscillator (220 · (Iteration + 1)) × 0.1 added onto a carried value plays 220, 440, 660 and 880 Hz at 0.1 each; Iterations 2 leaves the first two. In the Talking Piano, a speech recognizer hears "what your country can do for you".
 - Opening all examples twice does not raise the number of zone textures held.
@@ -882,7 +888,6 @@ They are in [RULES.md](RULES.md).
 - Two sounds panned hard left and right into Math on Mix at 50% come out at half level, each still on its own side.
 - A white Color wired through a Feedback Zone, Index Switch or Color Ramp arrives in sound as 1.
 - Dragging Time's Speed never makes its output jump.
-- Eel: the head gets within 0.05 of a still mouse in about 2 seconds. With Slow down 0 and no Follow, the middle of the body does not move.
 - Smooth inside a Particles Zone, fed with Random, settles on each dot's own random number.
 - In sound, Smooth at 0.1 s reaches 63% of a step in 0.1 s; Count goes up by exactly 1 per gate.
 - Save, then reopen, a `.pstudio` file round-trips the patch exactly.
@@ -918,7 +923,8 @@ Categories in order, with header colors: Input `#b4553e`, Signal `#2b8790`, Text
 - **Clock** — group template `clock`. "Pulses at a tempo: a gate on every step, the phase through the step and a running step count." _(search words: clock tempo bpm beat pulse metronome rhythm tick trigger)_
 - **Count** — group template `count`. "How many times its gate has turned on. Reset sets it back to 0." _(search words: count counter tally number of times steps increment accumulate)_
 - **Envelope** — node `env`. "Rises when Gate turns on, settles to Sustain, and falls when Gate turns off." _(search words: adsr envelope attack decay sustain release gate note amp vca contour)_
-- **Timeline** — node `timeline`. "Draws how values change over time, as lines or as steps that are on or off. Each one is an output. A wired Position reads them at that place." _(search words: timeline curve graph keyframe animation automation automate draw over time fade ramp shape map waveshaper intro ending steps sequencer drum beat rhythm pattern grid)_
+- **Timeline** — node `timeline`. "Draws how values change over time. Each line is an output. A wired Position reads the lines at that place." _(search words: timeline curve graph keyframe animation automation automate draw over time fade ramp shape map waveshaper intro ending)_
+- **Piano Roll** — node `roll`. "Plays the notes drawn on its grid, over and over. Gate is on while a row has a note, and Row goes from 0 for the lowest row to 1 for the highest. A wired Position plays the notes at that place." _(search words: piano roll notes melody chords sequencer steps drum beat rhythm pattern grid channel rack loop midi arpeggio song compose)_
 - **Random** — node `random`. "A new random number Rate times a second, between Min and Max. Every wire from it gets its own number." _(search words: random rand number dice chance noise several diamond)_
 
 ### Texture
@@ -1144,12 +1150,10 @@ build(n,R){const ks=['freq','gate','vel','hard','pos','decay','stiff','det','rel
 - Flags: audio build, picture build, own interface (11), once per value of Position (`EACH`), always worked out in sound unless Position is wired
 - Inputs: `pos` Position (flt)
 - Outputs: `v<id>` one per line, named after it (flt)
-- Params (only Type and Steps show while Position is wired):
-  - `type` Type: menu: lines / steps (default lines)
+- Params (hidden while Position is wired):
   - `len` Length: 0.1 … 3600, default 30 s [log], wireable (flt)
   - `play` Play: menu: repeat / once (default once)
-  - With Type Steps, Length and Play make room for `steps` Steps: 1 … 64, default 16 [integer]; `bpm` BPM: 20 … 300, default 120, wireable (flt); `spb` Steps per beat: 1 … 8, default 4 [integer], wireable (flt)
-- Menu description: Draws how values change over time, as lines or as steps that are on or off. Each one is an output. A wired Position reads them at that place.
+- Menu description: Draws how values change over time. Each line is an output. A wired Position reads the lines at that place.
 - **On its own** it plays from the left to the right in Length seconds, then stays at the end (Once) or starts over (Repeat). Reset starts it over. Changing Length keeps the place. A jump glides over one block of 128 samples, so it never clicks.
 - **With Position wired** a line is a curve: 0 reads it at the left, 1 at the right, and values outside stay at the ends. Position can be a number, a sound (the curve then shapes the wave) or a picture (each pixel is looked up in the shader). A diamond gives one value per value.
 
@@ -1159,17 +1163,16 @@ build(n,R){const ks=['freq','gate','vel','hard','pos','decay','stiff','det','rel
 | same | 0.1, 0.25 and 0.9 in a diamond | 2, 5 and 2 |
 | same | X of Coordinates | a picture that is brightest in the middle |
 
-- **Steps** always start over at the end. A row gives 1 during the first half of every step that is on, otherwise 0, exact to the sample, so two steps in a row are two separate hits. One round takes Steps / (BPM / 60 × Steps per beat) seconds. With Position wired, 0 is the start of the first step and 1 the end of the last, in pictures too. Rows make good Gates for Drum, Sound File, Envelope and the instruments.
 - A line's value is Min + (Max − Min) × height. Ease is a smooth step between two points, Constant holds a point's height until the next one.
 - Source:
 ```js
-timeline:{name:'Timeline',cat:'Signal',w:300,ui:{html:n=>(n.p.type==='steps'?STEPUI:LINEUI).html(n),mount:(el,n)=>(n.p.type==='steps'?STEPUI:LINEUI).mount(el,n)},rr:'type',sink:n=>!isDriven(n.id,'pos'),outs:[],params:[],dyn:its=>({ins:[['pos','Position','flt']],outs:its.map(l=>['v'+l.id,l.name,'flt']),params:[S('type','Type',['lines','steps'],'lines'),P('len','Length',0.1,3600,30,{log:1,u:'s',mod:1,k:'flt',when:(v,w)=>!w('pos')&&v('type')!=='steps'}),{...S('play','Play',['repeat','once'],'once'),when:(v,w)=>!w('pos')&&v('type')!=='steps'},
-  build(n,R){const wired=isDriven(n.id,'pos'),N=n.items.length,st=()=>({steps:n.p.type==='steps'?+n.p.steps:0,L:n.items.map(l=>({...l,pts:l.pts.map(p=>[...p]),on:Array.from({length:64},(_,i)=>l.on?.includes(i)?1:0)})),loop:n.p.play==='repeat'}),I={ins:{},outs:{},ap:{}},g=I.ins.pos=R.gain(1),say=x=>{if(!R.copy)LINEX.set(n.id,x)},x=LINEX.get(n.id)||0;let put,end;
-    if(MATHOK){const w=R.add(new AudioWorkletNode(ctx,'ps-line',{numberOfInputs:1,numberOfOutputs:N,outputChannelCount:Array(N).fill(1),channelCount:1,channelCountMode:'explicit',channelInterpretation:'discrete',processorOptions:{st:{...st(),x},wired,say:!R.copy}}));g.connect(w);w.port.onmessage=e=>say(e.data);for(const k of['len','bpm','spb'])I.ap[k]=w.parameters.get(k);n.items.forEach((l,j)=>w.connect(I.outs['v'+l.id]=R.gain(1),j));put=m=>w.port.postMessage(m);end=()=>{w.port.onmessage=null;w.port.postMessage('__stop')}}
-    else if(ctx.createScriptProcessor){const cs=['len','bpm','spb'].map((k,j)=>{const c=R.cs([30,120,4][j]);I.ap[k]=c.offset;return c}),mg=R.add(ctx.createChannelMerger(4)),sp=R.add(ctx.createScriptProcessor(256,4,N)),z=R.gain(0),q={...st(),x,q:{}},o=R.add(ctx.createChannelSplitter(N));g.connect(mg,0,0);cs.forEach((c,j)=>c.connect(mg,0,j+1));mg.connect(sp);sp.connect(o);sp.connect(z);z.connect(ctx.destination);n.items.forEach((l,j)=>o.connect(I.outs['v'+l.id]=R.gain(1),j));
-      sp.onaudioprocess=e=>{const i=e.inputBuffer,v=j=>i.getChannelData(j)[0];lineRun(q,wired?i.getChannelData(0):null,q.steps?q.steps*60/(Math.max(v(2),1)*Math.max(v(3),.01)):v(1),n.items.map((_,j)=>j<N?e.outputBuffer.getChannelData(j):null),ctx.sampleRate);say(q.x)};put=m=>Object.assign(q,m);end=()=>{sp.onaudioprocess=null}}
+timeline:{name:'Timeline',cat:'Signal',w:300,ui:LINEUI,sink:n=>!isDriven(n.id,'pos'),outs:[],params:[],dyn:its=>({ins:[['pos','Position','flt']],outs:its.map(l=>['v'+l.id,l.name,'flt']),params:[P('len','Length',0.1,3600,30,{log:1,u:'s',mod:1,k:'flt',when:(v,w)=>!w('pos')}),{...S('play','Play',['repeat','once'],'once'),when:(v,w)=>!w('pos')}]}),
+  build(n,R){const wired=isDriven(n.id,'pos'),N=n.items.length,st=()=>({L:n.items.map(l=>({...l,pts:l.pts.map(p=>[...p])})),loop:n.p.play==='repeat'}),I={ins:{},outs:{},ap:{}},g=I.ins.pos=R.gain(1),say=x=>{if(!R.copy)LINEX.set(n.id,x)},x=LINEX.get(n.id)||0;let put,end;
+    if(MATHOK){const w=R.add(new AudioWorkletNode(ctx,'ps-line',{numberOfInputs:1,numberOfOutputs:N,outputChannelCount:Array(N).fill(1),channelCount:1,channelCountMode:'explicit',channelInterpretation:'discrete',processorOptions:{st:{...st(),x},wired,say:!R.copy}}));g.connect(w);w.port.onmessage=e=>say(e.data);I.ap.len=w.parameters.get('len');n.items.forEach((l,j)=>w.connect(I.outs['v'+l.id]=R.gain(1),j));put=m=>w.port.postMessage(m);end=()=>{w.port.onmessage=null;w.port.postMessage('__stop')}}
+    else if(ctx.createScriptProcessor){const c=R.cs(30),mg=R.add(ctx.createChannelMerger(2)),sp=R.add(ctx.createScriptProcessor(256,2,N)),z=R.gain(0),q={...st(),x,q:{}},o=R.add(ctx.createChannelSplitter(N));I.ap.len=c.offset;g.connect(mg,0,0);c.connect(mg,0,1);mg.connect(sp);sp.connect(o);sp.connect(z);z.connect(ctx.destination);n.items.forEach((l,j)=>o.connect(I.outs['v'+l.id]=R.gain(1),j));
+      sp.onaudioprocess=e=>{const i=e.inputBuffer,v=j=>i.getChannelData(j)[0];lineRun(q,wired?i.getChannelData(0):null,v(1),n.items.map((_,j)=>j<N?e.outputBuffer.getChannelData(j):null),ctx.sampleRate);say(q.x)};put=m=>Object.assign(q,m);end=()=>{sp.onaudioprocess=null}}
     else return I;
-    const S=LINEP.get(n.id)||new Set(),f=()=>put(st());LINEP.set(n.id,S);S.add(f);I.seek=x=>put({x});I.set=(id,v,init)=>{if(init)return;if(id==='type')stepsOn(n,v==='steps');if(id==='play'||id==='steps'){f();imgDirty=true}};I.kill=()=>{S.delete(f);end()};return I},
+    const S=LINEP.get(n.id)||new Set(),f=()=>put(st());LINEP.set(n.id,S);S.add(f);I.seek=x=>put({x});I.set=(id,v,init)=>{if(id==='play'&&!init){f();imgDirty=true}};I.kill=()=>{S.delete(f);end()};return I},
   /* a wired position can be a different one in every pixel, so the picture works the lines out itself. Without one it shows what the sound side plays */
   glsl(c){const o={},n=c.n,w=isDriven(n.id,'pos');n.items.forEach((l,j)=>lazy(o,n.id,'v'+l.id,'flt',()=>{if(!w)return c.k('outv'+l.id);const f=c.v('flt',c.in('pos','flt')).e,p=i=>c.stop(i,l.id);let e=`${p(0)}.y`;
       for(let i=1;i<l.pts.length;i++){const a=p(i-1),b=p(i);if(l.m==='constant'){e=c.v('flt',`(${f}<${b}.x?${e}:${b}.y)`).e;continue}const k=c.v('flt',`clamp((${f}-${a}.x)/max(${b}.x-${a}.x,1e-5),0.,1.)`).e;e=c.v('flt',`mix(${e},${b}.y,${l.m==='ease'?`(${k}*${k}*(3.-2.*${k}))`:k})`).e}
@@ -1177,27 +1180,33 @@ timeline:{name:'Timeline',cat:'Signal',w:300,ui:{html:n=>(n.p.type==='steps'?STE
 ```
 - The maths, shared by the worklet `ps-line` and the fallback without worklets:
 ```js
-/* Steps: 1 in the first half of every step that is on, so two in a row are still two hits. The little extra keeps a counted position like 3/12 from landing just before its step */
-function stepAt(l,N,x){const q=Math.max(0,Math.min(1,x))*N+1e-4,i=Math.min(N-1,Math.floor(q));return l.on[i]&&q-i<.5?1:0}
+
 /* Timeline: how high a line is at a place. P = [[place, height], …] in order, both 0 to 1 */
 function lineAt(P,m,x){let i=P.length-1;if(x<P[0][0])return P[0][1];while(P[i][0]>x)i--;const a=P[i],b=P[i+1];if(!b||m==='constant')return a[1];let k=(x-a[0])/Math.max(b[0]-a[0],1e-9);if(m==='ease')k*=k*(3-2*k);return a[1]+(b[1]-a[1])*k}
 /* one block of every line. X: the wired position, or null to play on by itself. Without it, a block glides from where the last one ended, so a jump never clicks */
-function lineRun(st,X,len,Y,sr){const n=Y[0].length,N=st.steps,val=(l,x)=>N?stepAt(l,N,x):l.lo+(l.hi-l.lo)*lineAt(l.pts,l.m,x);
+function lineRun(st,X,len,Y,sr){const n=Y[0].length,val=(l,x)=>l.lo+(l.hi-l.lo)*lineAt(l.pts,l.m,x);
   if(X){st.L.forEach((l,j)=>{const y=Y[j];if(y)for(let k=0;k<n;k++)y[k]=X[k]<0&&X[k]>-1e-20?X[k]:val(l,Math.max(0,Math.min(1,X[k])))});st.x=Math.max(0,Math.min(1,X[n-1]));return}
-  if(N){const d=1/(Math.max(len,.01)*sr);for(let k=0;k<n;k++){const x=(st.x+k*d)%1;st.L.forEach((l,j)=>{if(Y[j])Y[j][k]=stepAt(l,N,x)})}st.x=(st.x+n*d)%1;return}
+
   let x=st.x+n/(Math.max(len,.01)*sr);if(x>=1)x=st.loop?x%1:1;st.x=x;
   st.L.forEach((l,j)=>{const y=Y[j],b=val(l,x),a=st.q[l.id]??b;st.q[l.id]=b;if(y)for(let k=0;k<n;k++)y[k]=a+(b-a)*(k+1)/n})}
+/* one block of a Piano Roll. st.L: its rows from the top, {f: its number, on: [[start, end], …] in steps}, st.steps: how many steps, st.x: how far it has played (0 to 1), dur: seconds for one round, X: the wired position or null.
+   F and G get the numbers and the gates: channel 0 is the note that started last, 1 and up are the rows. In F a place may be missing. With st.quiet a row without a note has no number, so a pitch made from it is silent */
+function rollRun(st,X,dur,F,G,sr){const n=G[0].length,N=st.steps,J=st.L.length;for(const y of G)y.fill(0);
+  if(X){for(let k=0;k<n;k++){if(X[k]<0&&X[k]>-1e-20)continue;const q=Math.max(0,Math.min(1,X[k]))*N+1e-4;for(let j=0;j<J;j++)for(const o of st.L[j].on)if(q>=o[0]&&q<o[1]){G[j+1][k]=1;break}}st.x=Math.max(0,Math.min(1,X[n-1]))}
+  else{const d=N/(Math.max(dur,.01)*sr);let q=st.x*N,k=0;while(k<n){const m=Math.min(n,k+Math.max(1,Math.ceil((N-q)/d-1e-6)));for(let j=0;j<J;j++)for(const o of st.L[j].on){const a=Math.max(k,k+Math.ceil((o[0]-q)/d-1e-6)),b=Math.min(m,k+Math.ceil((o[1]-q)/d-1e-6));if(b>a)G[j+1].fill(1,a,b)}q+=(m-k)*d;if(q>=N-1e-6*d)q=Math.max(0,q-N);k=m}st.x=q/N}
+  const was=st.was;for(let k=0;k<n;k++){let hit=false;for(let j=J-1;j>=0;j--){const g=G[j+1][k];if(g&&!was[j]){st.nw=j;hit=true}was[j]=g}const j=Math.min(st.nw,J-1);G[0][k]=hit?0:G[j+1][k];F[0][k]=st.L[j].f}
+  for(let j=0;j<J;j++){const y=F[j+1],f=st.L[j].f;if(!y)continue;if(st.quiet){const g=G[j+1];for(let k=0;k<n;k++)y[k]=g[k]?f:-1e-30}else y.fill(f)}}
 ```
 - The worklet:
 ```js
-class Ln extends AudioWorkletProcessor{static get parameterDescriptors(){return[{name:'len',defaultValue:30},{name:'bpm',defaultValue:120},{name:'spb',defaultValue:4}]}
+class Ln extends AudioWorkletProcessor{static get parameterDescriptors(){return[{name:'len',defaultValue:30}]}
 constructor(o){super();const p=o.processorOptions;this.st={...p.st,q:{}};this.wired=p.wired;this.say=p.say;this.k=0;this.on=true;this.port.onmessage=e=>{if(e.data==='__stop')this.on=false;else Object.assign(this.st,e.data)}}
-process(i,o,p){const st=this.st,was=st.x;lineRun(st,this.wired?i[0][0]||Z0:null,st.steps?st.steps*60/(Math.max(p.bpm[0],1)*Math.max(p.spb[0],.01)):p.len[0],o.map(y=>y[0]),sampleRate);if(this.say&&++this.k%8===0&&st.x!==this.was)this.port.postMessage(this.was=st.x);return this.on}}
+process(i,o,p){const st=this.st,was=st.x;lineRun(st,this.wired?i[0][0]||Z0:null,p.len[0],o.map(y=>y[0]),sampleRate);if(this.say&&++this.k%8===0&&st.x!==this.was)this.port.postMessage(this.was=st.x);return this.on}}
 registerProcessor('ps-line',Ln);
 ```
 - The interface:
 ```js
-/* Timeline: n.items has one entry per line: {id, name, lo, hi, m: linear, ease or constant, pts}. LSEL: the line and point being edited, LINEX: how far each one has played (0 to 1), LINEP: tells its running copies about an edit */
+/* Timeline: n.items has one entry per line: {id, name, lo, hi, m: linear, ease or constant, pts}. LSEL: the line and point being edited, LINEX: how far each one has played (0 to 1), LINEP: tells its running copies about an edit. A Piano Roll uses the last two as well */
 const LSEL=new Map(),LINEX=new Map(),LINEP=new Map(),LMAX=16,newLine=id=>({id,name:'Line '+id,lo:0,hi:1,m:'ease',pts:[[0,0],[1,1]]});
 const LF={lo:{id:'lo',label:'Min',min:-10,max:10,v:0,sym:1,curve:2},hi:{id:'hi',label:'Max',min:-10,max:10,v:1,sym:1,curve:2},pt:{id:'pt',label:'Time',min:0,max:1,v:0},pv:{id:'pv',label:'Value',min:0,max:1,v:0}};
 const mmss=t=>{t=+t.toFixed(2);const m=Math.floor(t/60),r=+(t-m*60).toFixed(2);return m+':'+(r<10?'0':'')+r};
@@ -1246,6 +1255,106 @@ const LINEUI={html:()=>`<div class="tls"></div><canvas class="tl" tabindex="0" r
       if(x>=0){const X=px(x);g.strokeStyle=g.fillStyle='#ff7a45';g.lineWidth=1;g.beginPath();g.moveTo(X,TOP-3);g.lineTo(X,h);g.stroke();g.beginPath();g.moveTo(X-5,3);g.lineTo(X+5,3);g.lineTo(X+5,9);g.lineTo(X,TOP-1);g.lineTo(X-5,9);g.fill()}
       seen=[w,h,k,t,Math.round(px(x)*k),wired(),cv.width].join()};
     el.closest('.node')?.querySelectorAll('.row.o>span').forEach((q,i)=>q.style.color=numHue(i));show()}};
+```
+
+### `roll` — Piano Roll  (category: Signal, width 440px)
+- Flags: audio build, own interface (11), always worked out in sound unless Position is wired
+- Inputs: `pos` Position (flt)
+- Outputs: `row` Row and `gate` Gate (flt, diamonds with one value per row, the top row first)
+- Params (BPM and Steps per beat are hidden while Position is wired):
+  - `steps` Steps: 1 … 64, default 16 [integer]
+  - `bpm` BPM: 20 … 300, default 120, wireable (flt)
+  - `spb` Steps per beat: 1 … 8, default 4 [integer], wireable (flt)
+- Menu description: Plays the notes drawn on its grid, over and over. Gate is on while a row has a note, and Row goes from 0 for the lowest row to 1 for the highest. A wired Position plays the notes at that place.
+- A new one has 8 rows. It starts over at the end. One round takes Steps / (BPM / 60 × Steps per beat) seconds, exact to the sample. Reset starts it over.
+- **Row** is a row's height: 0 for the lowest, 1 for the highest, the others evenly in between.
+- **One instrument, many pitches:** Row goes through Quantize into the instrument's Frequency, and Gate into its Gate. When there are as many rows as the scale has notes in that range (scale notes × Octaves + 1, so 8 for one octave of Major), each row is the next note of the scale. Notes at the same time make a chord. **A different instrument on every row:** Gate goes into a Number, and a click on a value there gives it an output for a Drum, a Sound File or anything else with a Gate.
+- A row's gate is 1 from the start of a note to its end. A note that touches the next one, also around the end of the grid, ends an eighth of a step early, so both are heard.
+- Channel 0 is the note that started last (the highest one of a chord). Clicking Row or Gate makes it a circle that carries only that.
+- Without a wire on Gate, rows that have no note send no number (`NIL`). Quantize passes that on, so an Oscillator is quiet between notes (`quietly`).
+- With Position wired, 0 is the start of the first step and 1 the end of the last. A picture reads what is playing, like any other sound value.
+- Source:
+```js
+/* one block of a Piano Roll. st.L: its rows from the top, {f: its number, on: [[start, end], …] in steps}, st.steps: how many steps, st.x: how far it has played (0 to 1), dur: seconds for one round, X: the wired position or null.
+   F and G get the numbers and the gates: channel 0 is the note that started last, 1 and up are the rows. In F a place may be missing. With st.quiet a row without a note has no number, so a pitch made from it is silent */
+function rollRun(st,X,dur,F,G,sr){const n=G[0].length,N=st.steps,J=st.L.length;for(const y of G)y.fill(0);
+  if(X){for(let k=0;k<n;k++){if(X[k]<0&&X[k]>-1e-20)continue;const q=Math.max(0,Math.min(1,X[k]))*N+1e-4;for(let j=0;j<J;j++)for(const o of st.L[j].on)if(q>=o[0]&&q<o[1]){G[j+1][k]=1;break}}st.x=Math.max(0,Math.min(1,X[n-1]))}
+  else{const d=N/(Math.max(dur,.01)*sr);let q=st.x*N,k=0;while(k<n){const m=Math.min(n,k+Math.max(1,Math.ceil((N-q)/d-1e-6)));for(let j=0;j<J;j++)for(const o of st.L[j].on){const a=Math.max(k,k+Math.ceil((o[0]-q)/d-1e-6)),b=Math.min(m,k+Math.ceil((o[1]-q)/d-1e-6));if(b>a)G[j+1].fill(1,a,b)}q+=(m-k)*d;if(q>=N-1e-6*d)q=Math.max(0,q-N);k=m}st.x=q/N}
+  const was=st.was;for(let k=0;k<n;k++){let hit=false;for(let j=J-1;j>=0;j--){const g=G[j+1][k];if(g&&!was[j]){st.nw=j;hit=true}was[j]=g}const j=Math.min(st.nw,J-1);G[0][k]=hit?0:G[j+1][k];F[0][k]=st.L[j].f}
+  for(let j=0;j<J;j++){const y=F[j+1],f=st.L[j].f;if(!y)continue;if(st.quiet){const g=G[j+1];for(let k=0;k<n;k++)y[k]=g[k]?f:-1e-30}else y.fill(f)}}
+/* the processor */
+class Rl extends AudioWorkletProcessor{static get parameterDescriptors(){return[{name:'bpm',defaultValue:120},{name:'spb',defaultValue:4}]}
+constructor(o){super();const p=o.processorOptions;this.st={...p.st,was:[],nw:0};this.wired=p.wired;this.say=p.say;this.k=0;this.on=true;this.port.onmessage=e=>{if(e.data==='__stop')this.on=false;else Object.assign(this.st,e.data)}}
+process(i,o,p){const st=this.st;rollRun(st,this.wired?i[0][0]||Z0:null,st.steps*60/(Math.max(p.bpm[0],1)*Math.max(p.spb[0],.01)),o[0],o[1],sampleRate);if(this.say&&++this.k%8===0&&st.x!==this.was)this.port.postMessage(this.was=st.x);return this.on}}
+registerProcessor('ps-roll',Rl);
+/* Piano Roll: n.items has one entry per row, from the top: {name (only if it was renamed), on: [[start, length], …] in steps, in order} */
+roll:{name:'Piano Roll',cat:'Signal',w:440,ui:ROLLUI,sink:n=>!isDriven(n.id,'pos'),ins:[['pos','Position','flt']],outs:[['row','Row','flt'],['gate','Gate','flt']],
+  params:[P('steps','Steps',1,64,16,{int:1,u:'int'}),P('bpm','BPM',20,300,120,{mod:1,k:'flt',when:(v,w)=>!w('pos')}),P('spb','Steps per beat',1,8,4,{int:1,u:'int',mod:1,k:'flt',when:(v,w)=>!w('pos')})],
+  build(n,R){const wired=isDriven(n.id,'pos'),J=n.items.length,quiet=quietly(n),I={ksig:quiet,ins:{},outs:{},ap:{}},g=I.ins.pos=R.gain(1),say=x=>{if(!R.copy)LINEX.set(n.id,x)},x=LINEX.get(n.id)||0;let put,end;
+    const st=()=>({steps:rollN(n),quiet,L:n.items.map((l,j)=>({f:J>1?(J-1-j)/(J-1):0,on:rollOn(l,rollN(n))}))});
+    if(MATHOK){const w=R.add(new AudioWorkletNode(ctx,'ps-roll',{numberOfInputs:1,numberOfOutputs:2,outputChannelCount:[J+1,J+1],channelCount:1,channelCountMode:'explicit',channelInterpretation:'discrete',processorOptions:{st:{...st(),x},wired,say:!R.copy}}));g.connect(w);w.port.onmessage=e=>say(e.data);for(const k of['bpm','spb'])I.ap[k]=w.parameters.get(k);
+      w.connect(I.outs.row=R.gain(1),0);w.connect(I.outs.gate=R.gain(1),1);put=m=>w.port.postMessage(m);end=()=>{w.port.onmessage=null;w.port.postMessage('__stop')}}
+    else if(ctx.createScriptProcessor){const cs=['bpm','spb'].map((k,j)=>{const c=R.cs([120,4][j]);I.ap[k]=c.offset;return c}),mg=R.add(ctx.createChannelMerger(3)),sp=R.add(ctx.createScriptProcessor(256,3,J+2)),z=R.gain(0),q={...st(),x,was:[],nw:0},F=I.outs.row=R.add(ctx.createChannelMerger(J+1)),G=I.outs.gate=R.add(ctx.createChannelMerger(J+1)),hz=n.items.map((_,j)=>{const c=R.cs(0);c.connect(F,0,j+1);return c.offset});
+      g.connect(mg,0,0);cs.forEach((c,j)=>c.connect(mg,0,j+1));mg.connect(sp);sp.connect(z);z.connect(ctx.destination);const s=R.add(ctx.createChannelSplitter(32));sp.connect(s);for(let j=0;j<=J;j++)s.connect(G,j,j);s.connect(F,J+1,0);
+      sp.onaudioprocess=e=>{const i=e.inputBuffer,o=e.outputBuffer,v=j=>i.getChannelData(j)[0],Y=Array.from({length:J+1},(_,j)=>o.getChannelData(j));rollRun(q,wired?i.getChannelData(0):null,q.steps*60/(Math.max(v(1),1)*Math.max(v(2),.01)),[o.getChannelData(J+1)],Y,ctx.sampleRate);hz.forEach((p,j)=>p.value=quiet&&!Y[j+1].includes(1)?NIL:q.L[j].f);say(q.x)};put=m=>Object.assign(q,m);end=()=>{sp.onaudioprocess=null}}
+    else return I;
+    const S=LINEP.get(n.id)||new Set(),f=()=>put(st());LINEP.set(n.id,S);S.add(f);I.seek=x=>put({x});I.set=(id,v,init)=>{if(!init&&id==='steps')f()};I.kill=()=>{S.delete(f);end()};return I}},
+/* what a row of a Piano Roll plays, found by following its wires. ahead: the first answer f gives for a socket that value ch of an output reaches (0: a wire with that value alone). With math it also looks past Math.
+   rowPlays: the note a Quantize after Row makes of it, or else the node that makes a sound and has the row's gate to itself */
+const ahead=(id,s,ch,f,math,k=0)=>{if(k>20)return'';for(const l of G.links){if(l.from.n!==id||l.from.s!==s)continue;const t=node(l.to.n),q=l.to.s;if(!t||t.mute)continue;let r=f(t,q,ch);const go=(a,b,c=ch)=>{if(!r)r=ahead(a,b,c,f,math,k+1)};
+    if(t.type==='reroute')go(t.id,'out');else if(t.type==='group')go(G.nodes.find(x=>x.type==='gin'&&x.g===t.id)?.id,q);else if(t.type==='gout')go(t.g,q);else if(t.type==='math'&&math)go(t.id,'value');
+    else if(t.type==='number'){for(const p of t.picks||[]){const w=numSlot(t,p);if(w&&w[0]===q&&w[1]===ch)go(t.id,'v'+p,0)}if(!t.items?.length)go(t.id,'value')}
+    if(r)return r}return''};
+const rowPlays=(n,i)=>{const J=n.items.length,v=Math.fround(J>1?(J-1-i)/(J-1):0);
+  return ahead(n.id,'row',i+1,(t,q)=>{if(t.type!=='quant'||q!=='value')return'';const m=qcalc(SCALES[t.p.scale]||SCALES.major,Math.max(0,NOTES.indexOf(t.p.root)),fixedNum(t,'oct'),fixedNum(t,'range'),v);return isFinite(m)?NOTES[m%12]+(Math.floor(m/12)-1):''})
+    ||ahead(n.id,'gate',i+1,(t,q,ch)=>!ch&&[...insOf(t),...paramsOf(t).map(p=>[p.id,p.label])].some(([s,name])=>s===q&&name==='Gate')&&outsOf(t).some(o=>o[2]==='sig')?ttl({...t,hid:1}):'',true)};
+/* Piano Roll. rowName: its own name, or else what it plays, or else its place, counted from 0 like the values in a Number. rollOn: where its notes start and end. A note that touches the next one ends an eighth of a step early, so both are heard */
+const RMAX=24,newRows=()=>Array.from({length:8},()=>({on:[]})),rowName=(n,l)=>{const i=n.items.indexOf(l);return l.name||rowPlays(n,i)||String(i)},rollN=n=>clamp(Math.round(+n.p.steps)||16,1,64);
+const rollOn=(l,N)=>{const L=l.on.filter(o=>o[0]<N);return L.map(([s,w],i)=>{const e=Math.min(N,s+w),next=i+1<L.length?L[i+1][0]:L[0][0]+N;return[s,next-e<.125?e-.125:e]})};
+const ROLLUI={html:n=>'<div class="stb" title="Drag to move the playhead"><canvas></canvas><i></i></div>'+n.items.map(l=>`<div class="rrw"><span>${esc(rowName(n,l))}</span><canvas class="stp" tabindex="0" role="application" aria-label="Notes of ${esc(rowName(n,l))}"></canvas></div>`).join('')+'<div class="rse" tabindex="0" role="slider" aria-label="Rows" title="Drag for more or fewer rows"></div><div class="rbt"><button type="button" data-r="clear">Clear</button></div>',
+  mount(el,n){const I=inst.get(n.id),bar=el.querySelector('.stb'),[B,ph]=bar.children,strip=el.querySelector('.rse');let seen='',lit=[],cx=0;
+    const N=()=>rollN(n),beat=()=>isDriven(n.id,'spb')?4:clamp(Math.round(+n.p.spb)||4,1,8),wired=()=>isDriven(n.id,'pos');
+    const R=[...el.querySelectorAll('.rrw')].map((row,j)=>({row,l:n.items[j],cv:row.querySelector('canvas'),sp:row.querySelector('span')}));ph.style.height=18+R.length*20+'px';
+    strip.setAttribute('aria-valuemin',1);strip.setAttribute('aria-valuemax',RMAX);strip.setAttribute('aria-valuenow',R.length);
+    /* names follow the wires and the settings of what they lead to, so they are looked up again four times a second */
+    let next=0;const names=()=>{if(next>performance.now())return;next=performance.now()+250;R.forEach(({l,cv,sp})=>{const t=rowName(n,l);if(sp.textContent!==t){sp.textContent=sp.title=t;cv.setAttribute('aria-label','Notes of '+t)}})};
+    /* a double click on a name gives the row one of its own, and an empty one takes it away */
+    R.forEach(({l,sp})=>{sp.addEventListener('dblclick',e=>{e.stopPropagation();const inp=document.createElement('input'),own=rowName(n,l);inp.className='ren';inp.value=own;inp.setAttribute('aria-label','Row name');sp.replaceWith(inp);inp.focus();inp.select();let done=false;
+      const end=ok=>{if(done)return;done=true;const v=inp.value.trim().slice(0,30);inp.replaceWith(sp);if(!ok||v===own||!v&&!l.name)return;pushUndo();delete l.name;if(v&&v!==rowName(n,l))l.name=v;next=0;names();commit()};
+      inp.addEventListener('keydown',ev=>{ev.stopPropagation();if(ev.key==='Enter')end(true);else if(ev.key==='Escape')end(false)});inp.addEventListener('blur',()=>end(true))})});
+    const edit=()=>{seen='';LINEP.get(n.id)?.forEach(f=>f());imgDirty=true},at=(cv,x)=>{const r=cv.getBoundingClientRect();return(x-r.left)/r.width},pos=(cv,x)=>clamp(at(cv,x),0,.99999)*N();
+    const find=(l,q)=>l.on.find(o=>q>=o[0]&&q<o[0]+o[1]),edge=(cv,o,q)=>{const p=cv.getBoundingClientRect().width/N(),w=Math.min(o[1],N()-o[0])*p;return(o[0]+Math.min(o[1],N()-o[0])-q)*p<Math.min(8,w*.35)},cut=(l,o)=>{l.on=l.on.filter(x=>x!==o);edit()};
+    /* puts a note into a row. The ones it lands on make room: they are cut short, or go if it starts before them */
+    const lay=(l,o)=>{const a=o[0],b=a+o[1];l.on=[...l.on.flatMap(([s,w])=>s>=b||s+w<=a?[[s,w]]:s<a?[[s,a-s]]:[]),o].sort((p,q)=>p[0]-q[0]);edit()};
+    const fresh=(l,q)=>{const s=Math.max(Math.floor(q),...l.on.filter(o=>o[0]<=q).map(o=>o[0]+o[1])),next=Math.min(N(),...l.on.filter(o=>o[0]>s).map(o=>o[0])),o=[s,Math.min(1,next-s)];lay(l,o);return o};
+    const rowAt=(y,j)=>{const k=R.findIndex(r=>{const b=r.row.getBoundingClientRect();return y>=b.top&&y<b.bottom});return k>=0?k:y<R[0].row.getBoundingClientRect().top?0:y>=R.at(-1).row.getBoundingClientRect().bottom?R.length-1:j};
+    let downs=[];
+    R.forEach(({l,cv},j0)=>{cv.addEventListener('pointerdown',e=>{if(e.button===1||peekKey(e))return;cv.focus({preventScroll:true});const q0=pos(cv,e.clientX),hit=find(l,q0);cx=Math.floor(q0);
+        if(e.button===2||e.ctrlKey){let did=false;const wipe=(x,y)=>{const r=R[rowAt(y,j0)],o=find(r.l,pos(r.cv,x));if(o){if(!did){did=true;pushUndo()}cut(r.l,o)}};let was=[e.clientX,e.clientY];wipe(...was);D={move(ev){const m=Math.ceil(Math.hypot(ev.clientX-was[0],ev.clientY-was[1])/4)||1;for(let k=1;k<=m;k++)wipe(was[0]+(ev.clientX-was[0])*k/m,was[1]+(ev.clientY-was[1])*k/m);was=[ev.clientX,ev.clientY]},up(){if(did)commit()}};return}
+        downs=[...downs.slice(-1),!!hit];let did=false;if(!hit){pushUndo();did=true}const o=hit||fresh(l,q0),[s0,w0]=o,size=!hit||edge(cv,o,q0),keep=R.map(r=>r.l.on.filter(x=>x!==o).map(x=>[...x]));let mv=false;
+        D={move(ev){if(!mv&&Math.hypot(ev.clientX-e.clientX,ev.clientY-e.clientY)<3)return;if(!did){pushUndo();did=true}mv=true;const g=ev.shiftKey?.25:1,d=Math.round((at(cv,ev.clientX)*N()-q0)/g)*g,j=size?j0:rowAt(ev.clientY,j0);R.forEach((r,k)=>r.l.on=keep[k].map(x=>[...x]));
+            lay(R[j].l,size?[s0,clamp(w0+d,Math.min(g,w0),N()-s0)]:[clamp(s0+d,0,Math.max(0,N()-w0)),w0])},up(){if(did)commit()}}});
+      cv.addEventListener('pointermove',e=>{if(D)return;const q=pos(cv,e.clientX),o=find(l,q);cv.style.cursor=o?edge(cv,o,q)?'ew-resize':'grab':''});
+      /* a double click deletes a note, but not one that its first click has just made */
+      cv.addEventListener('dblclick',e=>{e.stopPropagation();const o=find(l,pos(cv,e.clientX));if(downs[0]&&o){pushUndo();cut(l,o);commit()}downs=[]});
+      cv.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation()});cv.addEventListener('focus',()=>seen='');cv.addEventListener('blur',()=>seen='');
+      cv.addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;const k=e.key,side={ArrowLeft:-1,ArrowRight:1}[k],o=find(l,cx=Math.min(cx,N()-1));if(side&&e.shiftKey){if(o&&o[1]+side>0&&o[0]+o[1]+side<=N()){pushUndo();cut(l,o);lay(l,[o[0],o[1]+side]);commit()}}else if(side){cx=(cx+side+N())%N();seen=''}else if(k==='ArrowUp'||k==='ArrowDown')R[j0+(k==='ArrowUp'?-1:1)]?.cv.focus({preventScroll:true});
+        else if(k===' '||k==='Enter'){pushUndo();if(o)cut(l,o);else fresh(l,cx);commit()}else if(k==='Delete'||k==='Backspace'){if(o){pushUndo();cut(l,o);commit()}}else if(k==='Escape'&&ZOOMED?.id===n.id)zoomTo(n.id,el);else return;e.preventDefault();e.stopPropagation()})});
+    const seek=e=>{const x=clamp(at(B,e.clientX),0,.99999);LINEX.set(n.id,x);I.seek?.(x)};
+    bar.addEventListener('pointerdown',e=>{if(e.button||wired())return;e.preventDefault();seek(e);D={move:seek,up(){}}});
+    bar.addEventListener('dblclick',e=>{e.stopPropagation();zoomTo(n.id,el)});
+    el.querySelector('[data-r=clear]').addEventListener('click',()=>{if(!n.items.some(l=>l.on.length))return;pushUndo();n.items.forEach(l=>l.on=[]);edit();commit()});
+    /* more or fewer rows. A row with notes stays */
+    const rows=(c,before)=>{const used=1+n.items.findLastIndex(l=>l.on.length);c=clamp(c,Math.max(1,used),RMAX);if(c===n.items.length)return false;before();if(c<n.items.length)n.items.length=c;else while(n.items.length<c)n.items.push({on:[]});rebuildNode(n);refresh();return true};
+    strip.addEventListener('pointerdown',e=>{if(e.button||peekKey(e))return;const c0=n.items.length;let did=false;D={move(ev){rows(c0+Math.round((ev.clientY-e.clientY)/V().z/20),()=>{if(!did)pushUndo();did=true})},up(){if(did)commit()}}});
+    strip.addEventListener('keydown',e=>{const d={ArrowDown:1,ArrowUp:-1}[e.key];if(!d||e.metaKey||e.ctrlKey||e.altKey)return;e.preventDefault();e.stopPropagation();if(rows(n.items.length+d,pushUndo)){commit();els.get(n.id).querySelector('.rse').focus()}});
+    const fit=(cv,k)=>{const w=cv.clientWidth,h=cv.clientHeight,W=Math.round(w*k),H=Math.round(h*k),g=cv.getContext('2d');if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}g.setTransform(k,0,0,k,0,0);g.clearRect(0,0,w,h);return[g,w,h]};
+    I.draw=()=>{const w=B.clientWidth;if(!w)return;names();const c=N(),b=beat(),k=Math.min(dpr*Math.max(1,Math.ceil(V().z*2)/2),4096/w),x=n.mute?-1:LINEX.get(n.id)??0,key=[w,k,c,b].join(),all=key!==seen,p=w/c;seen=key;ph.style.display=x<0?'none':'';ph.style.transform=`translateX(${(x*w).toFixed(1)}px)`;
+      if(all){const[g,,h]=fit(B,k);g.font='10px system-ui,sans-serif';g.textBaseline='middle';g.fillStyle='#24272c';g.fillRect(0,0,w,h);g.fillStyle='#a5abb4';const e=p*b<16?Math.ceil(16/(p*b))*b:b;for(let i=0;i<c;i+=e)g.fillText(i/b+1,i*p+4,h/2)}
+      R.forEach(({l,cv},j)=>{const on=x<0?-1:l.on.findIndex(o=>x*c>=o[0]&&x*c<o[0]+o[1]);if(!all&&on===lit[j])return;lit[j]=on;const[g,,h]=fit(cv,k);
+        for(let i=0;i<c;i++){g.fillStyle=Math.floor(i/b)%2?'#212429':'#2b2f36';g.fillRect(i*p,0,p,h);g.fillStyle=i%b?'#0003':'#0008';g.fillRect(i*p,0,1,h)}g.fillStyle='#0005';g.fillRect(0,h-1,w,1);
+        l.on.forEach(([s,q],i)=>{if(s>=c)return;const W=Math.min(q,c-s)*p;g.fillStyle=i===on?'#fff':'#8fd3ff';g.beginPath();g.roundRect(s*p+1,1.5,Math.max(2,W-1.5),h-4,Math.min(3,W/3));g.fill();if(W>14){g.fillStyle='#0005';g.fillRect(s*p+W-4,5,1.5,h-11)}});
+        if(document.activeElement===cv&&cv.matches(':focus-visible')){g.strokeStyle='#fff';g.lineWidth=1.5;g.strokeRect(Math.min(cx,c-1)*p+1,1,p-2,h-2)}})}}};
 ```
 
 ### `random` — Random  (category: Signal, width 200px)
@@ -3089,13 +3198,14 @@ stir:()=>TB('Stir',{ins:[fr(1,'Grip',0,0,1),fr(2,'Speed X',0,-10,10),fr(3,'Speed
   I.i1>e.i1 e.o5>a.a I.i3>a.b e.o6>b.a I.i2>b.b a.value>t.a b.value>t.b t.value>k.a I.i4>k.b k.value>d.a I.i5>d.b d.value>O.o6`,[['e','change',{i3:'Picture'}]]),
 ```
 
-### `drift` — Drifting Chord
-"Three pitches in one Number play as a chord. Another Number takes it apart so every note swells on its own."
+### `drift` — Drift
+Inside Ink. A slow push that keeps changing: numbers that swirl the ink a little everywhere.
 
+Written with `TB`:
 ```js
-drift:()=>EB({a:{type:'number',p:{value:220,i1:277.2,i2:329.6},items:[{id:1},{id:2}],label:'Three pitches'},l:{type:'osc',p:{freq:0.4},label:'Slow wobble'},w:op('multiply',{b:4},'Wobble amount'),v:op('add',{},'Vibrato'),o:{type:'osc',p:{wave:'triangle'}},n:{type:'number',p:{dec:1},label:'The chord'},s:{type:'number',picks:[1,2,3],label:'Each note'},
-  x:{type:'osc',p:{freq:0.11}},y:{type:'osc',p:{freq:0.17}},z:{type:'osc',p:{freq:0.23}},p:op('multiply',{},'Swell 1'),q:op('multiply',{},'Swell 2'),r:op('multiply',{},'Swell 3'),out:{type:'output',p:{vol:0.3}}},`
-  a.value>v.a l.out>w.a w.value>v.b v.value>o.freq v.value>n.value o.out>s.value s.v1>p.a s.v2>q.a s.v3>r.a x.out>p.b y.out>q.b z.out>r.b p.value>out.in q.value>out.in r.value>out.in`),
+drift:()=>TB('Drift',{ins:[fr(1,'Strength',6,0,50),fr(2,'Scale',3,0.1,20),fr(3,'Speed',0.15,0,5),fr(4,'Delta Time',0,0,1)],outs:[fo(5,'Swirl')]},{
+  t:{type:'time'},n:{type:'noisetex',p:{detail:2}},h:op('subtract',{b:0.5},'Both ways'),k:op('multiply',{},'× Strength'),d:op('multiply',{},'This frame')},`
+  I.i3>t.speed t.t>n.w I.i2>n.scale n.fac>h.a h.value>k.a I.i1>k.b k.value>d.a I.i4>d.b d.value>O.o5`),
 ```
 
 ### `warp` — Warp
@@ -3482,15 +3592,6 @@ sweep:()=>TB('Area It Sweeps',{ins:[ci(1,'One end','#808080'),ci(2,'Other end','
 
 The top level of each example. Positions are left out because the automatic layout sets them.
 
-### `drift` — Drifting Chord
-"Three pitches in one Number play as a chord. Another Number takes it apart so every note swells on its own."
-
-```js
-drift:()=>EB({a:{type:'number',p:{value:220,i1:277.2,i2:329.6},items:[{id:1},{id:2}],label:'Three pitches'},l:{type:'osc',p:{freq:0.4},label:'Slow wobble'},w:op('multiply',{b:4},'Wobble amount'),v:op('add',{},'Vibrato'),o:{type:'osc',p:{wave:'triangle'}},n:{type:'number',p:{dec:1},label:'The chord'},s:{type:'number',picks:[1,2,3],label:'Each note'},
-  x:{type:'osc',p:{freq:0.11}},y:{type:'osc',p:{freq:0.17}},z:{type:'osc',p:{freq:0.23}},p:op('multiply',{},'Swell 1'),q:op('multiply',{},'Swell 2'),r:op('multiply',{},'Swell 3'),out:{type:'output',p:{vol:0.3}}},`
-  a.value>v.a l.out>w.a w.value>v.b v.value>o.freq v.value>n.value o.out>s.value s.v1>p.a s.v2>q.a s.v3>r.a x.out>p.b y.out>q.b z.out>r.b p.value>out.in q.value>out.in r.value>out.in`),
-```
-
 ### `synth` — Keyboard Synth
 "Two detuned saws and a sub through a filter envelope. Every note sends out a colored ripple."
 
@@ -3549,11 +3650,23 @@ dawn:()=>EB({tl:{type:'timeline',p:{len:40},items:[{id:1,name:'Loudness',lo:0,hi
   co.y>he.a tl.v4>sb.a he.value>sb.b sb.value>sk.fac tl.v3>sh.i3 sk.color>su.a sh.o9>su.fac su.value>im.color`,'im'),
 ```
 
-### `drums` — Drum Loop
-"One Timeline holds the beat and another turns each drum on and off over four bars. A buzzing bass gets quieter on every kick, and everything is crunched together at the end."
+### `round` — Piano Round
+"Two Piano Rolls play one piano. The melody is 16 steps long and the low notes 12, so they line up differently every time around."
+
+Written with `EB` (Appendix F):
 
 ```js
-drums:()=>{const g=EB({tl:{type:'timeline',fr:'Drums',p:{type:'steps',steps:16,bpm:80},items:[{id:1,name:'Kick',on:[0,7]},{id:2,name:'Snare',on:[4,12]},{id:3,name:'Hi-hat',on:[2,6,9]},{id:4,name:'Clap',on:[0,7,13]}],nw:440},
+round:()=>EB({hi:{type:'roll',fr:'Melody',p:{bpm:100},items:[[],[[12,2]],[[0,3],[14,1]],[[3,1],[10,2]],[[4,2],[8,2]],[[6,2]]].map(on=>({on}))},qh:{type:'quant',fr:'Melody',p:{scale:'minor pentatonic',root:'A',oct:4,range:1}},
+  lo:{type:'roll',fr:'Low notes',p:{bpm:100,steps:12},items:[[[6,2]],[],[[4,2]],[],[[8,4]],[[0,4]]].map(on=>({on}))},ql:{type:'quant',fr:'Low notes',p:{scale:'minor pentatonic',root:'A',oct:2,range:1}},
+  pi:{type:'T:piano'},re:{type:'reverb',p:{size:3,mix:0.25}},out:{type:'output'}},`
+  hi.row>qh.value qh.freq>pi.i1 hi.gate>pi.i2 lo.row>ql.value ql.freq>pi.i1 lo.gate>pi.i2 pi.o9>re.in re.out>out.in`),
+```
+
+### `drums` — Drum Loop
+"A Piano Roll holds the beat and a Timeline turns each drum on and off over four bars. A buzzing bass gets quieter on every kick, and everything is crunched together at the end."
+
+```js
+drums:()=>{const g=EB({tl:{type:'roll',fr:'Drums',p:{bpm:80},items:[[0,7],[4,12],[2,6,9],[0,7,13]].map(on=>({on:on.map(s=>[s,.5])}))},
   so:{type:'timeline',fr:'Drums',p:{len:12,play:'repeat'},items:[{id:1,name:'Kick',m:'constant',pts:[[0,1],[0.0625,0],[0.5,1]]},{id:2,name:'Snare',m:'constant',pts:[[0,1]]},{id:3,name:'Hi-hat',m:'constant',pts:[[0,1]]},{id:4,name:'Clap',m:'constant',pts:[[0,0],[0.375,1],[0.9375,0]]}],nw:440},
   hi:{...op('multiply'),fr:'Drums'},ea:{type:'number',fr:'Drums',picks:[1,2,3,4]},
   k:{type:'T:drum',fr:'Drums',p:{i1:'Kick'}},s:{type:'T:drum',fr:'Drums',p:{i1:'Snare'}},h:{type:'T:drum',fr:'Drums',p:{i1:'Hi-hat'}},c:{type:'T:drum',fr:'Drums',p:{i1:'Clap',i3:3,i4:0.94,i5:0.3}},
@@ -3562,7 +3675,7 @@ drums:()=>{const g=EB({tl:{type:'timeline',fr:'Drums',p:{type:'steps',steps:16,b
   en:{type:'env',fr:'Bass',p:{attack:0.01,decay:0.2,sustain:0.6,release:0.4}},du:{type:'T:maprange',fr:'Bass',p:{i4:0.05,i5:0}},ba:{...op('multiply'),fr:'Bass'},
   mx:{...op('add'),alt:['a'],fr:'Crunch'},lo:{...op('multiply',{b:4.32}),fr:'Crunch'},sq:{...op('less than',{b:0.0129}),fr:'Crunch'},cr:{...op('mix',{fac:0.5}),fr:'Crunch'},
   sp:{type:'scope',p:{mode:'spectrum'}},out:{type:'output',p:{vol:0.5}}},`
-  tl.v1>hi.a tl.v2>hi.a tl.v3>hi.a tl.v4>hi.a so.v1>hi.b so.v2>hi.b so.v3>hi.b so.v4>hi.b hi.value>ea.value ea.v1>k.i2 ea.v2>s.i2 ea.v3>h.i2 ea.v4>c.i2
+  tl.gate>hi.a so.v1>hi.b so.v2>hi.b so.v3>hi.b so.v4>hi.b hi.value>ea.value ea.v1>k.i2 ea.v2>s.i2 ea.v3>h.i2 ea.v4>c.i2
   tu.v1>qu.value qu.freq>no.freq no.out>bu.fm ea.v1>en.gate en.value>du.i1 bu.out>ba.a du.o6>ba.b
   k.o6>mx.a s.o6>mx.a h.o6>mx.a c.o6>mx.a ba.value>mx.a mx.value>lo.a lo.value>cr.a lo.value>sq.a sq.value>cr.b cr.value>sp.in sp.out>out.in`);
   /* the clap is one hit: the two delays that repeat it are muted */
@@ -3651,20 +3764,6 @@ Written with `EB` (Appendix F):
 marble:()=>EB({c:{type:'coords'},t:{type:'time',p:{speed:0.08}},n:{type:'noisetex',p:{scale:2.5,detail:5}},f:op('multiply',{b:28},'How many stripes'),s:op('sine',{},'Stripes'),h:op('multiply',{b:0.5}),o:op('add',{b:0.5},'0 to 1'),
   col:{type:'ramp',stops:[{p:0,c:'#0d1b2a'},{p:0.45,c:'#2a6f77'},{p:0.75,c:'#e8d9b5'},{p:1,c:'#fffaf0'}]},w:{type:'T:warp',p:{i3:0.45}},img:{type:'imgout'}},`
   c.x>f.a f.value>s.a s.value>h.a h.value>o.a o.value>col.fac t.t>n.w col.color>w.i1 n.color>w.i2 w.o4>img.color`,'img'),
-```
-
-### `tape` — Wobbly Piano
-"Play the piano and move the mouse to the right: its pitch wobbles like a worn-out tape, and the stripes wobble with it."
-```js
-tape:()=>EB({kb:{type:'keyboard',p:{oct:4}},pn:{type:'T:piano'},m:{type:'mouse'},slow:{type:'osc',p:{wave:'sine',freq:4},label:'Wobble'},w:{type:'T:warp'},out:{type:'output',p:{vol:0.6}},
-  c:{type:'coords'},f:op('multiply',{b:60}),s:op('sine',{},'Stripes'),cy:op('multiply',{b:12}),t:{type:'time',p:{speed:4}},ph:op('add',{},'Moving'),wy:op('sine',{},'Wave down the picture'),wh:op('multiply',{b:0.5}),wo:op('add',{b:0.5},'0 to 1'),
-  col:{type:'ramp',stops:[{p:0,c:'#120d1f'},{p:1,c:'#ff9d5c'}]},w2:{type:'T:warp'},img:{type:'imgout'}},`
-  kb.freq>pn.i1 kb.gate>pn.i2 pn.o9>w.i1 slow.out>w.i2 m.x>w.i3 w.o4>out.in
-  c.x>f.a f.value>s.a s.value>col.fac c.y>cy.a cy.value>ph.a t.t>ph.b ph.value>wy.a wy.value>wh.a wh.value>wo.a col.color>w2.i1 wo.value>w2.i2 m.x>w2.i3 w2.o4>img.color`,'img'),
-hole:()=>EB({cam:{type:'T:raycam'},Z:{type:'rstart',p:{iters:70},items:[{id:1,name:'Position',k:'col'},{id:2,name:'Direction',k:'col'},{id:3,name:'First hit',k:'col'},{id:4,name:'Second hit',k:'col'}],pair:'E'},b:{type:'T:bend'},h:{type:'T:crossing'},k:{type:'T:firsttwo'},E:{type:'rend',pair:'Z'},
-  sky:{type:'T:nightsky'},look:{type:'T:skylook'},d2:{type:'T:hotdisk',label:'Second hit'},d1:{type:'T:hotdisk',label:'First hit'},m2:{type:'math',p:{type:'color',op:'mix'},label:'Second in front of sky'},m1:{type:'math',p:{type:'color',op:'mix'},label:'First in front'},gl:{type:'blur',p:{size:0.05,sizey:0.05},label:'Glow'},o:{type:'math',p:{type:'color',op:'add',fac:0.5},label:'Add glow'},img:{type:'imgout'}},`
-  cam.o4>Z.i1 cam.o5>Z.i2 Z.v1>b.i1 Z.v2>b.i2 cam.o6>b.i3 Z.v1>h.i1 b.o6>h.i2 b.o7>h.i3 Z.v3>k.i1 Z.v4>k.i2 h.o6>k.i3 b.o6>E.n1 b.o7>E.n2 k.o4>E.n3 k.o5>E.n4
-  sky.o3>look.i1 E.v1>look.i2 E.v2>look.i3 E.v4>d2.i1 E.v3>d1.i1 look.o5>m2.a d2.o7>m2.b d2.o8>m2.fac m2.value>m1.a d1.o7>m1.b d1.o8>m1.fac m1.value>gl.color m1.value>o.a gl.color>o.b o.value>img.color`,'img'),
 ```
 
 ### `rd` — Reaction Diffusion
@@ -3803,70 +3902,6 @@ ink:()=>EB({m:{type:'mouse'},nt:{type:'noisetex',p:{scale:4,detail:3,rough:0.55}
 - #28 `reroute`
 - #29 `reroute`
 - Links: #2.m→#4.m, #4.m→#5.m, #5.m→#6.m, #6.m→#8.m, #8.m→#3.m, #1.x→#8.x, #27.out→#8.y, #1.down→#7.a, #28.out→#8.str, #2.row→#9.a, #29.out→#3.hold, #10.o4→#3.pic, #3.color→#11.color, #1.y→#27.in, #7.value→#28.in, #9.value→#29.in
-
-### `eel` — Eel
-"A springy body swims by bending its own muscles, and turns after the mouse. Hold the mouse button to make it dart."
-
-- Shown as background: #15
-- #1 `mouse`
-- #2 `pstart` {"count":66,"layout":"grid","cols":3,"spread":0.03} pair #3
-- #3 `pend` {"look":"solid","max":3,"drag":50,"side":1} pair #2
-- #4 `psprings`
-- #5 `pfollow` “Head turns to the mouse” {"speed":0.8}
-- #6 `math` “Only the head” {"op":"less than","b":0.2}
-- #7 `math` {"op":"multiply","b":3}
-- #8 `group` “Smooth” = template `smooth` {"i2":0.4}
-- #9 `math` “Faster while the button is down” {"op":"multiply","b":12}
-- #10 `math` “Swim speed” {"op":"add","b":6}
-- #11 frame “Travelling Wave” = template `wave`, opened up {"i4":0.45}
-- #12 `group` “Thin tail” = template `maprange` {"i4":0.05,"i5":0.026}
-- #13 `group` “Color along the body” = template `maprange` {"i4":0.45,"i5":0.8}
-- #14 `combcol` {"mode":"hsv","g":0.7,"b":1}
-- #15 `imgout`
-- #62 `reroute`
-- #63 `reroute`
-- #64 `reroute`
-- #65 `reroute`
-- #66 `reroute`
-- #67 `reroute`
-- #68 `reroute`
-- #69 `reroute`
-- #70 `reroute`
-- Links: #64.out→#4.m, #4.m→#5.m, #5.m→#3.m, #65.out→#5.x, #67.out→#5.y, #2.row→#6.a, #6.value→#7.a, #70.out→#5.str, #1.down→#8.i1, #8.o3→#9.a, #9.value→#10.a, #10.value→#11.i2, #68.out→#11.i1, #11.o5→#4.bend, #2.row→#12.i1, #12.o6→#3.size, #2.row→#13.i1, #13.o6→#14.r, #14.color→#3.color, #3.color→#15.color, #2.m→#62.in, #62.out→#63.in, #63.out→#64.in, #1.x→#65.in, #1.y→#66.in, #66.out→#67.in, #2.row→#68.in, #7.value→#69.in, #69.out→#70.in
-
-### `mpaint` — Motion Paint
-"Movement in front of the camera paints trails and plays a tone; higher movement plays higher."
-
-- Shown as background: #16
-- #1 `camera`
-- #2 `group` “Find Position” = template `locate`
-- #3 `group` “Smooth” = template `smooth` {"i2":0.1}
-- #4 `group` “Smooth” = template `smooth` {"i2":0.1}
-- #5 `group` “Smooth” = template `smooth` {"i2":0.3}
-- #6 `math` {"op":"multiply","b":10}
-- #7 `math` {"op":"minimum","b":1}
-- #8 `group` “Shape” = template `shape` {"i4":0.05,"i8":0.06}
-- #9 `math` {"op":"multiply"}
-- #10 `fstart` items [{"id":1,"name":"Paint","k":"col"}] pair #13
-- #11 `math` {"type":"color","op":"mix","a":"#000000","fac":0.96}
-- #12 `math` {"type":"color","op":"add","b":"#ff7a3c"}
-- #13 `fend` pair #10
-- #14 `math` {"type":"color","op":"mix","b":"#000000","fac":0.8}
-- #15 `math` {"type":"color","op":"maximum","fac":1}
-- #16 `imgout`
-- #17 `math` {"op":"multiply","b":600}
-- #18 `math` {"op":"add","b":150}
-- #19 `osc` {"wave":"sine"}
-- #20 `math` {"op":"multiply"}
-- #21 `reverb` {"size":2,"mix":0.35}
-- #22 `output` {"vol":0.5}
-- #23 `group` “Movement” = template `movement`
-- #194 `reroute`
-- #195 `reroute`
-- #196 `reroute`
-- #197 `reroute`
-- #198 `reroute`
-- Links: #1.color→#23.i1, #23.o4→#2.i1, #2.o3→#3.i1, #2.o4→#4.i1, #2.o5→#5.i1, #5.o3→#6.a, #6.value→#7.a, #3.o3→#8.i2, #4.o3→#8.i3, #194.out→#9.a, #7.value→#9.b, #10.v1→#11.b, #196.out→#12.a, #9.value→#12.fac, #12.value→#13.n1, #1.color→#14.a, #198.out→#15.a, #13.v1→#15.b, #15.value→#16.color, #4.o3→#17.a, #17.value→#18.a, #18.value→#19.freq, #19.out→#20.a, #195.out→#20.b, #20.value→#21.in, #21.out→#22.in, #8.o9→#194.in, #7.value→#195.in, #11.value→#196.in, #14.value→#197.in, #197.out→#198.in
 
 ### `talk` — Talking Piano
 "A piano that speaks. Sound to Notes finds the loudest pitches in a recording of a voice, and the piano plays them."
@@ -4444,12 +4479,13 @@ function runPerc(){const tn=performance.now(),jobs=[],put=n=>v=>percPut(n.id,v);
 
 const numHue=k=>`hsl(${(204+k*137.5)%360} 85% 76%)`;
 function numRun(n,buf,sz,st,put,R){const el=els.get(n.id),t=el?.querySelector('.numv'),cv=el?.querySelector('.numg');if(!t)return;const W=numWide(n);
-  /* a value that is not in use (a key that is up, a repeat that did not run) is left out */
-  const P=(n.picks||[]).map(k=>k-1),list=W>0||P.length>0;const V=(W?Array.from({length:W},(_,k)=>sampled(n.id,'value',k+1)):[R.val.value||0]).map(v=>v<0&&v>-1e-20?null:v),on=[...new Set([...V.flatMap((v,k)=>v===null?[]:[k]),...P])].sort((a,b)=>a-b),d=clamp(Math.round(+n.p.dec||0),0,6),sig=list?on.join()+'|'+P:'';
+  const P=(n.picks||[]).map(k=>k-1),list=W>0||P.length>0;const V=(W?Array.from({length:W},(_,k)=>sampled(n.id,'value',k+1)):[R.val.value||0]).map(v=>v<0&&v>-1e-20?null:v);
+  const h=st.h||(st.h=[]);if(st.w!==W){st.w=W;h.length=0}if(st.g!==PGEN+'.'+W){st.g=PGEN+'.'+W;st.k=0}if(!W||st.k++>2)h.push(V); /* the first readings come before the values do */if(h.length>120)h.shift();
+  /* a value that is not in use (a key that is up, a repeat that did not run) stays, faded, with the last number it had, until its line has left the graph. Nothing moves while the mouse is down on the list */
+  const last=V.map((v,k)=>v??h.findLast(r=>r[k]!=null)?.[k]??null),on=st.on=st.on&&t.matches(':active')?st.on:[...new Set([...last.flatMap((v,k)=>v===null?[]:[k]),...P])].sort((a,b)=>a-b),d=clamp(Math.round(+n.p.dec||0),0,6),sig=list?on.join()+'|'+P:'';
   const show=v=>{const a=Math.abs(v);return!isFinite(v)?String(v):a>=1e6||(a>0&&a<Math.pow(10,-d))?v.toExponential(2):v.toFixed(d)};
   const redo=t.dataset.sig!==sig;if(redo){t.dataset.sig=sig;t.classList.toggle('list',list);t.classList.toggle('two',on.length>4);t.innerHTML=list?on.map(k=>`<button type="button" data-v="${k+1}" class="${P.includes(k)?'on':''}" aria-pressed="${P.includes(k)}" title="${P.includes(k)?'Remove its output':'Give it an output'}" style="color:${numHue(k)}"><i>${k}</i><b></b></button>`).join('')||'–':''}
-  if(!list)t.textContent=show(V[0]);else t.querySelectorAll('b').forEach((b,i)=>b.textContent=V[on[i]]==null?'–':show(V[on[i]]));if(redo)drawWires();
-  const h=st.h||(st.h=[]);if(st.w!==W){st.w=W;h.length=0}if(st.g!==PGEN+'.'+W){st.g=PGEN+'.'+W;st.k=0}if(!W||st.k++>2)h.push(V); /* the first readings come before the values do */if(h.length>120)h.shift();
+  if(!list)t.textContent=show(V[0]);else t.querySelectorAll('b').forEach((b,i)=>{const k=on[i];b.textContent=last[k]==null?'–':show(last[k]);b.parentElement.classList.toggle('off',V[k]==null)});if(redo)drawWires();
   const cw=Math.round(cv.clientWidth*dpr),ch=Math.round(cv.clientHeight*dpr);if(!cw||!ch)return;if(cv.width!==cw||cv.height!==ch){cv.width=cw;cv.height=ch}
   const g=cv.getContext('2d'),H=ch;let lo=Infinity,hi=-Infinity;for(const r of h)for(const v of r)if(v!==null&&isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v)}if(!(hi-lo>=1e-6)){lo=isFinite(lo)?lo-.5:0;hi=lo+1}g.clearRect(0,0,cw,H);
   if(lo<0&&hi>0){const z=H-(0-lo)/(hi-lo)*(H-4)-2;g.fillStyle='#ffffff22';g.fillRect(0,Math.round(z),cw,1)}
@@ -4500,7 +4536,7 @@ const MAC=/Mac|iPhone|iPad/.test(navigator.platform||navigator.userAgent),MOD=MA
 const helpShow=on=>{$('#hint').classList.toggle('show',on);$('[data-fab=help]').setAttribute('aria-expanded',on)};
 {const K=s=>s.split(/ ([/,]) /).map((x,i)=>i%2?`<i>${x==='/'?'or':''}</i>`:x.split(' ').map(k=>`<kbd>${k}</kbd>`).join('')).join(''),T=[
   ['Nodes',[['Shift A / Right-click','Add'],['X','Delete'],['Shift X','Delete, keep wires'],['M','Mute'],[MOD+' D / Shift D','Duplicate'],[`${MOD} C , ${MOD} X , ${MOD} V`,'Copy, cut, paste'],['F2 / Double-click','Rename'],[MOD+' G','Group'],[MOD+' Shift Click','Show a node\'s output'],['Tab / Double-click','Open or close a group']]],
-  ['Layout',[['L','Tidy'],['H','Collapse'],['Shift H / Ctrl H','Hide unused sockets'],['Home','Fit view'],['Double-click','Zoom into a Timeline, and back'],['Shift Drag','Box select'],['Ctrl Drag','Cut wires'],[(MAC?'Option':'Alt')+' Drag','Add reroutes'],[MOD+' A','Select all']]],
+  ['Layout',[['L','Tidy'],['H','Collapse'],['Shift H / Ctrl H','Hide unused sockets'],['Home','Fit view'],['Double-click','Zoom into a Timeline or Piano Roll, and back'],['Shift Drag','Box select'],['Ctrl Drag','Cut wires'],[(MAC?'Option':'Alt')+' Drag','Add reroutes'],[MOD+' A','Select all']]],
   ['Play',[['Space','Pause or play'],['R','Reset'],['A … K','Piano keys, once the Keyboard node is clicked'],['Z , X','Piano octave down, up']]],
   ['Project',[[MOD+' Z','Undo'],[MOD+' Shift Z','Redo'],[MOD+' S','Save'],[MOD+' Shift S','Save as'],[MOD+' O','Open']]]];
   $('#hint').innerHTML=T.map(([h,L])=>`<section><h4>${h}</h4>${L.map(([k,t])=>`<div><span>${t}</span><b>${K(k)}</b></div>`).join('')}</section>`).join('');
@@ -4538,8 +4574,8 @@ function toggleMute(){const ns=[...new Set([...SEL].flatMap(id=>{const n=node(id
    A chord from a Keyboard, or all results of a Repeat Zone, travel as channels: 1 and up are one value each, 0 is the newest. A node that is given several values does its job once for each.
    WD says how many an output carries (0 for one). A node that can only use one sound gets them mixed, and one that can only use one number gets the newest */
 let WD=new Map(),INZ=new Set();const wdAll=(id,s)=>WD.get(id+'.'+s)||0;
-/* a click on a diamond output of a Keyboard makes it a circle: it carries only the newest key, until it is clicked again */
-const isOne=(id,d,s)=>{const n=node(id);return n?.type==='keyboard'&&!!n.one?.includes(d+s)},wd=(id,s)=>isOne(id,'o',s)?0:wdAll(id,s),lw=l=>endless(l.from.n)?wdAll(l.from.n,'value_'+l.id):wd(l.from.n,l.from.s);
+/* a click on a diamond output of a Keyboard or Piano Roll makes it a circle: it carries only the newest note, until it is clicked again */
+const isOne=(id,d,s)=>{const n=node(id);return(n?.type==='keyboard'||n?.type==='roll')&&!!n.one?.includes(d+s)},wd=(id,s)=>isOne(id,'o',s)?0:wdAll(id,s),lw=l=>endless(l.from.n)?wdAll(l.from.n,'value_'+l.id):wd(l.from.n,l.from.s);
 /* An input is a circle when the node does its job once for each value, and a diamond when it takes all of them together. On most inputs only one of the two makes sense. Where both do, `alt` lists the ones that were switched: Math's A is a circle at first, and the sound of Distortion and Level a diamond */
 const TOGETHER={add:(a,b)=>`(${a}+${b})`,subtract:(a,b)=>`(${a}-${b})`,multiply:(a,b)=>`(${a}*${b})`,minimum:(a,b)=>`min(${a},${b})`,maximum:(a,b)=>`max(${a},${b})`};
 const alt=(n,s)=>!!n.alt?.includes(s),setAlt=(n,s,on)=>{n.alt=(n.alt||[]).filter(x=>x!==s);if(on)n.alt.push(s);if(!n.alt.length)delete n.alt};
@@ -4577,13 +4613,13 @@ function uses(id,s,deep,seen=new Set()){const n=node(id),key=id+'.'+s;if(!n||see
   return EACH.has(n.type)&&!(n.type==='math'&&n.p.type==='color')&&(!deep||next(id))}
 /* a sound, and not an on-off made from one */
 const tone=(id,s)=>{const n=node(id);return!!n&&!(n.type==='math'&&/ than$/.test(n.p.op))&&isSound(id,s)};
-function widths(){WD=new Map();PD=new Map();INZ=new Set();const q=G.nodes.filter(n=>n.type==='keyboard'||n.type==='join'||n.type==='number'&&n.items?.length||n.web==='data'||n.type==='rend'&&zoned(n)&&sendsAll(n)),R=G.links.filter(l=>endless(l.from.n));if(!q.length)return;
+function widths(){WD=new Map();PD=new Map();INZ=new Set();const q=G.nodes.filter(n=>n.type==='keyboard'||n.type==='roll'||n.type==='join'||n.type==='number'&&n.items?.length||n.web==='data'||n.type==='rend'&&zoned(n)&&sendsAll(n)),R=G.links.filter(l=>endless(l.from.n));if(!q.length)return;
   for(const S of ZON.keys())if(node(S))for(const k of zoneVary(node(S),()=>true))INZ.add(k);
   const most=(n,L)=>Math.max(0,...L.map(s=>wdIn(n.id,s))),ins=n=>sockList(n,'in').map(i=>i.id);
   const calc=(n,o)=>{if(o.k==='col'||o.k==='menu'||INZ.has('n'+n.id))return 0;const s=o.id,d=s.slice(1);
     if(n.mute&&canMute(n)){const i=passSock(n,o);return i?wdIn(n.id,i.id):0}
     if(n.type==='keyboard')return s==='note'?0:isDriven(n.id,'freq')||isDriven(n.id,'gate')?31:s==='vel'?wdIn(n.id,'vel'):10;
-    if(n.web==='data')return webWide(n,s);
+    if(n.type==='roll')return n.items.length;if(n.web==='data')return webWide(n,s);
     if(n.type==='rend')return zoned(n)&&allOf(n,s)?(v=>isFinite(v)?clamp(Math.round(v),1,31):31)(fixedNum(node(n.pair),'iters')):0;
     if(n.type==='join'){const l=G.links.find(l=>l.from.n===n.id);return l&&!foldsTo(n)&&uses(l.to.n,l.to.s)?Math.min(31,itemsOf(n).reduce((t,i)=>t+Math.max(1,wdIn(n.id,'i'+i.id)),0)):0}
     if(n.type==='fstart')return s==='dt'?0:Math.max(wdIn(n.id,'i'+d),wdIn(n.pair,'n'+d));
@@ -4806,7 +4842,7 @@ const SLOTN=new Map();
 function refresh(){tidyJoins();
   /* a Number that nothing is wired into has no list to pick from */
   for(const n of G.nodes)if(n.type==='number'&&n.picks&&!numOn(n)){const L=n.picks.filter(k=>G.links.some(l=>l.from.n===n.id&&l.from.s==='v'+k));if(L.length!==n.picks.length){n.picks=L;if(!L.length)delete n.picks;rebuildNode(n)}}
-  const had=WD.size||ZSEE.size;retype();soundZones();widths();picWidths();tidyAlt();AUD=audioSet();for(const n of [...G.nodes])if((n.type==='rstart'||n.type==='rend')&&!!inst.get(n.id)?.zn!==zoned(n))rebuildNode(n);for(const n of G.nodes)if(n.mute&&canMute(n)){const I=inst.get(n.id);if(I&&I.msig!==muteSig(n)){rebuildNode(n);imgDirty=true}}for(const n of G.nodes)if(n.type==='keyboard'){const I=inst.get(n.id);if(I?.ksig!=null&&I.ksig!==kbSig(n))rebuildNode(n)}for(const n of G.nodes)if(n.type==='math'){const I=inst.get(n.id);if(!I||n.mute)continue;if(I.silent===AUD(n.id)||I.snd!=null&&I.snd!==isSound(n.id,'value'))rebuildNode(n);else I.sync?.()}for(const n of [...G.nodes]){const I=inst.get(n.id);if(I&&!I.zn&&(I.wsig||'')!==manySig(n))rebuildNode(n);}/* rows of random numbers whose wire is gone */
+  const had=WD.size||ZSEE.size;retype();soundZones();widths();picWidths();tidyAlt();AUD=audioSet();for(const n of [...G.nodes])if((n.type==='rstart'||n.type==='rend')&&!!inst.get(n.id)?.zn!==zoned(n))rebuildNode(n);for(const n of G.nodes)if(n.mute&&canMute(n)){const I=inst.get(n.id);if(I&&I.msig!==muteSig(n)){rebuildNode(n);imgDirty=true}}for(const n of G.nodes)if(n.type==='keyboard'||n.type==='roll'){const I=inst.get(n.id);if(I?.ksig!=null&&I.ksig!==(n.type==='roll'?quietly(n):kbSig(n)))rebuildNode(n)}for(const n of G.nodes)if(n.type==='math'){const I=inst.get(n.id);if(!I||n.mute)continue;if(I.silent===AUD(n.id)||I.snd!=null&&I.snd!==isSound(n.id,'value'))rebuildNode(n);else I.sync?.()}for(const n of [...G.nodes]){const I=inst.get(n.id);if(I&&!I.zn&&(I.wsig||'')!==manySig(n))rebuildNode(n);}/* rows of random numbers whose wire is gone */
   for(const n of G.nodes)if(n.type==='random'){const I=inst.get(n.id),L=endless(n.id)?new Set(G.links.filter(l=>l.from.n===n.id).map(l=>l.id)):new Set();for(const nm of[...I?.taps?.keys()||[]]){const m=/^value_(\d+)/.exec(nm);if(m&&!L.has(+m[1]))I.untap(nm)}}
   if(had||WD.size||ZSEE.size||G.nodes.some(n=>n.type==='random')){for(const l of G.links){const v=VIA.get(l);if(v&&v.v!==via(l)){wire(l,false);wire(l,true)}}}soundOuts();G.nodes.forEach(paintMany);for(const n of G.nodes)if(n.type==='time')inst.get(n.id)?.sync?.();for(const n of G.nodes)if(n.type==='math')CPS.get(n.id)?.forEach(I=>I.sync?.());zoneSync();
   /* an Index Switch that lost inputs moves its Index back to the last one */
@@ -5027,13 +5063,13 @@ const zi=(...L)=>L.map(([name,k='flt'],i)=>({id:i+1,name,k})),op=(o,p,label)=>MN
 ```js
 /* ---------- automatic layout ----------
    Left to right in columns, no overlaps, as few crossings as it can find, and reroute dots only where a wire would otherwise run behind a node. */
-const UIH={camera:242,imgout:282,imgtex:48,keyboard:74,mic:48,motion:48,output:86,scope:86,text:72,ramp:116,sfile:120,timeline:246},STEPH=[20,38]; /* STEPH: the bar above a Timeline's steps, the buttons under them */
+const UIH={camera:242,imgout:282,imgtex:48,keyboard:74,mic:48,motion:48,output:86,scope:86,text:72,ramp:116,sfile:120,timeline:246};
 function rowsY(n,t){const d=DEFS[n.type]||{},grp=id=>t.nodes.find(x=>x.id===id),its=n.type==='gin'||n.type==='gout'?grp(n.g)?.io||NOIO:n.type==='group'?n.io||NOIO:n.type==='rend'||n.type==='fend'?n.items||grp(n.pair)?.items||[]:n.items||[];
   let r={};if(d.dyn)try{r=d.dyn(its,n)||{}}catch(e){}
 
-  const o={},i={};let y=35;const add=(m,id,h)=>{if(m)m[id]=y+h/2;y+=h},st=n.type==='timeline'&&n.p?.type==='steps';if(st)add(null,0,STEPH[0]);
+  const o={},i={};let y=35;const add=(m,id,h)=>{if(m)m[id]=y+h/2;y+=h};
   for(const x of r.outs||d.outs||[])add(o,x[0],28);if(d.virt===1||d.virt==='o')add(null,0,28);
-  if(d.ui)add(null,0,n.type==='imgtex'&&n.img?250:isWeb(n)?{image:343,sound:181,data:259}[webKind(n)]||103:n.type==='number'?t.links.some(l=>l.to.n===n.id)?n.picks?96+24*(n.picks.length>4?Math.ceil(n.picks.length/2):n.picks.length):83:0:st?STEPH[1]:UIH[n.type]||0);
+  if(d.ui)add(null,0,n.type==='imgtex'&&n.img?250:isWeb(n)?{image:343,sound:181,data:259}[webKind(n)]||103:n.type==='number'?t.links.some(l=>l.to.n===n.id)?n.picks?96+24*(n.picks.length>4?Math.ceil(n.picks.length/2):n.picks.length):83:0:n.type==='roll'?74+20*(n.items?.length||8):UIH[n.type]||0);
   for(const x of r.ins||d.ins||[])add(i,x[0],28);for(const p of r.params||d.params||[])if(shown(n,p,t.links))add(i,p.id,p.sel?30:28);
   if(n.type==='fstart')add(null,0,42);if(d.virt===1||d.virt==='i')add(null,0,28);
   return{o,i,h:y+9}}

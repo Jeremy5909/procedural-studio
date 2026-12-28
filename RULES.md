@@ -66,7 +66,7 @@ What Procedural Studio should be, as decided by its author. Check every change a
 
 ## Examples
 
-- Few, easy to follow, and spread across what the app does.
+- Few, easy to follow, and spread across what the app does. No two show the same thing.
 - Show what the app can do with ordinary nodes.
 - A new kind of node comes with an example.
 
@@ -75,7 +75,7 @@ What Procedural Studio should be, as decided by its author. Check every change a
 Don't add these unless the author asks:
 
 - cells and cellular automata
-- a separate step sequencer node (Timeline's Type Steps does that job)
+- steps in Timeline, or a separate step sequencer or drum pad node (Piano Roll does those jobs: how it is wired decides if its rows are pitches or instruments)
 - Notes Zone and Growth Zone
 - built-in AI models and hand, face or pose tracking
 - 3D shapes and a recorder

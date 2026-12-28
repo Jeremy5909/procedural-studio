@@ -43,7 +43,7 @@ path.w.cut{stroke:#ff5a4a;stroke-dasharray:6 5}#knife{fill:none;stroke:#fff;stro
 #bd{position:absolute;inset:0;width:100%;height:100%;display:none;pointer-events:none}
 #ed.hasbg{background-image:none}#ed.hasbg #bd{display:block}
 .tl{display:block;width:100%;height:120px;margin-bottom:6px;border-radius:5px;touch-action:none;cursor:crosshair}.tl:focus{outline:none}.tl:focus-visible{outline:2px solid var(--acc)}
-.stb{position:relative;height:18px;margin:2px 12px 0 88px;touch-action:none;cursor:pointer}.stb canvas,.stp{display:block;width:100%;height:100%}.stp{flex:1;min-width:0;height:22px;border-radius:4px;touch-action:none;cursor:pointer;outline:none}.stp:focus-visible{outline:2px solid var(--acc)}.row.o:has(.stp)>span{flex:0 0 68px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row.o.on:has(.stp)>span{font-weight:650}.node.hid .stb,.node.hid .row.o:has(.stp){grid-column:1/-1}.node.hid .row.o:has(.stp){padding-left:12px}.node.col .stb{display:none}
+.stb{position:relative;height:18px;margin-left:64px;touch-action:none;cursor:pointer}.stb canvas,.stp{display:block;width:100%;height:100%}.stb i{position:absolute;left:0;top:0;width:1px;background:#ff7a45;pointer-events:none;z-index:1}.rrw{display:flex;height:20px;line-height:20px;font-size:12px}.rrw span{flex:0 0 64px;padding:0 6px 0 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rrw .ren{flex:0 0 60px;width:60px;min-width:0;height:20px;min-height:0;margin-right:4px;padding:0 3px;font-size:12px}.stp{flex:1;min-width:0;touch-action:none;cursor:pointer;outline:none}.rse{height:12px;margin:0 0 6px;border-radius:0 0 5px 5px;background:#ffffff0d;cursor:ns-resize;touch-action:none;display:grid;place-items:center;outline:none}.rse::before{content:"";width:26px;height:3px;border-radius:2px;background:#ffffff40}.rse:hover{background:#ffffff1c}.rse:focus-visible{outline:2px solid var(--acc)}
 .tls{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}.tls button{min-height:22px;height:22px;max-width:120px;padding:0 7px;border-radius:5px;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--k,var(--mute));background:none}.tls button.on{background:#ffffff1c;border-color:var(--k)}
 .tlf{display:grid;grid-template-columns:1fr 1fr;gap:4px}.tlf .fld{min-width:0}.rbt select{flex:1 1 auto;min-width:0;height:24px;min-height:24px;font-size:13px}
 .rbar{height:26px;border-radius:5px;border:1px solid #0d0e10;cursor:pointer;touch-action:none}.rhs{position:relative;height:20px;margin:0 1px 6px}
@@ -51,7 +51,7 @@ path.w.cut{stroke:#ff5a4a;stroke-dasharray:6 5}#knife{fill:none;stroke:#fff;stro
 .rh::before{content:"";position:absolute;left:7.5px;bottom:100%;width:1px;height:23px;background:#fff;box-shadow:0 0 0 .5px #000a;opacity:.45;pointer-events:none}.rh.on{z-index:1}.rh.on path{fill:#fff}.rh.on::before{opacity:1}.rh:focus-visible{outline:2px solid var(--acc)}
 .rbt{display:flex;gap:4px;margin-bottom:6px}.rbt button[data-r=add],.rbt button[data-r=rm]{flex:0 0 28px}.rpm{position:fixed;z-index:30;width:230px;max-height:min(420px,calc(100vh - 16px));overflow:auto;padding:5px;background:#23262b;border:1px solid #474c54;border-radius:9px;box-shadow:0 14px 40px #000b}.rpm button{display:block;width:100%;min-height:0;padding:5px 7px 7px;border:0;border-radius:6px;background:none;text-align:left;font-size:13px}.rpm button:hover,.rpm button:focus-visible{background:#3a4049;outline:none}.rpm i{display:block;height:14px;margin-top:4px;border-radius:3px}
 .rbt button{flex:1 1 auto;min-height:24px;height:24px;padding:0;font-size:13px;border-radius:5px}.rbt button:disabled{opacity:.4;cursor:default}.rsel{display:flex;gap:8px;align-items:center}.rsel .cf{flex:none}
-.numv{font:600 26px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;text-align:right;padding:4px 2px 2px;color:#fff;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis}.numv.list{display:grid;gap:1px 8px;font-size:12px;line-height:1.5}.numv.two{grid-template-columns:1fr 1fr}.numv.list button{display:flex;justify-content:space-between;gap:6px;min-width:0;min-height:22px;padding:1px 6px;border:0;border-radius:4px;background:none;font:inherit;align-items:center}.numv.list button:hover{background:#ffffff14}.numv.list button.on{background:#e8a33c33;box-shadow:inset 0 0 0 1px #e8a33c88}.numv.list i{font-style:normal;opacity:.55}.numv.list b{font-weight:600;overflow:hidden;text-overflow:ellipsis}.numv.list+.numg{height:64px}.numg{display:block;width:100%;height:34px;margin-top:2px;background:#0003;border-radius:4px}
+.numv{font:600 26px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;text-align:right;padding:4px 2px 2px;color:#fff;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis}.numv.list{display:grid;gap:1px 8px;font-size:12px;line-height:1.5}.numv.two{grid-template-columns:1fr 1fr}.numv.list button{display:flex;justify-content:space-between;gap:6px;min-width:0;min-height:22px;padding:1px 6px;border:0;border-radius:4px;background:none;font:inherit;align-items:center}.numv.list button:hover{background:#ffffff14}.numv.list button.on{background:#e8a33c33;box-shadow:inset 0 0 0 1px #e8a33c88}.numv.list i{font-style:normal;opacity:.55}.numv.list b{font-weight:600;overflow:hidden;text-overflow:ellipsis}.numv.list .off b{opacity:.45}.numv.list+.numg{height:64px}.numg{display:block;width:100%;height:34px;margin-top:2px;background:#0003;border-radius:4px}
 .bgb{width:100%;min-height:32px;margin-top:6px;font-size:13px}
 .bgb.on{background:var(--acc);border-color:var(--acc);color:#220d02;font-weight:600}
 
@@ -216,14 +216,18 @@ const ctx=new AC();
 const MOPS={'add':(a,b)=>a+b,'subtract':(a,b)=>a-b,'multiply':(a,b)=>a*b,'divide':(a,b)=>a/(Math.abs(b)<1e-6?1e-6:b),'power':(a,b)=>Math.pow(Math.abs(a),b),'minimum':(a,b)=>Math.min(a,b),'maximum':(a,b)=>Math.max(a,b),'modulo':(a,b)=>b?a-b*Math.floor(a/b):0,'less than':(a,b)=>a<b?1:0,'greater than':(a,b)=>a>b?1:0,'absolute':a=>Math.abs(a),'square root':a=>Math.sqrt(Math.max(a,0)),distance:(a,b)=>Math.hypot(a,b),'floor':a=>Math.floor(a),'fraction':a=>a-Math.floor(a),'sine':a=>Math.sin(a),'cosine':a=>Math.cos(a),'arctan2':(a,b)=>Math.atan2(a,b),'logarithm':a=>Math.log(Math.max(a,1e-6)),'hyperbolic tangent':a=>Math.tanh(a),round:a=>Math.floor(a+.5),ceiling:a=>Math.ceil(a),sign:a=>Math.sign(a),exponent:a=>Math.exp(Math.min(a,80)),tangent:a=>Math.tan(a),'clamp 0 to 1':a=>Math.min(1,Math.max(0,a)),smoothstep:a=>{const t=Math.min(1,Math.max(0,a));return t*t*(3-2*t)},'ping-pong':(a,b)=>{const p=Math.abs(b);return p<1e-6?0:p-Math.abs(a-2*p*Math.floor(a/(2*p))-p)},mix:(a,b)=>b,difference:(a,b)=>Math.abs(a-b),screen:(a,b)=>1-(1-a)*(1-b),overlay:(a,b)=>a<.5?2*a*b:1-2*(1-a)*(1-b),'soft light':(a,b)=>(1-2*b)*a*a+2*b*a,'color dodge':(a,b)=>Math.min(a/Math.max(1-b,1e-4),1),'color burn':(a,b)=>1-Math.min((1-a)/Math.max(b,1e-4),1)};
 /* Timeline: how high a line is at a place. P = [[place, height], …] in order, both 0 to 1 */
 function lineAt(P,m,x){let i=P.length-1;if(x<P[0][0])return P[0][1];while(P[i][0]>x)i--;const a=P[i],b=P[i+1];if(!b||m==='constant')return a[1];let k=(x-a[0])/Math.max(b[0]-a[0],1e-9);if(m==='ease')k*=k*(3-2*k);return a[1]+(b[1]-a[1])*k}
-/* Steps: 1 in the first half of every step that is on, so two in a row are still two hits. The little extra keeps a counted position like 3/12 from landing just before its step */
-function stepAt(l,N,x){const q=Math.max(0,Math.min(1,x))*N+1e-4,i=Math.min(N-1,Math.floor(q));return l.on[i]&&q-i<.5?1:0}
 /* one block of every line. X: the wired position, or null to play on by itself. Without it, a block glides from where the last one ended, so a jump never clicks */
-function lineRun(st,X,len,Y,sr){const n=Y[0].length,N=st.steps,val=(l,x)=>N?stepAt(l,N,x):l.lo+(l.hi-l.lo)*lineAt(l.pts,l.m,x);
+function lineRun(st,X,len,Y,sr){const n=Y[0].length,val=(l,x)=>l.lo+(l.hi-l.lo)*lineAt(l.pts,l.m,x);
   if(X){st.L.forEach((l,j)=>{const y=Y[j];if(y)for(let k=0;k<n;k++)y[k]=X[k]<0&&X[k]>-1e-20?X[k]:val(l,Math.max(0,Math.min(1,X[k])))});st.x=Math.max(0,Math.min(1,X[n-1]));return}
-  if(N){const d=1/(Math.max(len,.01)*sr);for(let k=0;k<n;k++){const x=(st.x+k*d)%1;st.L.forEach((l,j)=>{if(Y[j])Y[j][k]=stepAt(l,N,x)})}st.x=(st.x+n*d)%1;return}
   let x=st.x+n/(Math.max(len,.01)*sr);if(x>=1)x=st.loop?x%1:1;st.x=x;
   st.L.forEach((l,j)=>{const y=Y[j],b=val(l,x),a=st.q[l.id]??b;st.q[l.id]=b;if(y)for(let k=0;k<n;k++)y[k]=a+(b-a)*(k+1)/n})}
+/* one block of a Piano Roll. st.L: its rows from the top, {f: its number, on: [[start, end], …] in steps}, st.steps: how many steps, st.x: how far it has played (0 to 1), dur: seconds for one round, X: the wired position or null.
+   F and G get the numbers and the gates: channel 0 is the note that started last, 1 and up are the rows. In F a place may be missing. With st.quiet a row without a note has no number, so a pitch made from it is silent */
+function rollRun(st,X,dur,F,G,sr){const n=G[0].length,N=st.steps,J=st.L.length;for(const y of G)y.fill(0);
+  if(X){for(let k=0;k<n;k++){if(X[k]<0&&X[k]>-1e-20)continue;const q=Math.max(0,Math.min(1,X[k]))*N+1e-4;for(let j=0;j<J;j++)for(const o of st.L[j].on)if(q>=o[0]&&q<o[1]){G[j+1][k]=1;break}}st.x=Math.max(0,Math.min(1,X[n-1]))}
+  else{const d=N/(Math.max(dur,.01)*sr);let q=st.x*N,k=0;while(k<n){const m=Math.min(n,k+Math.max(1,Math.ceil((N-q)/d-1e-6)));for(let j=0;j<J;j++)for(const o of st.L[j].on){const a=Math.max(k,k+Math.ceil((o[0]-q)/d-1e-6)),b=Math.min(m,k+Math.ceil((o[1]-q)/d-1e-6));if(b>a)G[j+1].fill(1,a,b)}q+=(m-k)*d;if(q>=N-1e-6*d)q=Math.max(0,q-N);k=m}st.x=q/N}
+  const was=st.was;for(let k=0;k<n;k++){let hit=false;for(let j=J-1;j>=0;j--){const g=G[j+1][k];if(g&&!was[j]){st.nw=j;hit=true}was[j]=g}const j=Math.min(st.nw,J-1);G[0][k]=hit?0:G[j+1][k];F[0][k]=st.L[j].f}
+  for(let j=0;j<J;j++){const y=F[j+1],f=st.L[j].f;if(!y)continue;if(st.quiet){const g=G[j+1];for(let k=0;k<n;k++)y[k]=g[k]?f:-1e-30}else y.fill(f)}}
 function envRun(st,G,A,D,S,R,out,sr){const ia=1/(Math.max(A,5e-4)*sr),cd=Math.exp(-4/(Math.max(D,5e-4)*sr)),cr=Math.exp(-4/(Math.max(R,5e-4)*sr)),sus=Math.min(1,Math.max(0,S)),g1=G.length>1;
   for(let k=0;k<out.length;k++){const g=(g1?G[k]:G[0])>=0.5;if(g&&!st.g)st.s=1;else if(!g&&st.g)st.s=3;st.g=g;
     if(st.s===1){st.v+=ia;if(st.v>=1){st.v=1;st.s=2}}else if(st.s===2)st.v=sus+(st.v-sus)*cd;else if(st.s===3)st.v*=cr;out[k]=st.v}}
@@ -359,11 +363,15 @@ for(let h=0;h<n;h++){const y=b[k][h],x=X?(h<na?X[h]:X[0])||Z0:null,z=Y?(h<nb?Y[h
 if(q.t){const J=q.f,U=J.i!=null?i[J.i][0]||Z0:J.s!=null?b[J.s][0]:null,t=U?0:v[J.n],u=U?0:(w[J.n]-t)/128;for(let j=0;j<128;j++){const p=x?x[j]:a+d*j;y[j]=p+(y[j]-p)*(U?U[j]:t+u*j)}}}
 if(q.o!=null){const O=o[q.o];for(let h=0;h<O.length;h++)O[h].set(b[k][h<n?h:0])}}v.set(w);return this.on}}
 registerProcessor('ps-maths',M);
-const lineAt=${lineAt};const stepAt=${stepAt};const lineRun=${lineRun};
-class Ln extends AudioWorkletProcessor{static get parameterDescriptors(){return[{name:'len',defaultValue:30},{name:'bpm',defaultValue:120},{name:'spb',defaultValue:4}]}
+const lineAt=${lineAt};const lineRun=${lineRun};const rollRun=${rollRun};
+class Ln extends AudioWorkletProcessor{static get parameterDescriptors(){return[{name:'len',defaultValue:30}]}
 constructor(o){super();const p=o.processorOptions;this.st={...p.st,q:{}};this.wired=p.wired;this.say=p.say;this.k=0;this.on=true;this.port.onmessage=e=>{if(e.data==='__stop')this.on=false;else Object.assign(this.st,e.data)}}
-process(i,o,p){const st=this.st,was=st.x;lineRun(st,this.wired?i[0][0]||Z0:null,st.steps?st.steps*60/(Math.max(p.bpm[0],1)*Math.max(p.spb[0],.01)):p.len[0],o.map(y=>y[0]),sampleRate);if(this.say&&++this.k%8===0&&st.x!==this.was)this.port.postMessage(this.was=st.x);return this.on}}
+process(i,o,p){const st=this.st,was=st.x;lineRun(st,this.wired?i[0][0]||Z0:null,p.len[0],o.map(y=>y[0]),sampleRate);if(this.say&&++this.k%8===0&&st.x!==this.was)this.port.postMessage(this.was=st.x);return this.on}}
 registerProcessor('ps-line',Ln);
+class Rl extends AudioWorkletProcessor{static get parameterDescriptors(){return[{name:'bpm',defaultValue:120},{name:'spb',defaultValue:4}]}
+constructor(o){super();const p=o.processorOptions;this.st={...p.st,was:[],nw:0};this.wired=p.wired;this.say=p.say;this.k=0;this.on=true;this.port.onmessage=e=>{if(e.data==='__stop')this.on=false;else Object.assign(this.st,e.data)}}
+process(i,o,p){const st=this.st;rollRun(st,this.wired?i[0][0]||Z0:null,st.steps*60/(Math.max(p.bpm[0],1)*Math.max(p.spb[0],.01)),o[0],o[1],sampleRate);if(this.say&&++this.k%8===0&&st.x!==this.was)this.port.postMessage(this.was=st.x);return this.on}}
+registerProcessor('ps-roll',Rl);
 const envRun=${envRun};
 class E extends AudioWorkletProcessor{static get parameterDescriptors(){return[{name:'gate',defaultValue:0},{name:'attack',defaultValue:.01},{name:'decay',defaultValue:.2},{name:'sustain',defaultValue:.6},{name:'release',defaultValue:.4}]}
 constructor(){super();this.st={v:0,s:0,g:false};this.V=Array.from({length:32},()=>({v:0,s:0,g:false}));this.on=true;this.port.onmessage=e=>{if(e.data==='__stop')this.on=false}}
@@ -593,12 +601,13 @@ function runPerc(){const tn=performance.now(),jobs=[],put=n=>v=>percPut(n.id,v);
 
 const numHue=k=>`hsl(${(204+k*137.5)%360} 85% 76%)`;
 function numRun(n,buf,sz,st,put,R){const el=els.get(n.id),t=el?.querySelector('.numv'),cv=el?.querySelector('.numg');if(!t)return;const W=numWide(n);
-  /* a value that is not in use (a key that is up, a repeat that did not run) is left out */
-  const P=(n.picks||[]).map(k=>k-1),list=W>0||P.length>0;const V=(W?Array.from({length:W},(_,k)=>sampled(n.id,'value',k+1)):[R.val.value||0]).map(v=>v<0&&v>-1e-20?null:v),on=[...new Set([...V.flatMap((v,k)=>v===null?[]:[k]),...P])].sort((a,b)=>a-b),d=clamp(Math.round(+n.p.dec||0),0,6),sig=list?on.join()+'|'+P:'';
+  const P=(n.picks||[]).map(k=>k-1),list=W>0||P.length>0;const V=(W?Array.from({length:W},(_,k)=>sampled(n.id,'value',k+1)):[R.val.value||0]).map(v=>v<0&&v>-1e-20?null:v);
+  const h=st.h||(st.h=[]);if(st.w!==W){st.w=W;h.length=0}if(st.g!==PGEN+'.'+W){st.g=PGEN+'.'+W;st.k=0}if(!W||st.k++>2)h.push(V); /* the first readings come before the values do */if(h.length>120)h.shift();
+  /* a value that is not in use (a key that is up, a repeat that did not run) stays, faded, with the last number it had, until its line has left the graph. Nothing moves while the mouse is down on the list */
+  const last=V.map((v,k)=>v??h.findLast(r=>r[k]!=null)?.[k]??null),on=st.on=st.on&&t.matches(':active')?st.on:[...new Set([...last.flatMap((v,k)=>v===null?[]:[k]),...P])].sort((a,b)=>a-b),d=clamp(Math.round(+n.p.dec||0),0,6),sig=list?on.join()+'|'+P:'';
   const show=v=>{const a=Math.abs(v);return!isFinite(v)?String(v):a>=1e6||(a>0&&a<Math.pow(10,-d))?v.toExponential(2):v.toFixed(d)};
   const redo=t.dataset.sig!==sig;if(redo){t.dataset.sig=sig;t.classList.toggle('list',list);t.classList.toggle('two',on.length>4);t.innerHTML=list?on.map(k=>`<button type="button" data-v="${k+1}" class="${P.includes(k)?'on':''}" aria-pressed="${P.includes(k)}" title="${P.includes(k)?'Remove its output':'Give it an output'}" style="color:${numHue(k)}"><i>${k}</i><b></b></button>`).join('')||'–':''}
-  if(!list)t.textContent=show(V[0]);else t.querySelectorAll('b').forEach((b,i)=>b.textContent=V[on[i]]==null?'–':show(V[on[i]]));if(redo)drawWires();
-  const h=st.h||(st.h=[]);if(st.w!==W){st.w=W;h.length=0}if(st.g!==PGEN+'.'+W){st.g=PGEN+'.'+W;st.k=0}if(!W||st.k++>2)h.push(V); /* the first readings come before the values do */if(h.length>120)h.shift();
+  if(!list)t.textContent=show(V[0]);else t.querySelectorAll('b').forEach((b,i)=>{const k=on[i];b.textContent=last[k]==null?'–':show(last[k]);b.parentElement.classList.toggle('off',V[k]==null)});if(redo)drawWires();
   const cw=Math.round(cv.clientWidth*dpr),ch=Math.round(cv.clientHeight*dpr);if(!cw||!ch)return;if(cv.width!==cw||cv.height!==ch){cv.width=cw;cv.height=ch}
   const g=cv.getContext('2d'),H=ch;let lo=Infinity,hi=-Infinity;for(const r of h)for(const v of r)if(v!==null&&isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v)}if(!(hi-lo>=1e-6)){lo=isFinite(lo)?lo-.5:0;hi=lo+1}g.clearRect(0,0,cw,H);
   if(lo<0&&hi>0){const z=H-(0-lo)/(hi-lo)*(H-4)-2;g.fillStyle='#ffffff22';g.fillRect(0,Math.round(z),cw,1)}
@@ -695,7 +704,7 @@ const RAMPUI={html:()=>`<div class="rbt"><button type="button" data-r="add" titl
       else if(k==='flip'){pushUndo();for(const q of L)q.p=+(1-q.p).toFixed(6);L.reverse();pick(s);paint();commit()}else if(k==='even'&&L.length>1){pushUndo();L.forEach((q,i)=>q.p=i/(L.length-1));paint();commit()}});
     RAMPS.set(n.id,paint);paint()}};
 const RAMPS=new Map();
-/* Timeline: n.items has one entry per line: {id, name, lo, hi, m: linear, ease or constant, pts}. LSEL: the line and point being edited, LINEX: how far each one has played (0 to 1), LINEP: tells its running copies about an edit */
+/* Timeline: n.items has one entry per line: {id, name, lo, hi, m: linear, ease or constant, pts}. LSEL: the line and point being edited, LINEX: how far each one has played (0 to 1), LINEP: tells its running copies about an edit. A Piano Roll uses the last two as well */
 const LSEL=new Map(),LINEX=new Map(),LINEP=new Map(),LMAX=16,newLine=id=>({id,name:'Line '+id,lo:0,hi:1,m:'ease',pts:[[0,0],[1,1]]});
 const LF={lo:{id:'lo',label:'Min',min:-10,max:10,v:0,sym:1,curve:2},hi:{id:'hi',label:'Max',min:-10,max:10,v:1,sym:1,curve:2},pt:{id:'pt',label:'Time',min:0,max:1,v:0},pv:{id:'pv',label:'Value',min:0,max:1,v:0}};
 const mmss=t=>{t=+t.toFixed(2);const m=Math.floor(t/60),r=+(t-m*60).toFixed(2);return m+':'+(r<10?'0':'')+r};
@@ -744,33 +753,62 @@ const LINEUI={html:()=>`<div class="tls"></div><canvas class="tl" tabindex="0" r
       if(x>=0){const X=px(x);g.strokeStyle=g.fillStyle='#ff7a45';g.lineWidth=1;g.beginPath();g.moveTo(X,TOP-3);g.lineTo(X,h);g.stroke();g.beginPath();g.moveTo(X-5,3);g.lineTo(X+5,3);g.lineTo(X+5,9);g.lineTo(X,TOP-1);g.lineTo(X-5,9);g.fill()}
       seen=[w,h,k,t,Math.round(px(x)*k),wired(),cv.width].join()};
     el.closest('.node')?.querySelectorAll('.row.o>span').forEach((q,i)=>q.style.color=numHue(i));show()}};
-/* a Timeline of steps. Every output is a row with its steps beside its name: l.on lists the ones that are on, counted from 0. Lines keep their points and steps keep their places when the Type changes */
-function stepsOn(n,on){for(const l of n.items)l.name=l.name.replace(on?/^Line (\d+)$/:/^Row (\d+)$/,on?'Row $1':'Line $1');if(on&&!n.nw)n.nw=440;else if(!on&&n.nw===440)delete n.nw}
-const STEPUI={html:()=>'<div class="rbt"><button type="button" data-r="add" title="Add a row" aria-label="Add a row">+</button><button type="button" data-r="rm" title="Remove the picked row" aria-label="Remove the picked row">−</button><button type="button" data-r="clear" title="Turn off every step of the picked row">Clear row</button></div>',
-  mount(el,n){const I=inst.get(n.id),body=el.parentElement,bar=document.createElement('div'),B=document.createElement('canvas');bar.className='stb';bar.title='Drag to move the playhead';bar.append(B);body.prepend(bar);if(!LSEL.has(n.id))LSEL.set(n.id,{l:n.items[0].id,p:0});const Q=LSEL.get(n.id);let seen='',cx=0;
-    const N=()=>clamp(Math.round(+n.p.steps)||16,1,64),beat=()=>isDriven(n.id,'spb')?4:clamp(Math.round(+n.p.spb)||4,1,8),wired=()=>isDriven(n.id,'pos'),line=()=>n.items.find(l=>l.id===Q.l)||n.items[0];
-    const R=[...body.querySelectorAll('.row.o')].map((row,j)=>{const l=n.items[j],cv=document.createElement('canvas');cv.className='stp';cv.tabIndex=0;cv.setAttribute('role','application');cv.setAttribute('aria-label','Steps of '+l.name);row.querySelector('span').after(cv);row.querySelector('span').style.color=numHue(j);return{row,l,cv}});
-    const edit=()=>{seen='';LINEP.get(n.id)?.forEach(f=>f());imgDirty=true},pick=l=>{Q.l=l.id;seen='';R.forEach(r=>r.row.classList.toggle('on',n.items.length>1&&r.l===line()));el.querySelector('[data-r=rm]').disabled=n.items.length<2;el.querySelector('[data-r=add]').disabled=n.items.length>=LMAX};
-    const put=(l,i,on)=>{const L=l.on||[];if(L.includes(i)===on)return false;l.on=on?[...L,i].sort((a,b)=>a-b):L.filter(x=>x!==i);if(!l.on.length)delete l.on;edit();return true};
-    const at=(cv,x)=>{const r=cv.getBoundingClientRect();return(x-r.left)/r.width},step=(cv,x)=>clamp(Math.floor(at(cv,x)*N()),0,N()-1);
-    /* a press turns a step on or off, and dragging on does the same to every step it crosses, in other rows too */
-    R.forEach(({l,cv})=>{cv.addEventListener('pointerdown',e=>{if(e.button||peekKey(e)||e.ctrlKey)return;cv.focus({preventScroll:true});cx=step(cv,e.clientX);const on=!l.on?.includes(cx);pushUndo();pick(l);put(l,cx,on);let was=[R.findIndex(r=>r.l===l),cx];
-        D={move(ev){const c=step(cv,ev.clientX);let j=R.findIndex(r=>{const b=r.row.getBoundingClientRect();return ev.clientY>=b.top&&ev.clientY<b.bottom});if(j<0)j=was[0];const m=Math.max(Math.abs(c-was[1]),Math.abs(j-was[0]));for(let q=1;q<=m;q++)put(R[Math.round(was[0]+(j-was[0])*q/m)].l,Math.round(was[1]+(c-was[1])*q/m),on);was=[j,c]},up(){commit()}}});
-      cv.addEventListener('focus',()=>{if(Q.l!==l.id)pick(l);seen=''});cv.addEventListener('blur',()=>seen='');
-      cv.addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;const k=e.key,j=R.findIndex(r=>r.l===l);if(k==='ArrowLeft'||k==='ArrowRight'){cx=(cx+(k==='ArrowLeft'?N()-1:1))%N();seen=''}else if(k==='ArrowUp'||k==='ArrowDown')R[j+(k==='ArrowUp'?-1:1)]?.cv.focus({preventScroll:true});else if(k===' '||k==='Enter'){cx=Math.min(cx,N()-1);pushUndo();put(l,cx,!l.on?.includes(cx));commit()}else if(k==='Escape'&&ZOOMED?.id===n.id)zoomTo(n.id,body);else return;e.preventDefault();e.stopPropagation()})});
+/* what a row of a Piano Roll plays, found by following its wires. ahead: the first answer f gives for a socket that value ch of an output reaches (0: a wire with that value alone). With math it also looks past Math.
+   rowPlays: the note a Quantize after Row makes of it, or else the node that makes a sound and has the row's gate to itself */
+const ahead=(id,s,ch,f,math,k=0)=>{if(k>20)return'';for(const l of G.links){if(l.from.n!==id||l.from.s!==s)continue;const t=node(l.to.n),q=l.to.s;if(!t||t.mute)continue;let r=f(t,q,ch);const go=(a,b,c=ch)=>{if(!r)r=ahead(a,b,c,f,math,k+1)};
+    if(t.type==='reroute')go(t.id,'out');else if(t.type==='group')go(G.nodes.find(x=>x.type==='gin'&&x.g===t.id)?.id,q);else if(t.type==='gout')go(t.g,q);else if(t.type==='math'&&math)go(t.id,'value');
+    else if(t.type==='number'){for(const p of t.picks||[]){const w=numSlot(t,p);if(w&&w[0]===q&&w[1]===ch)go(t.id,'v'+p,0)}if(!t.items?.length)go(t.id,'value')}
+    if(r)return r}return''};
+const rowPlays=(n,i)=>{const J=n.items.length,v=Math.fround(J>1?(J-1-i)/(J-1):0);
+  return ahead(n.id,'row',i+1,(t,q)=>{if(t.type!=='quant'||q!=='value')return'';const m=qcalc(SCALES[t.p.scale]||SCALES.major,Math.max(0,NOTES.indexOf(t.p.root)),fixedNum(t,'oct'),fixedNum(t,'range'),v);return isFinite(m)?NOTES[m%12]+(Math.floor(m/12)-1):''})
+    ||ahead(n.id,'gate',i+1,(t,q,ch)=>!ch&&[...insOf(t),...paramsOf(t).map(p=>[p.id,p.label])].some(([s,name])=>s===q&&name==='Gate')&&outsOf(t).some(o=>o[2]==='sig')?ttl({...t,hid:1}):'',true)};
+/* Piano Roll. rowName: its own name, or else what it plays, or else its place, counted from 0 like the values in a Number. rollOn: where its notes start and end. A note that touches the next one ends an eighth of a step early, so both are heard */
+const RMAX=24,newRows=()=>Array.from({length:8},()=>({on:[]})),rowName=(n,l)=>{const i=n.items.indexOf(l);return l.name||rowPlays(n,i)||String(i)},rollN=n=>clamp(Math.round(+n.p.steps)||16,1,64);
+const rollOn=(l,N)=>{const L=l.on.filter(o=>o[0]<N);return L.map(([s,w],i)=>{const e=Math.min(N,s+w),next=i+1<L.length?L[i+1][0]:L[0][0]+N;return[s,next-e<.125?e-.125:e]})};
+const ROLLUI={html:n=>'<div class="stb" title="Drag to move the playhead"><canvas></canvas><i></i></div>'+n.items.map(l=>`<div class="rrw"><span>${esc(rowName(n,l))}</span><canvas class="stp" tabindex="0" role="application" aria-label="Notes of ${esc(rowName(n,l))}"></canvas></div>`).join('')+'<div class="rse" tabindex="0" role="slider" aria-label="Rows" title="Drag for more or fewer rows"></div><div class="rbt"><button type="button" data-r="clear">Clear</button></div>',
+  mount(el,n){const I=inst.get(n.id),bar=el.querySelector('.stb'),[B,ph]=bar.children,strip=el.querySelector('.rse');let seen='',lit=[],cx=0;
+    const N=()=>rollN(n),beat=()=>isDriven(n.id,'spb')?4:clamp(Math.round(+n.p.spb)||4,1,8),wired=()=>isDriven(n.id,'pos');
+    const R=[...el.querySelectorAll('.rrw')].map((row,j)=>({row,l:n.items[j],cv:row.querySelector('canvas'),sp:row.querySelector('span')}));ph.style.height=18+R.length*20+'px';
+    strip.setAttribute('aria-valuemin',1);strip.setAttribute('aria-valuemax',RMAX);strip.setAttribute('aria-valuenow',R.length);
+    /* names follow the wires and the settings of what they lead to, so they are looked up again four times a second */
+    let next=0;const names=()=>{if(next>performance.now())return;next=performance.now()+250;R.forEach(({l,cv,sp})=>{const t=rowName(n,l);if(sp.textContent!==t){sp.textContent=sp.title=t;cv.setAttribute('aria-label','Notes of '+t)}})};
+    /* a double click on a name gives the row one of its own, and an empty one takes it away */
+    R.forEach(({l,sp})=>{sp.addEventListener('dblclick',e=>{e.stopPropagation();const inp=document.createElement('input'),own=rowName(n,l);inp.className='ren';inp.value=own;inp.setAttribute('aria-label','Row name');sp.replaceWith(inp);inp.focus();inp.select();let done=false;
+      const end=ok=>{if(done)return;done=true;const v=inp.value.trim().slice(0,30);inp.replaceWith(sp);if(!ok||v===own||!v&&!l.name)return;pushUndo();delete l.name;if(v&&v!==rowName(n,l))l.name=v;next=0;names();commit()};
+      inp.addEventListener('keydown',ev=>{ev.stopPropagation();if(ev.key==='Enter')end(true);else if(ev.key==='Escape')end(false)});inp.addEventListener('blur',()=>end(true))})});
+    const edit=()=>{seen='';LINEP.get(n.id)?.forEach(f=>f());imgDirty=true},at=(cv,x)=>{const r=cv.getBoundingClientRect();return(x-r.left)/r.width},pos=(cv,x)=>clamp(at(cv,x),0,.99999)*N();
+    const find=(l,q)=>l.on.find(o=>q>=o[0]&&q<o[0]+o[1]),edge=(cv,o,q)=>{const p=cv.getBoundingClientRect().width/N(),w=Math.min(o[1],N()-o[0])*p;return(o[0]+Math.min(o[1],N()-o[0])-q)*p<Math.min(8,w*.35)},cut=(l,o)=>{l.on=l.on.filter(x=>x!==o);edit()};
+    /* puts a note into a row. The ones it lands on make room: they are cut short, or go if it starts before them */
+    const lay=(l,o)=>{const a=o[0],b=a+o[1];l.on=[...l.on.flatMap(([s,w])=>s>=b||s+w<=a?[[s,w]]:s<a?[[s,a-s]]:[]),o].sort((p,q)=>p[0]-q[0]);edit()};
+    const fresh=(l,q)=>{const s=Math.max(Math.floor(q),...l.on.filter(o=>o[0]<=q).map(o=>o[0]+o[1])),next=Math.min(N(),...l.on.filter(o=>o[0]>s).map(o=>o[0])),o=[s,Math.min(1,next-s)];lay(l,o);return o};
+    const rowAt=(y,j)=>{const k=R.findIndex(r=>{const b=r.row.getBoundingClientRect();return y>=b.top&&y<b.bottom});return k>=0?k:y<R[0].row.getBoundingClientRect().top?0:y>=R.at(-1).row.getBoundingClientRect().bottom?R.length-1:j};
+    let downs=[];
+    R.forEach(({l,cv},j0)=>{cv.addEventListener('pointerdown',e=>{if(e.button===1||peekKey(e))return;cv.focus({preventScroll:true});const q0=pos(cv,e.clientX),hit=find(l,q0);cx=Math.floor(q0);
+        if(e.button===2||e.ctrlKey){let did=false;const wipe=(x,y)=>{const r=R[rowAt(y,j0)],o=find(r.l,pos(r.cv,x));if(o){if(!did){did=true;pushUndo()}cut(r.l,o)}};let was=[e.clientX,e.clientY];wipe(...was);D={move(ev){const m=Math.ceil(Math.hypot(ev.clientX-was[0],ev.clientY-was[1])/4)||1;for(let k=1;k<=m;k++)wipe(was[0]+(ev.clientX-was[0])*k/m,was[1]+(ev.clientY-was[1])*k/m);was=[ev.clientX,ev.clientY]},up(){if(did)commit()}};return}
+        downs=[...downs.slice(-1),!!hit];let did=false;if(!hit){pushUndo();did=true}const o=hit||fresh(l,q0),[s0,w0]=o,size=!hit||edge(cv,o,q0),keep=R.map(r=>r.l.on.filter(x=>x!==o).map(x=>[...x]));let mv=false;
+        D={move(ev){if(!mv&&Math.hypot(ev.clientX-e.clientX,ev.clientY-e.clientY)<3)return;if(!did){pushUndo();did=true}mv=true;const g=ev.shiftKey?.25:1,d=Math.round((at(cv,ev.clientX)*N()-q0)/g)*g,j=size?j0:rowAt(ev.clientY,j0);R.forEach((r,k)=>r.l.on=keep[k].map(x=>[...x]));
+            lay(R[j].l,size?[s0,clamp(w0+d,Math.min(g,w0),N()-s0)]:[clamp(s0+d,0,Math.max(0,N()-w0)),w0])},up(){if(did)commit()}}});
+      cv.addEventListener('pointermove',e=>{if(D)return;const q=pos(cv,e.clientX),o=find(l,q);cv.style.cursor=o?edge(cv,o,q)?'ew-resize':'grab':''});
+      /* a double click deletes a note, but not one that its first click has just made */
+      cv.addEventListener('dblclick',e=>{e.stopPropagation();const o=find(l,pos(cv,e.clientX));if(downs[0]&&o){pushUndo();cut(l,o);commit()}downs=[]});
+      cv.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation()});cv.addEventListener('focus',()=>seen='');cv.addEventListener('blur',()=>seen='');
+      cv.addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;const k=e.key,side={ArrowLeft:-1,ArrowRight:1}[k],o=find(l,cx=Math.min(cx,N()-1));if(side&&e.shiftKey){if(o&&o[1]+side>0&&o[0]+o[1]+side<=N()){pushUndo();cut(l,o);lay(l,[o[0],o[1]+side]);commit()}}else if(side){cx=(cx+side+N())%N();seen=''}else if(k==='ArrowUp'||k==='ArrowDown')R[j0+(k==='ArrowUp'?-1:1)]?.cv.focus({preventScroll:true});
+        else if(k===' '||k==='Enter'){pushUndo();if(o)cut(l,o);else fresh(l,cx);commit()}else if(k==='Delete'||k==='Backspace'){if(o){pushUndo();cut(l,o);commit()}}else if(k==='Escape'&&ZOOMED?.id===n.id)zoomTo(n.id,el);else return;e.preventDefault();e.stopPropagation()})});
     const seek=e=>{const x=clamp(at(B,e.clientX),0,.99999);LINEX.set(n.id,x);I.seek?.(x)};
     bar.addEventListener('pointerdown',e=>{if(e.button||wired())return;e.preventDefault();seek(e);D={move:seek,up(){}}});
-    bar.addEventListener('dblclick',e=>{e.stopPropagation();zoomTo(n.id,body)});
-    el.addEventListener('click',e=>{const k=e.target.dataset.r,l=line();if(!k)return;if(k==='clear'){if(l.on){pushUndo();delete l.on;edit();commit()}return}pushUndo();if(k==='add'){const id=1+Math.max(...n.items.map(q=>q.id));n.items.push({...newLine(id),name:'Row '+id});Q.l=id}
-      else{G.links.filter(q=>q.from.n===n.id&&q.from.s==='v'+l.id).forEach(rmLink);n.items=n.items.filter(q=>q!==l);Q.l=n.items[0].id}Q.p=0;rebuildNode(n);refresh();commit()});
+    bar.addEventListener('dblclick',e=>{e.stopPropagation();zoomTo(n.id,el)});
+    el.querySelector('[data-r=clear]').addEventListener('click',()=>{if(!n.items.some(l=>l.on.length))return;pushUndo();n.items.forEach(l=>l.on=[]);edit();commit()});
+    /* more or fewer rows. A row with notes stays */
+    const rows=(c,before)=>{const used=1+n.items.findLastIndex(l=>l.on.length);c=clamp(c,Math.max(1,used),RMAX);if(c===n.items.length)return false;before();if(c<n.items.length)n.items.length=c;else while(n.items.length<c)n.items.push({on:[]});rebuildNode(n);refresh();return true};
+    strip.addEventListener('pointerdown',e=>{if(e.button||peekKey(e))return;const c0=n.items.length;let did=false;D={move(ev){rows(c0+Math.round((ev.clientY-e.clientY)/V().z/20),()=>{if(!did)pushUndo();did=true})},up(){if(did)commit()}}});
+    strip.addEventListener('keydown',e=>{const d={ArrowDown:1,ArrowUp:-1}[e.key];if(!d||e.metaKey||e.ctrlKey||e.altKey)return;e.preventDefault();e.stopPropagation();if(rows(n.items.length+d,pushUndo)){commit();els.get(n.id).querySelector('.rse').focus()}});
     const fit=(cv,k)=>{const w=cv.clientWidth,h=cv.clientHeight,W=Math.round(w*k),H=Math.round(h*k),g=cv.getContext('2d');if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}g.setTransform(k,0,0,k,0,0);g.clearRect(0,0,w,h);return[g,w,h]};
-    I.draw=()=>{const w=B.clientWidth;if(!w)return;const c=N(),b=beat(),k=Math.min(dpr*Math.max(1,Math.ceil(V().z*2)/2),4096/w),x=n.mute?-1:LINEX.get(n.id)??0,now=x<0?-1:Math.min(c-1,Math.floor(x*c+1e-4)),key=[w,k,c,b,Math.round(x*w*k)].join();if(key===seen.split('|')[0])return;const rows=seen.split('|')[1]!==[w,k,c,b,now].join();
-      {const[g,,h]=fit(B,k);g.font='10px system-ui,sans-serif';g.textBaseline='middle';g.textAlign='center';g.fillStyle='#24272c';g.beginPath();g.roundRect(0,0,w,h-3,4);g.fill();g.fillStyle='#a5abb4';const e=w/c*b<16?Math.ceil(16/(w/c*b))*b:b;for(let i=0;i<c;i+=e)g.fillText(i/b+1,clamp((i+.5)*w/c,5,w-5),(h-3)/2);
-        if(x>=0){const X=x*w;g.fillStyle='#ff7a45';g.beginPath();g.moveTo(X-5,h-9);g.lineTo(X+5,h-9);g.lineTo(X,h-2);g.fill()}}
-      if(rows)R.forEach(({l,cv},j)=>{const[g,,h]=fit(cv,k),p=w/c,gap=Math.min(2,p*.18);for(let i=0;i<c;i++){const on=l.on?.includes(i);g.fillStyle=on?numHue(j):Math.floor(i/b)%2?'#363b44':'#4a515c';g.globalAlpha=on&&i!==now?.82:1;g.beginPath();g.roundRect(i*p+gap/2,1,p-gap,h-2,Math.min(3,p/4));g.fill();if(i===now){g.globalAlpha=on?.55:.16;g.fillStyle='#fff';g.fill()}
-          if(document.activeElement===cv&&i===cx&&cv.matches(':focus-visible')){g.globalAlpha=1;g.strokeStyle='#fff';g.lineWidth=1.5;g.stroke()}}g.globalAlpha=1});
-      seen=key+'|'+[w,k,c,b,now].join()};
-    pick(line())}};
+    I.draw=()=>{const w=B.clientWidth;if(!w)return;names();const c=N(),b=beat(),k=Math.min(dpr*Math.max(1,Math.ceil(V().z*2)/2),4096/w),x=n.mute?-1:LINEX.get(n.id)??0,key=[w,k,c,b].join(),all=key!==seen,p=w/c;seen=key;ph.style.display=x<0?'none':'';ph.style.transform=`translateX(${(x*w).toFixed(1)}px)`;
+      if(all){const[g,,h]=fit(B,k);g.font='10px system-ui,sans-serif';g.textBaseline='middle';g.fillStyle='#24272c';g.fillRect(0,0,w,h);g.fillStyle='#a5abb4';const e=p*b<16?Math.ceil(16/(p*b))*b:b;for(let i=0;i<c;i+=e)g.fillText(i/b+1,i*p+4,h/2)}
+      R.forEach(({l,cv},j)=>{const on=x<0?-1:l.on.findIndex(o=>x*c>=o[0]&&x*c<o[0]+o[1]);if(!all&&on===lit[j])return;lit[j]=on;const[g,,h]=fit(cv,k);
+        for(let i=0;i<c;i++){g.fillStyle=Math.floor(i/b)%2?'#212429':'#2b2f36';g.fillRect(i*p,0,p,h);g.fillStyle=i%b?'#0003':'#0008';g.fillRect(i*p,0,1,h)}g.fillStyle='#0005';g.fillRect(0,h-1,w,1);
+        l.on.forEach(([s,q],i)=>{if(s>=c)return;const W=Math.min(q,c-s)*p;g.fillStyle=i===on?'#fff':'#8fd3ff';g.beginPath();g.roundRect(s*p+1,1.5,Math.max(2,W-1.5),h-4,Math.min(3,W/3));g.fill();if(W>14){g.fillStyle='#0005';g.fillRect(s*p+W-4,5,1.5,h-11)}});
+        if(document.activeElement===cv&&cv.matches(':focus-visible')){g.strokeStyle='#fff';g.lineWidth=1.5;g.strokeRect(Math.min(cx,c-1)*p+1,1,p-2,h-2)}})}}};
 /* the picture a Sound to Spectrogram node makes, drawn one column at a time as the sound comes in */
 const EARUI={html:()=>'<canvas class="img" aria-label="Spectrogram"></canvas>',mount(el,n){const cv=el.querySelector('canvas'),g=cv.getContext('2d'),I=inst.get(n.id);cv.width=cv.height=Math.round((cv.clientWidth||180)*dpr);let was='';
   I.draw=()=>{const e=SPEC.get(n.id),w=cv.width,fl=fixedNum(n,'len'),len=isFinite(fl)?fl:+n.p.len,k=(e?.at||0)+'|'+len+'|'+w+'|'+!!n.mute;if(k===was||!cv.clientWidth)return;was=k;g.fillStyle='#000';g.fillRect(0,0,w,w);if(!e?.pic||n.mute)return;
@@ -833,19 +871,29 @@ string:{name:'String',cat:'Instruments',outs:[['out','Audio','sig']],
     if(!ctx.createScriptProcessor)return{};
     const core=stringCore(ctx.sampleRate),mg=R.add(ctx.createChannelMerger(ks.length)),sp=R.add(ctx.createScriptProcessor(512,ks.length,1)),z=R.gain(0);ks.forEach((k,i)=>{const c=R.cs(0);c.connect(mg,0,i);ap[k]=c.offset});mg.connect(sp);sp.connect(z);z.connect(ctx.destination);
     sp.onaudioprocess=e=>core.render(e.outputBuffer.getChannelData(0),Object.fromEntries(ks.map((k,i)=>[k,e.inputBuffer.getChannelData(i)])),n.p.how,n.p.wire);return{ap,outs:{out:sp},kill(){sp.onaudioprocess=null}}}},
-timeline:{name:'Timeline',cat:'Signal',w:300,ui:{html:n=>(n.p.type==='steps'?STEPUI:LINEUI).html(n),mount:(el,n)=>(n.p.type==='steps'?STEPUI:LINEUI).mount(el,n)},rr:'type',sink:n=>!isDriven(n.id,'pos'),outs:[],params:[],dyn:its=>({ins:[['pos','Position','flt']],outs:its.map(l=>['v'+l.id,l.name,'flt']),params:[S('type','Type',['lines','steps'],'lines'),P('len','Length',0.1,3600,30,{log:1,u:'s',mod:1,k:'flt',when:(v,w)=>!w('pos')&&v('type')!=='steps'}),{...S('play','Play',['repeat','once'],'once'),when:(v,w)=>!w('pos')&&v('type')!=='steps'},
-    P('steps','Steps',1,64,16,{int:1,u:'int',when:v=>v('type')==='steps'}),P('bpm','BPM',20,300,120,{mod:1,k:'flt',when:(v,w)=>!w('pos')&&v('type')==='steps'}),P('spb','Steps per beat',1,8,4,{int:1,u:'int',mod:1,k:'flt',when:(v,w)=>!w('pos')&&v('type')==='steps'})]}),
-  build(n,R){const wired=isDriven(n.id,'pos'),N=n.items.length,st=()=>({steps:n.p.type==='steps'?+n.p.steps:0,L:n.items.map(l=>({...l,pts:l.pts.map(p=>[...p]),on:Array.from({length:64},(_,i)=>l.on?.includes(i)?1:0)})),loop:n.p.play==='repeat'}),I={ins:{},outs:{},ap:{}},g=I.ins.pos=R.gain(1),say=x=>{if(!R.copy)LINEX.set(n.id,x)},x=LINEX.get(n.id)||0;let put,end;
-    if(MATHOK){const w=R.add(new AudioWorkletNode(ctx,'ps-line',{numberOfInputs:1,numberOfOutputs:N,outputChannelCount:Array(N).fill(1),channelCount:1,channelCountMode:'explicit',channelInterpretation:'discrete',processorOptions:{st:{...st(),x},wired,say:!R.copy}}));g.connect(w);w.port.onmessage=e=>say(e.data);for(const k of['len','bpm','spb'])I.ap[k]=w.parameters.get(k);n.items.forEach((l,j)=>w.connect(I.outs['v'+l.id]=R.gain(1),j));put=m=>w.port.postMessage(m);end=()=>{w.port.onmessage=null;w.port.postMessage('__stop')}}
-    else if(ctx.createScriptProcessor){const cs=['len','bpm','spb'].map((k,j)=>{const c=R.cs([30,120,4][j]);I.ap[k]=c.offset;return c}),mg=R.add(ctx.createChannelMerger(4)),sp=R.add(ctx.createScriptProcessor(256,4,N)),z=R.gain(0),q={...st(),x,q:{}},o=R.add(ctx.createChannelSplitter(N));g.connect(mg,0,0);cs.forEach((c,j)=>c.connect(mg,0,j+1));mg.connect(sp);sp.connect(o);sp.connect(z);z.connect(ctx.destination);n.items.forEach((l,j)=>o.connect(I.outs['v'+l.id]=R.gain(1),j));
-      sp.onaudioprocess=e=>{const i=e.inputBuffer,v=j=>i.getChannelData(j)[0];lineRun(q,wired?i.getChannelData(0):null,q.steps?q.steps*60/(Math.max(v(2),1)*Math.max(v(3),.01)):v(1),n.items.map((_,j)=>j<N?e.outputBuffer.getChannelData(j):null),ctx.sampleRate);say(q.x)};put=m=>Object.assign(q,m);end=()=>{sp.onaudioprocess=null}}
+timeline:{name:'Timeline',cat:'Signal',w:300,ui:LINEUI,sink:n=>!isDriven(n.id,'pos'),outs:[],params:[],dyn:its=>({ins:[['pos','Position','flt']],outs:its.map(l=>['v'+l.id,l.name,'flt']),params:[P('len','Length',0.1,3600,30,{log:1,u:'s',mod:1,k:'flt',when:(v,w)=>!w('pos')}),{...S('play','Play',['repeat','once'],'once'),when:(v,w)=>!w('pos')}]}),
+  build(n,R){const wired=isDriven(n.id,'pos'),N=n.items.length,st=()=>({L:n.items.map(l=>({...l,pts:l.pts.map(p=>[...p])})),loop:n.p.play==='repeat'}),I={ins:{},outs:{},ap:{}},g=I.ins.pos=R.gain(1),say=x=>{if(!R.copy)LINEX.set(n.id,x)},x=LINEX.get(n.id)||0;let put,end;
+    if(MATHOK){const w=R.add(new AudioWorkletNode(ctx,'ps-line',{numberOfInputs:1,numberOfOutputs:N,outputChannelCount:Array(N).fill(1),channelCount:1,channelCountMode:'explicit',channelInterpretation:'discrete',processorOptions:{st:{...st(),x},wired,say:!R.copy}}));g.connect(w);w.port.onmessage=e=>say(e.data);I.ap.len=w.parameters.get('len');n.items.forEach((l,j)=>w.connect(I.outs['v'+l.id]=R.gain(1),j));put=m=>w.port.postMessage(m);end=()=>{w.port.onmessage=null;w.port.postMessage('__stop')}}
+    else if(ctx.createScriptProcessor){const c=R.cs(30),mg=R.add(ctx.createChannelMerger(2)),sp=R.add(ctx.createScriptProcessor(256,2,N)),z=R.gain(0),q={...st(),x,q:{}},o=R.add(ctx.createChannelSplitter(N));I.ap.len=c.offset;g.connect(mg,0,0);c.connect(mg,0,1);mg.connect(sp);sp.connect(o);sp.connect(z);z.connect(ctx.destination);n.items.forEach((l,j)=>o.connect(I.outs['v'+l.id]=R.gain(1),j));
+      sp.onaudioprocess=e=>{const i=e.inputBuffer,v=j=>i.getChannelData(j)[0];lineRun(q,wired?i.getChannelData(0):null,v(1),n.items.map((_,j)=>j<N?e.outputBuffer.getChannelData(j):null),ctx.sampleRate);say(q.x)};put=m=>Object.assign(q,m);end=()=>{sp.onaudioprocess=null}}
     else return I;
-    const S=LINEP.get(n.id)||new Set(),f=()=>put(st());LINEP.set(n.id,S);S.add(f);I.seek=x=>put({x});I.set=(id,v,init)=>{if(init)return;if(id==='type')stepsOn(n,v==='steps');if(id==='play'||id==='steps'){f();imgDirty=true}};I.kill=()=>{S.delete(f);end()};return I},
+    const S=LINEP.get(n.id)||new Set(),f=()=>put(st());LINEP.set(n.id,S);S.add(f);I.seek=x=>put({x});I.set=(id,v,init)=>{if(id==='play'&&!init){f();imgDirty=true}};I.kill=()=>{S.delete(f);end()};return I},
   /* a wired position can be a different one in every pixel, so the picture works the lines out itself. Without one it shows what the sound side plays */
   glsl(c){const o={},n=c.n,w=isDriven(n.id,'pos');n.items.forEach((l,j)=>lazy(o,n.id,'v'+l.id,'flt',()=>{if(!w)return c.k('outv'+l.id);const f=c.v('flt',c.in('pos','flt')).e,p=i=>c.stop(i,l.id);let e=`${p(0)}.y`;
-      if(n.p.type==='steps'){const N=+n.p.steps,q=c.v('flt',`clamp(${f},0.,1.)*${N}.+1e-4`).e,i=c.v('flt',`min(floor(${q}),${N-1}.)`).e;return`((${q}-${i}<.5&&(${(l.on||[]).filter(k=>k<N).map(k=>`abs(${i}-${k}.)<.5`).join('||')||'false'}))?1.:0.)`}
       for(let i=1;i<l.pts.length;i++){const a=p(i-1),b=p(i);if(l.m==='constant'){e=c.v('flt',`(${f}<${b}.x?${e}:${b}.y)`).e;continue}const k=c.v('flt',`clamp((${f}-${a}.x)/max(${b}.x-${a}.x,1e-5),0.,1.)`).e;e=c.v('flt',`mix(${e},${b}.y,${l.m==='ease'?`(${k}*${k}*(3.-2.*${k}))`:k})`).e}
       return`mix(${p(0)}.z,${p(0)}.w,${e})`}));return o}},
+/* Piano Roll: n.items has one entry per row, from the top: {name (only if it was renamed), on: [[start, length], …] in steps, in order} */
+roll:{name:'Piano Roll',cat:'Signal',w:440,ui:ROLLUI,sink:n=>!isDriven(n.id,'pos'),ins:[['pos','Position','flt']],outs:[['row','Row','flt'],['gate','Gate','flt']],
+  params:[P('steps','Steps',1,64,16,{int:1,u:'int'}),P('bpm','BPM',20,300,120,{mod:1,k:'flt',when:(v,w)=>!w('pos')}),P('spb','Steps per beat',1,8,4,{int:1,u:'int',mod:1,k:'flt',when:(v,w)=>!w('pos')})],
+  build(n,R){const wired=isDriven(n.id,'pos'),J=n.items.length,quiet=quietly(n),I={ksig:quiet,ins:{},outs:{},ap:{}},g=I.ins.pos=R.gain(1),say=x=>{if(!R.copy)LINEX.set(n.id,x)},x=LINEX.get(n.id)||0;let put,end;
+    const st=()=>({steps:rollN(n),quiet,L:n.items.map((l,j)=>({f:J>1?(J-1-j)/(J-1):0,on:rollOn(l,rollN(n))}))});
+    if(MATHOK){const w=R.add(new AudioWorkletNode(ctx,'ps-roll',{numberOfInputs:1,numberOfOutputs:2,outputChannelCount:[J+1,J+1],channelCount:1,channelCountMode:'explicit',channelInterpretation:'discrete',processorOptions:{st:{...st(),x},wired,say:!R.copy}}));g.connect(w);w.port.onmessage=e=>say(e.data);for(const k of['bpm','spb'])I.ap[k]=w.parameters.get(k);
+      w.connect(I.outs.row=R.gain(1),0);w.connect(I.outs.gate=R.gain(1),1);put=m=>w.port.postMessage(m);end=()=>{w.port.onmessage=null;w.port.postMessage('__stop')}}
+    else if(ctx.createScriptProcessor){const cs=['bpm','spb'].map((k,j)=>{const c=R.cs([120,4][j]);I.ap[k]=c.offset;return c}),mg=R.add(ctx.createChannelMerger(3)),sp=R.add(ctx.createScriptProcessor(256,3,J+2)),z=R.gain(0),q={...st(),x,was:[],nw:0},F=I.outs.row=R.add(ctx.createChannelMerger(J+1)),G=I.outs.gate=R.add(ctx.createChannelMerger(J+1)),hz=n.items.map((_,j)=>{const c=R.cs(0);c.connect(F,0,j+1);return c.offset});
+      g.connect(mg,0,0);cs.forEach((c,j)=>c.connect(mg,0,j+1));mg.connect(sp);sp.connect(z);z.connect(ctx.destination);const s=R.add(ctx.createChannelSplitter(32));sp.connect(s);for(let j=0;j<=J;j++)s.connect(G,j,j);s.connect(F,J+1,0);
+      sp.onaudioprocess=e=>{const i=e.inputBuffer,o=e.outputBuffer,v=j=>i.getChannelData(j)[0],Y=Array.from({length:J+1},(_,j)=>o.getChannelData(j));rollRun(q,wired?i.getChannelData(0):null,q.steps*60/(Math.max(v(1),1)*Math.max(v(2),.01)),[o.getChannelData(J+1)],Y,ctx.sampleRate);hz.forEach((p,j)=>p.value=quiet&&!Y[j+1].includes(1)?NIL:q.L[j].f);say(q.x)};put=m=>Object.assign(q,m);end=()=>{sp.onaudioprocess=null}}
+    else return I;
+    const S=LINEP.get(n.id)||new Set(),f=()=>put(st());LINEP.set(n.id,S);S.add(f);I.seek=x=>put({x});I.set=(id,v,init)=>{if(!init&&id==='steps')f()};I.kill=()=>{S.delete(f);end()};return I}},
 random:{name:'Random',cat:'Signal',sink:1,outs:[['value','Value','flt']],
   params:[P('rate','Rate',0.1,200,4,{mod:1,k:'flt',log:1,u:'Hz'}),P('min','Min',-1000,1000,0,{mod:1,k:'flt',sym:1,curve:3}),P('max','Max',-1000,1000,1,{mod:1,k:'flt',sym:1,curve:3}),P('glide','Glide',0,2,0,{mod:1,k:'flt',curve:2,u:'s'})],
   build:(n,R)=>rndInst(n,R,0),many:(n,R,W)=>rndInst(n,R,W),glsl:c=>({value:fl(c.rnd())})},
@@ -1253,7 +1301,8 @@ E('Signal','Envelope','env',{},'adsr envelope attack decay sustain release gate 
 E('Utilities','Index Switch','idxsw',{},'index switch select pick choose list array','Passes through the input numbered Index. Each value in a diamond counts as one input.'),
 E('Utilities','Reroute','reroute',{},'reroute dot wire elbow route knot','A dot for bending and splitting wires.'),
 E('Utilities','Frame','frame',{},'frame box label comment note organize','A labeled box. Moving it moves the nodes inside.'),
-E('Signal','Timeline','timeline',{},'timeline curve graph keyframe animation automation automate draw over time fade ramp shape map waveshaper intro ending steps sequencer drum beat rhythm pattern grid','Draws how values change over time, as lines or as steps that are on or off. Each one is an output. A wired Position reads them at that place.'),
+E('Signal','Timeline','timeline',{},'timeline curve graph keyframe animation automation automate draw over time fade ramp shape map waveshaper intro ending','Draws how values change over time. Each line is an output. A wired Position reads the lines at that place.'),
+E('Signal','Piano Roll','roll',{},'piano roll notes melody chords sequencer steps drum beat rhythm pattern grid channel rack loop midi arpeggio song compose','Plays the notes drawn on its grid, over and over. Gate is on while a row has a note, and Row goes from 0 for the lowest row to 1 for the highest. A wired Position plays the notes at that place.'),
 E('Signal','Random','random',{},'random rand number dice chance noise several diamond','A new random number Rate times a second, between Min and Max. Every wire from it gets its own number.'),
 E('Utilities','Menu Switch','menusw',{},'menu switch select choose dropdown option enum','Passes through the input picked in its dropdown.'),
 E('Color','Separate Color','sepcol',{},'split rgb hsv channels red green blue hue saturation','Splits a color into Red, Green and Blue, or Hue, Saturation and Value.'),
@@ -1302,7 +1351,7 @@ const MAC=/Mac|iPhone|iPad/.test(navigator.platform||navigator.userAgent),MOD=MA
 const helpShow=on=>{$('#hint').classList.toggle('show',on);$('[data-fab=help]').setAttribute('aria-expanded',on)};
 {const K=s=>s.split(/ ([/,]) /).map((x,i)=>i%2?`<i>${x==='/'?'or':''}</i>`:x.split(' ').map(k=>`<kbd>${k}</kbd>`).join('')).join(''),T=[
   ['Nodes',[['Shift A / Right-click','Add'],['X','Delete'],['Shift X','Delete, keep wires'],['M','Mute'],[MOD+' D / Shift D','Duplicate'],[`${MOD} C , ${MOD} X , ${MOD} V`,'Copy, cut, paste'],['F2 / Double-click','Rename'],[MOD+' G','Group'],[MOD+' Shift Click','Show a node\'s output'],['Tab / Double-click','Open or close a group']]],
-  ['Layout',[['L','Tidy'],['H','Collapse'],['Shift H / Ctrl H','Hide unused sockets'],['Home','Fit view'],['Double-click','Zoom into a Timeline, and back'],['Shift Drag','Box select'],['Ctrl Drag','Cut wires'],[(MAC?'Option':'Alt')+' Drag','Add reroutes'],[MOD+' A','Select all']]],
+  ['Layout',[['L','Tidy'],['H','Collapse'],['Shift H / Ctrl H','Hide unused sockets'],['Home','Fit view'],['Double-click','Zoom into a Timeline or Piano Roll, and back'],['Shift Drag','Box select'],['Ctrl Drag','Cut wires'],[(MAC?'Option':'Alt')+' Drag','Add reroutes'],[MOD+' A','Select all']]],
   ['Play',[['Space','Pause or play'],['R','Reset'],['A … K','Piano keys, once the Keyboard node is clicked'],['Z , X','Piano octave down, up']]],
   ['Project',[[MOD+' Z','Undo'],[MOD+' Shift Z','Redo'],[MOD+' S','Save'],[MOD+' Shift S','Save as'],[MOD+' O','Open']]]];
   $('#hint').innerHTML=T.map(([h,L])=>`<section><h4>${h}</h4>${L.map(([k,t])=>`<div><span>${t}</span><b>${K(k)}</b></div>`).join('')}</section>`).join('');
@@ -1312,7 +1361,8 @@ function undo(){if(!U.length)return toast('Nothing to undo');RD.push(ser());load
 function redo(){if(!RD.length)return toast('Nothing to redo');U.push(ser());load(JSON.parse(RD.pop()),true);setDirty(true);commit()}
 
 function fillDefaults(n){const def=DEFS[n.type];n.p=n.p||{};if(n.type==='math'){if(n.p.type!=='color'){for(const s of['a','b'])if(/^#[0-9a-f]{6}$/i.test(n.p[s]))n.p[s]=+lumHex(n.p[s]).toFixed(3);if(TINT.includes(n.p.op))n.p.op='mix'}n.p.fac??=facDef(n.p.op)}for(const p of paramsOf(n)){const v=n.p[p.id];if(v===undefined||v===null||(p.col?!/^#[0-9a-f]{6}$/i.test(v):p.sel?n.type!=='group'&&!p.opts.includes(v):!isFinite(v)))n.p[p.id]=p.v}if(def.data&&!n.d)n.d=def.data();
-  if(n.type==='timeline'){const N=x=>isFinite(x)?+x:0,L=(Array.isArray(n.items)?n.items:[]).filter(l=>l&&l.id>0).slice(0,LMAX);for(const l of L){l.name=String(l.name||'Line '+l.id);l.lo=N(l.lo??0);l.hi=N(l.hi??1);if(!['linear','ease','constant'].includes(l.m))l.m='ease';l.pts=(Array.isArray(l.pts)?l.pts:[]).filter(p=>Array.isArray(p)).slice(0,32).map(p=>[clamp(N(p[0]),0,1),clamp(N(p[1]),0,1)]).sort((a,b)=>a[0]-b[0]);if(!l.pts.length)l.pts=[[0,0]];l.on=[...new Set((Array.isArray(l.on)?l.on:[]).filter(i=>Number.isInteger(i)&&i>=0&&i<64))].sort((a,b)=>a-b);if(!l.on.length)delete l.on}n.items=L.length?L:[newLine(1)]}
+  if(n.type==='timeline'){const N=x=>isFinite(x)?+x:0,L=(Array.isArray(n.items)?n.items:[]).filter(l=>l&&l.id>0).slice(0,LMAX);for(const l of L){l.name=String(l.name||'Line '+l.id);l.lo=N(l.lo??0);l.hi=N(l.hi??1);if(!['linear','ease','constant'].includes(l.m))l.m='ease';l.pts=(Array.isArray(l.pts)?l.pts:[]).filter(p=>Array.isArray(p)).slice(0,32).map(p=>[clamp(N(p[0]),0,1),clamp(N(p[1]),0,1)]).sort((a,b)=>a[0]-b[0]);if(!l.pts.length)l.pts=[[0,0]]}n.items=L.length?L:[newLine(1)]}
+  if(n.type==='roll'){const L=(Array.isArray(n.items)?n.items:[]).filter(l=>l).slice(0,RMAX);for(const l of L){if(l.name)l.name=String(l.name);else delete l.name;l.on=(Array.isArray(l.on)?l.on:[]).filter(o=>Array.isArray(o)&&o[0]>=0&&o[0]<64&&o[1]>0).map(o=>[+o[0],Math.min(+o[1],64-o[0])]).sort((a,b)=>a[0]-b[0])}n.items=L.length?L:newRows()}
   if(n.type==='ramp'){const S=(Array.isArray(n.stops)?n.stops:[]).filter(s=>s&&isFinite(s.p)&&/^#[0-9a-f]{6}$/i.test(s.c)).slice(0,32).map(s=>({p:clamp(+s.p,0,1),c:s.c})).sort((a,b)=>a.p-b.p);n.stops=S.length?S:[{p:0,c:'#000000'},{p:1,c:'#ffffff'}]}}
 let AUD=()=>true;const SPEC=new Map();
 function audioSet(){const S=new Set(G.nodes.filter(n=>{const d=DEFS[n.type];return(!d.glsl&&!d.percept)||(typeof d.sink==='function'?d.sink(n):d.sink)}).map(n=>n.id));let ch=true;
@@ -1341,8 +1391,8 @@ function toggleMute(){const ns=[...new Set([...SEL].flatMap(id=>{const n=node(id
    A chord from a Keyboard, or all results of a Repeat Zone, travel as channels: 1 and up are one value each, 0 is the newest. A node that is given several values does its job once for each.
    WD says how many an output carries (0 for one). A node that can only use one sound gets them mixed, and one that can only use one number gets the newest */
 let WD=new Map(),INZ=new Set();const wdAll=(id,s)=>WD.get(id+'.'+s)||0;
-/* a click on a diamond output of a Keyboard makes it a circle: it carries only the newest key, until it is clicked again */
-const isOne=(id,d,s)=>{const n=node(id);return n?.type==='keyboard'&&!!n.one?.includes(d+s)},wd=(id,s)=>isOne(id,'o',s)?0:wdAll(id,s),lw=l=>endless(l.from.n)?wdAll(l.from.n,'value_'+l.id):wd(l.from.n,l.from.s);
+/* a click on a diamond output of a Keyboard or Piano Roll makes it a circle: it carries only the newest note, until it is clicked again */
+const isOne=(id,d,s)=>{const n=node(id);return(n?.type==='keyboard'||n?.type==='roll')&&!!n.one?.includes(d+s)},wd=(id,s)=>isOne(id,'o',s)?0:wdAll(id,s),lw=l=>endless(l.from.n)?wdAll(l.from.n,'value_'+l.id):wd(l.from.n,l.from.s);
 /* An input is a circle when the node does its job once for each value, and a diamond when it takes all of them together. On most inputs only one of the two makes sense. Where both do, `alt` lists the ones that were switched: Math's A is a circle at first, and the sound of Distortion and Level a diamond */
 const TOGETHER={add:(a,b)=>`(${a}+${b})`,subtract:(a,b)=>`(${a}-${b})`,multiply:(a,b)=>`(${a}*${b})`,minimum:(a,b)=>`min(${a},${b})`,maximum:(a,b)=>`max(${a},${b})`};
 const alt=(n,s)=>!!n.alt?.includes(s),setAlt=(n,s,on)=>{n.alt=(n.alt||[]).filter(x=>x!==s);if(on)n.alt.push(s);if(!n.alt.length)delete n.alt};
@@ -1380,13 +1430,13 @@ function uses(id,s,deep,seen=new Set()){const n=node(id),key=id+'.'+s;if(!n||see
   return EACH.has(n.type)&&!(n.type==='math'&&n.p.type==='color')&&(!deep||next(id))}
 /* a sound, and not an on-off made from one */
 const tone=(id,s)=>{const n=node(id);return!!n&&!(n.type==='math'&&/ than$/.test(n.p.op))&&isSound(id,s)};
-function widths(){WD=new Map();PD=new Map();INZ=new Set();const q=G.nodes.filter(n=>n.type==='keyboard'||n.type==='join'||n.type==='number'&&n.items?.length||n.web==='data'||n.type==='rend'&&zoned(n)&&sendsAll(n)),R=G.links.filter(l=>endless(l.from.n));if(!q.length)return;
+function widths(){WD=new Map();PD=new Map();INZ=new Set();const q=G.nodes.filter(n=>n.type==='keyboard'||n.type==='roll'||n.type==='join'||n.type==='number'&&n.items?.length||n.web==='data'||n.type==='rend'&&zoned(n)&&sendsAll(n)),R=G.links.filter(l=>endless(l.from.n));if(!q.length)return;
   for(const S of ZON.keys())if(node(S))for(const k of zoneVary(node(S),()=>true))INZ.add(k);
   const most=(n,L)=>Math.max(0,...L.map(s=>wdIn(n.id,s))),ins=n=>sockList(n,'in').map(i=>i.id);
   const calc=(n,o)=>{if(o.k==='col'||o.k==='menu'||INZ.has('n'+n.id))return 0;const s=o.id,d=s.slice(1);
     if(n.mute&&canMute(n)){const i=passSock(n,o);return i?wdIn(n.id,i.id):0}
     if(n.type==='keyboard')return s==='note'?0:isDriven(n.id,'freq')||isDriven(n.id,'gate')?31:s==='vel'?wdIn(n.id,'vel'):10;
-    if(n.web==='data')return webWide(n,s);
+    if(n.type==='roll')return n.items.length;if(n.web==='data')return webWide(n,s);
     if(n.type==='rend')return zoned(n)&&allOf(n,s)?(v=>isFinite(v)?clamp(Math.round(v),1,31):31)(fixedNum(node(n.pair),'iters')):0;
     if(n.type==='join'){const l=G.links.find(l=>l.from.n===n.id);return l&&!foldsTo(n)&&uses(l.to.n,l.to.s)?Math.min(31,itemsOf(n).reduce((t,i)=>t+Math.max(1,wdIn(n.id,'i'+i.id)),0)):0}
     if(n.type==='fstart')return s==='dt'?0:Math.max(wdIn(n.id,'i'+d),wdIn(n.pair,'n'+d));
@@ -1744,7 +1794,7 @@ const SLOTN=new Map();
 function refresh(){tidyJoins();
   /* a Number that nothing is wired into has no list to pick from */
   for(const n of G.nodes)if(n.type==='number'&&n.picks&&!numOn(n)){const L=n.picks.filter(k=>G.links.some(l=>l.from.n===n.id&&l.from.s==='v'+k));if(L.length!==n.picks.length){n.picks=L;if(!L.length)delete n.picks;rebuildNode(n)}}
-  const had=WD.size||ZSEE.size;retype();soundZones();widths();picWidths();tidyAlt();AUD=audioSet();for(const n of [...G.nodes])if((n.type==='rstart'||n.type==='rend')&&!!inst.get(n.id)?.zn!==zoned(n))rebuildNode(n);for(const n of G.nodes)if(n.mute&&canMute(n)){const I=inst.get(n.id);if(I&&I.msig!==muteSig(n)){rebuildNode(n);imgDirty=true}}for(const n of G.nodes)if(n.type==='keyboard'){const I=inst.get(n.id);if(I?.ksig!=null&&I.ksig!==kbSig(n))rebuildNode(n)}for(const n of G.nodes)if(n.type==='math'){const I=inst.get(n.id);if(!I||n.mute)continue;if(I.silent===AUD(n.id)||I.snd!=null&&I.snd!==isSound(n.id,'value'))rebuildNode(n);else I.sync?.()}for(const n of [...G.nodes]){const I=inst.get(n.id);if(I&&!I.zn&&(I.wsig||'')!==manySig(n))rebuildNode(n);}/* rows of random numbers whose wire is gone */
+  const had=WD.size||ZSEE.size;retype();soundZones();widths();picWidths();tidyAlt();AUD=audioSet();for(const n of [...G.nodes])if((n.type==='rstart'||n.type==='rend')&&!!inst.get(n.id)?.zn!==zoned(n))rebuildNode(n);for(const n of G.nodes)if(n.mute&&canMute(n)){const I=inst.get(n.id);if(I&&I.msig!==muteSig(n)){rebuildNode(n);imgDirty=true}}for(const n of G.nodes)if(n.type==='keyboard'||n.type==='roll'){const I=inst.get(n.id);if(I?.ksig!=null&&I.ksig!==(n.type==='roll'?quietly(n):kbSig(n)))rebuildNode(n)}for(const n of G.nodes)if(n.type==='math'){const I=inst.get(n.id);if(!I||n.mute)continue;if(I.silent===AUD(n.id)||I.snd!=null&&I.snd!==isSound(n.id,'value'))rebuildNode(n);else I.sync?.()}for(const n of [...G.nodes]){const I=inst.get(n.id);if(I&&!I.zn&&(I.wsig||'')!==manySig(n))rebuildNode(n);}/* rows of random numbers whose wire is gone */
   for(const n of G.nodes)if(n.type==='random'){const I=inst.get(n.id),L=endless(n.id)?new Set(G.links.filter(l=>l.from.n===n.id).map(l=>l.id)):new Set();for(const nm of[...I?.taps?.keys()||[]]){const m=/^value_(\d+)/.exec(nm);if(m&&!L.has(+m[1]))I.untap(nm)}}
   if(had||WD.size||ZSEE.size||G.nodes.some(n=>n.type==='random')){for(const l of G.links){const v=VIA.get(l);if(v&&v.v!==via(l)){wire(l,false);wire(l,true)}}}soundOuts();G.nodes.forEach(paintMany);for(const n of G.nodes)if(n.type==='time')inst.get(n.id)?.sync?.();for(const n of G.nodes)if(n.type==='math')CPS.get(n.id)?.forEach(I=>I.sync?.());zoneSync();
   /* an Index Switch that lost inputs moves its Index back to the last one */
@@ -2033,7 +2083,7 @@ ed.addEventListener('wheel',e=>{e.preventDefault();const v=V(),r=ed.getBoundingC
 function startPan(e){const x0=e.clientX,y0=e.clientY,v=V(),vx=v.x,vy=v.y;let mv=false;ed.style.cursor='grabbing';
   D={move(ev){const dx=ev.clientX-x0,dy=ev.clientY-y0;if(Math.abs(dx)+Math.abs(dy)>3)mv=true;v.x=vx+dx;v.y=vy+dy;applyView()},
     up(){ed.style.cursor='';if(mv)commit();else{SEL.clear();selL=null;paintSel();drawWires()}}}}
-/* Ctrl drag cuts every wire the line crosses. Option drag (Alt on Windows) puts a Reroute on them instead, one for all the wires that leave the same output. On a Mac a Ctrl click is also a right click, so without a drag it still opens the add menu */
+/* Ctrl drag cuts every wire the line crosses. Option drag (Alt on Windows) puts a Reroute on them instead, one for all the wires that leave the same output or end in the same input. On a Mac a Ctrl click is also a right click, so without a drag it still opens the add menu */
 let KNIFE=false;
 function startCut(e,dots){KNIFE=true;const x0=e.clientX,y0=e.clientY,btn=e.button,L=[...svg.querySelectorAll('.hit')].map(h=>{const n=clamp(Math.ceil(h.getTotalLength()/6),2,300),T=h.getTotalLength();return{id:+h.dataset.l,w:h.previousElementSibling,pts:Array.from({length:n+1},(_,i)=>{const p=h.getPointAtLength(T*i/n);return[p.x,p.y]})}}),hit=new Map(),pts=[toWorld(x0,y0)],k=document.createElementNS('http://www.w3.org/2000/svg','path');k.id='knife';svg.appendChild(k);let far=false;
   const side=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]),cross=(a,b,c,d)=>side(a,b,c)>0!==side(a,b,d)>0&&side(c,d,a)>0!==side(c,d,b)>0;
@@ -2041,8 +2091,12 @@ function startCut(e,dots){KNIFE=true;const x0=e.clientX,y0=e.clientY,btn=e.butto
       for(const l of L){if(hit.has(l.id))continue;const i=l.pts.findIndex((p,i)=>i&&cross(a,b,l.pts[i-1],p));if(i<0)continue;const c=l.pts[i-1],d=l.pts[i],u=side(c,d,a),t=u/(u-side(c,d,b));hit.set(l.id,[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]);l.w.classList.add(dots?'on':'cut')}},
     up(ev){k.remove();if(!far&&!ev.cancel){if(btn===2||MAC&&!dots)openMenu(x0,y0);return}if(ev.cancel||!hit.size){drawWires();return}
       pushUndo();const cut=G.links.filter(l=>hit.has(l.id));selL=null;
-      if(dots){const by=new Map();for(const l of cut){const k=l.from.n+'|'+l.from.s;by.has(k)?by.get(k).push(l):by.set(k,[l])}SEL.clear();
-        for(const g of by.values()){const at=i=>g.reduce((a,l)=>a+hit.get(l.id)[i],0)/g.length,n=addNode('reroute',{},at(0)-11,at(1)-8);g.forEach(rmLink);addLink(g[0].from,{n:n.id,s:'in'});for(const l of g)addLink({n:n.id,s:'out'},l.to);SEL.add(n.id)}paintSel()}
+      if(dots){const by=new Map(),into=new Map();SEL.clear();const dot=g=>{const at=i=>g.reduce((a,l)=>a+hit.get(l.id)[i],0)/g.length,n=addNode('reroute',{},at(0)-11,at(1)-8);SEL.add(n.id);g.forEach(rmLink);return n};
+        /* wires that meet in one input meet in the dot instead, in the same order, and one wire goes on from it. Sounds that Math works into one keep a dot each, or stereo would be lost */
+        for(const l of cut)if(node(l.to.n).type==='join'&&!(foldsTo(node(l.to.n))&&isSound(l.from.n,l.from.s)))into.has(l.to.n)?into.get(l.to.n).push(l):into.set(l.to.n,[l]);
+        for(const[id,g]of into){if(g.length<2){into.delete(id);continue}const at=l=>itemsOf(node(id)).findIndex(i=>'i'+i.id===l.to.s);g.sort((a,b)=>at(a)-at(b));const n=dot(g);addLink({n:n.id,s:'out'},g[0].to);g.forEach(l=>addTo(l.from,{n:n.id,s:'in'}))}
+        for(const l of cut){if(into.has(l.to.n))continue;const k=l.from.n+'|'+l.from.s;by.has(k)?by.get(k).push(l):by.set(k,[l])}
+        for(const g of by.values()){const n=dot(g);addLink(g[0].from,{n:n.id,s:'in'});for(const l of g)addLink({n:n.id,s:'out'},l.to)}paintSel()}
       else cut.forEach(rmLink);
       imgDirty=true;refresh();commit()}}}
 addEventListener('keydown',e=>{if(e.key==='Escape'&&D?.cut){e.stopPropagation();const d=D;D=null;d.up({cancel:1})}},true);
@@ -2123,7 +2177,7 @@ function rmItem(sid,id){const S=node(sid),E=node(S.pair);pushUndo();
   G.links.filter(l=>(l.from.n===S.id&&l.from.s==='v'+id)||(l.to.n===S.id&&l.to.s==='i'+id)||(E&&((l.from.n===E.id&&l.from.s==='v'+id)||(l.to.n===E.id&&l.to.s==='n'+id)))).forEach(rmLink);
   S.items=S.items.filter(i=>i.id!==id);delete S.p['i'+id];if(E){delete E.p['n'+id];if(E.all)E.all=E.all.filter(x=>x!==id);if(!E.all?.length)delete E.all}[S,E].forEach(x=>x&&(S.type==='fstart'?rebuildNode(x):rerender(x)));refresh()}
 /* can a click switch this socket between several values and one? Outputs only on the nodes that make the values */
-const canOne=(id,d,s)=>{if(d==='o'){const n=node(id);if(n?.type==='random')return!n.mute;if(n?.type==='rend')return allOf(n,s)||ZSEE.has(id)&&itemsOf(n).some(i=>'v'+i.id===s&&i.k!=='col');return n?.type==='keyboard'&&(wdAll(id,s)>0||PD.has(id+'.'+s))}const n=node(id),l=linkTo(id,s),J=l&&node(l.from.n)?.type==='join'?node(l.from.n):null;if(!l||n.mute)return false;
+const canOne=(id,d,s)=>{if(d==='o'){const n=node(id);if(n?.type==='random')return!n.mute;if(n?.type==='rend')return allOf(n,s)||ZSEE.has(id)&&itemsOf(n).some(i=>'v'+i.id===s&&i.k!=='col');return(n?.type==='keyboard'||n?.type==='roll')&&(wdAll(id,s)>0||PD.has(id+'.'+s))}const n=node(id),l=linkTo(id,s),J=l&&node(l.from.n)?.type==='join'?node(l.from.n):null;if(!l||n.mute)return false;
   if(canFold(n,s))return(J||lwp(l)>0)&&(!alt(n,s)||G.links.filter(x=>x.from.n===id).every(x=>uses(x.to.n,x.to.s,true)||usesPic(x.to.n,x.to.s)||tone(x.from.n,x.from.s)));
   return n.type==='group'&&lw(l)>0&&n.io?.ins.find(i=>'i'+i.id===s)?.mix===2};
 function toggleOne(id,d,s){const n=node(id),k=d+s;pushUndo();if(n.type==='rend'&&d==='o'){const i=+s.slice(1),S=node(n.pair);n.all=allOf(n,s)?n.all.filter(x=>x!==i):[...n.all||[],i];if(!n.all.length)delete n.all;else if(S?.p.iters>31)S.p.iters=31;if(S)rerender(S)}else if(n.type==='random'&&d==='o'){if(n.each)delete n.each;else n.each=1}else if(d==='i')setAlt(n,s,!alt(n,s));else if(n.one?.includes(k)){n.one=n.one.filter(x=>x!==k);if(!n.one.length)delete n.one}else n.one=[...n.one||[],k];refresh();zoneSoon();commit()}
@@ -2223,7 +2277,7 @@ addEventListener('keydown',e=>{
 });
 
 /* ---------- audio on/off ---------- */
-function resetTime(){VT=0;if(ctx.state!=='running')ATv=now();for(const n of G.nodes){if(n.type==='time'||n.type==='osc'||n.type==='timeline'){PERC.delete(n.id);LINEX.delete(n.id);rebuildNode(n);inst.get(n.id)?.sync?.()}if(n.type==='pstart')ZRS.set('c'+n.id,(ZRS.get('c'+n.id)||0)+1);if(n.type==='fstart'){ZRS.set(n.id,(ZRS.get(n.id)||0)+1);inst.get(n.id)?.reset?.()}}imgDirty=true;drawWires();toast('Reset')}
+function resetTime(){VT=0;if(ctx.state!=='running')ATv=now();for(const n of G.nodes){if(n.type==='time'||n.type==='osc'||n.type==='timeline'||n.type==='roll'){PERC.delete(n.id);LINEX.delete(n.id);rebuildNode(n);inst.get(n.id)?.sync?.()}if(n.type==='pstart')ZRS.set('c'+n.id,(ZRS.get('c'+n.id)||0)+1);if(n.type==='fstart'){ZRS.set(n.id,(ZRS.get(n.id)||0)+1);inst.get(n.id)?.reset?.()}}imgDirty=true;drawWires();toast('Reset')}
 async function power(){try{if(ctx.state==='running'){paused=true;await ctx.suspend();toast('Paused. Press Space to play.')}else{paused=false;await ctx.resume();toast('Playing')}}catch(e){}}
 const wake=()=>{if(!paused&&ctx.state!=='running')ctx.resume().catch(()=>{})};
 addEventListener('pointerdown',wake,true);addEventListener('keydown',wake,true);
@@ -2638,12 +2692,12 @@ mandel:()=>TB('Mandelbrot Fractal',{ins:[fi(1,'Center X',-0.6),fi(2,'Center Y',0
   [['z','F:zoom'],['q','F:zsq'],['e','F:ecol']])};
 /* ---------- automatic layout ----------
    Left to right in columns, no overlaps, as few crossings as it can find, and reroute dots only where a wire would otherwise run behind a node. */
-const UIH={camera:242,imgout:282,imgtex:48,keyboard:74,mic:48,motion:48,output:86,scope:86,text:72,ramp:116,sfile:120,timeline:246},STEPH=[20,38]; /* STEPH: the bar above a Timeline's steps, the buttons under them */
+const UIH={camera:242,imgout:282,imgtex:48,keyboard:74,mic:48,motion:48,output:86,scope:86,text:72,ramp:116,sfile:120,timeline:246};
 function rowsY(n,t){const d=DEFS[n.type]||{},grp=id=>t.nodes.find(x=>x.id===id),its=n.type==='gin'||n.type==='gout'?grp(n.g)?.io||NOIO:n.type==='group'?n.io||NOIO:n.type==='rend'||n.type==='fend'?n.items||grp(n.pair)?.items||[]:n.items||[];
   let r={};if(d.dyn)try{r=d.dyn(its,n)||{}}catch(e){}
-  const o={},i={};let y=35;const add=(m,id,h)=>{if(m)m[id]=y+h/2;y+=h},st=n.type==='timeline'&&n.p?.type==='steps';if(st)add(null,0,STEPH[0]);
+  const o={},i={};let y=35;const add=(m,id,h)=>{if(m)m[id]=y+h/2;y+=h};
   for(const x of r.outs||d.outs||[])add(o,x[0],28);if(d.virt===1||d.virt==='o')add(null,0,28);
-  if(d.ui)add(null,0,n.type==='imgtex'&&n.img?250:isWeb(n)?{image:343,sound:181,data:259}[webKind(n)]||103:n.type==='number'?t.links.some(l=>l.to.n===n.id)?n.picks?96+24*(n.picks.length>4?Math.ceil(n.picks.length/2):n.picks.length):83:0:st?STEPH[1]:UIH[n.type]||0);
+  if(d.ui)add(null,0,n.type==='imgtex'&&n.img?250:isWeb(n)?{image:343,sound:181,data:259}[webKind(n)]||103:n.type==='number'?t.links.some(l=>l.to.n===n.id)?n.picks?96+24*(n.picks.length>4?Math.ceil(n.picks.length/2):n.picks.length):83:0:n.type==='roll'?74+20*(n.items?.length||8):UIH[n.type]||0);
   for(const x of r.ins||d.ins||[])add(i,x[0],28);for(const p of r.params||d.params||[])if(shown(n,p,t.links))add(i,p.id,p.sel?30:28);
   if(n.type==='fstart')add(null,0,42);if(d.virt===1||d.virt==='i')add(null,0,28);
   return{o,i,h:y+9}}
@@ -2753,9 +2807,6 @@ const EB=(nodes,links,bg,back)=>{const[list,L,at]=byName(nodes,links),g0=ex(list
   if(back)for(const[a,s,b,q]of byName(nodes,back)[1])g.links.push({id:g.lid++,from:{n:a+1,s},to:{n:b+1,s:q}});
   return joinUp(g)};
 const EX={
-drift:()=>EB({a:{type:'number',p:{value:220,i1:277.2,i2:329.6},items:[{id:1},{id:2}],label:'Three pitches'},l:{type:'osc',p:{freq:0.4},label:'Slow wobble'},w:op('multiply',{b:4},'Wobble amount'),v:op('add',{},'Vibrato'),o:{type:'osc',p:{wave:'triangle'}},n:{type:'number',p:{dec:1},label:'The chord'},s:{type:'number',picks:[1,2,3],label:'Each note'},
-  x:{type:'osc',p:{freq:0.11}},y:{type:'osc',p:{freq:0.17}},z:{type:'osc',p:{freq:0.23}},p:op('multiply',{},'Swell 1'),q:op('multiply',{},'Swell 2'),r:op('multiply',{},'Swell 3'),out:{type:'output',p:{vol:0.3}}},`
-  a.value>v.a l.out>w.a w.value>v.b v.value>o.freq v.value>n.value o.out>s.value s.v1>p.a s.v2>q.a s.v3>r.a x.out>p.b y.out>q.b z.out>r.b p.value>out.in q.value>out.in r.value>out.in`),
 talk:()=>EB({sf:{type:'sfile',snd:'asknot'},hs:{type:'filter',p:{type:'highshelf',cutoff:1500,gain:24}},no:{type:'T:notes'},kb:{type:'keyboard',p:{oct:2,span:6},nw:620,label:'Visualize'},pi:{type:'T:piano',p:{i4:1,i6:0.06,i8:0,i11:0.15,i10:0}},out:{type:'output',p:{vol:0.3}},tx:{type:'text',txt:'Ask not\nwhat your country\ncan do for you.\nAsk what you\ncan do for\nyour country.',p:{size:0.11}},im:{type:'imgout',label:'What it says'}},`
   sf.out>hs.in hs.out>no.i1 no.o5>kb.freq no.o6>kb.gate no.o7>kb.vel kb.freq>pi.i1 kb.gate>pi.i2 kb.vel>pi.i3 pi.o9>out.in tx.color>im.color`),
 spectro:()=>EB({kb:{type:'keyboard',p:{oct:4}},pi:{type:'T:piano'},si:{type:'s2i',p:{len:6}},fz:{type:'T:hold'},bl:{type:'blur',p:{size:0.2,sizey:0}},is:{type:'i2s',p:{pos:0.95}},out:{type:'output',p:{vol:1}},be:{type:'imgout',label:'Before'},af:{type:'imgout',label:'After'}},`
@@ -2778,11 +2829,6 @@ swarm:()=>ex([
 cloth:()=>EB({m:{type:'mouse'},Z:{type:'pstart',p:{count:2400,layout:'grid',cols:60,by:0.55,spread:0.62},pair:'E'},E:{type:'pend',p:{look:'surface',max:4,drag:0.5},pair:'Z'},sp:{type:'psprings',p:{str:0.85,shape:0.15,damp:0.35}},g:{type:'ppush',p:{y:-0.9},label:'Gravity'},w:{type:'pwander',p:{str:0.25,scale:2,rate:0.5},label:'Wind'},b:op('multiply',{b:1.6}),f:{type:'pfollow',p:{speed:1.4,reach:0.14,ease:0.12},label:'Grab while the button is down'},
   pin:op('less than',{b:0.01},'Top row stays'),ch:{type:'T:checker',p:{i1:12,i2:'#ff7a45',i3:'#ffd9a0'}},img:{type:'imgout'}},`
   Z.m>sp.m sp.m>g.m g.m>w.m w.m>f.m f.m>E.m m.x>f.x m.y>f.y m.down>b.a b.value>f.str Z.row>pin.a pin.value>E.hold ch.o4>E.pic E.color>img.color`,'img'),
-eel:()=>EB({m:{type:'mouse'},Z:{type:'pstart',p:{count:66,layout:'grid',cols:3,spread:0.03},pair:'E'},E:{type:'pend',p:{look:'solid',max:3,drag:50,side:1},pair:'Z'},sp:{type:'psprings'},f:{type:'pfollow',p:{speed:0.8},label:'Head turns to the mouse'},hd:op('less than',{b:0.2},'Only the head'),hp:op('multiply',{b:3}),
-  dn:{type:'T:smooth',p:{i2:0.4}},sm:op('multiply',{b:12},'Faster while the button is down'),sa:op('add',{b:6},'Swim speed'),wv:{type:'F:wave',p:{i4:0.45}},
-  si:{type:'T:maprange',p:{i4:0.05,i5:0.026},label:'Thin tail'},hu:{type:'T:maprange',p:{i4:0.45,i5:0.8},label:'Color along the body'},hs:{type:'combcol',p:{mode:'hsv',g:0.7,b:1}},img:{type:'imgout'}},`
-  Z.m>sp.m sp.m>f.m f.m>E.m m.x>f.x m.y>f.y Z.row>hd.a hd.value>hp.a hp.value>f.str m.down>dn.i1 dn.o3>sm.a sm.value>sa.a sa.value>wv.i2 Z.row>wv.i1 wv.o5>sp.bend
-  Z.row>si.i1 si.o6>E.size Z.row>hu.i1 hu.o6>hs.r hs.color>E.color E.color>img.color`,'img'),
 curve:()=>EB({S:{type:'cstart',pair:'E'},E:{type:'cend',p:{th:0.012},pair:'S'},t:{type:'time',p:{speed:0.4}},xm:op('multiply',{b:3},'T × 3'),xa:op('add',{},'Turn over time'),xc:op('cosine'),xs:op('multiply',{b:0.4},'Width'),xo:op('add',{b:0.5},'Center X'),
   ym:op('multiply',{b:2},'T × 2'),ys:op('sine'),yh:op('multiply',{b:0.4},'Height'),yo:op('add',{b:0.5},'Center Y'),h:op('divide',{b:6.2832},'T, 0 to 1'),hs:{type:'combcol',p:{mode:'hsv',g:0.65,b:1}},mx:{type:'math',p:{type:'color',op:'mix',a:'#0b0d14'}},img:{type:'imgout'}},`
   S.t>xm.a xm.value>xa.a t.t>xa.b xa.value>xc.a xc.value>xs.a xs.value>xo.a xo.value>E.x S.t>ym.a ym.value>ys.a ys.value>yh.a yh.value>yo.a yo.value>E.y E.t>h.a h.value>hs.r hs.color>mx.b E.fac>mx.fac mx.value>img.color`,'img'),
@@ -2814,7 +2860,11 @@ dawn:()=>EB({tl:{type:'timeline',p:{len:40},items:[{id:1,name:'Loudness',lo:0,hi
   sh:{type:'T:shape',p:{i4:0.1,i8:0.08},label:'Sun'},su:{type:'math',p:{type:'color',op:'mix',b:'#ffe9a8'},label:'Sky and sun'},im:{type:'imgout'}},`
   ch.value>os.freq os.out>fi.in tl.v2>fi.cutoff fi.out>lo.a tl.v1>lo.b lo.value>rv.in rv.out>out.in
   co.y>he.a tl.v4>sb.a he.value>sb.b sb.value>sk.fac tl.v3>sh.i3 sk.color>su.a sh.o9>su.fac su.value>im.color`,'im'),
-drums:()=>{const g=EB({tl:{type:'timeline',fr:'Drums',p:{type:'steps',steps:16,bpm:80},items:[{id:1,name:'Kick',on:[0,7]},{id:2,name:'Snare',on:[4,12]},{id:3,name:'Hi-hat',on:[2,6,9]},{id:4,name:'Clap',on:[0,7,13]}],nw:440},
+round:()=>EB({hi:{type:'roll',fr:'Melody',p:{bpm:100},items:[[],[[12,2]],[[0,3],[14,1]],[[3,1],[10,2]],[[4,2],[8,2]],[[6,2]]].map(on=>({on}))},qh:{type:'quant',fr:'Melody',p:{scale:'minor pentatonic',root:'A',oct:4,range:1}},
+  lo:{type:'roll',fr:'Low notes',p:{bpm:100,steps:12},items:[[[6,2]],[],[[4,2]],[],[[8,4]],[[0,4]]].map(on=>({on}))},ql:{type:'quant',fr:'Low notes',p:{scale:'minor pentatonic',root:'A',oct:2,range:1}},
+  pi:{type:'T:piano'},re:{type:'reverb',p:{size:3,mix:0.25}},out:{type:'output'}},`
+  hi.row>qh.value qh.freq>pi.i1 hi.gate>pi.i2 lo.row>ql.value ql.freq>pi.i1 lo.gate>pi.i2 pi.o9>re.in re.out>out.in`),
+drums:()=>{const g=EB({tl:{type:'roll',fr:'Drums',p:{bpm:80},items:[[0,7],[4,12],[2,6,9],[0,7,13]].map(on=>({on:on.map(s=>[s,.5])}))},
   so:{type:'timeline',fr:'Drums',p:{len:12,play:'repeat'},items:[{id:1,name:'Kick',m:'constant',pts:[[0,1],[0.0625,0],[0.5,1]]},{id:2,name:'Snare',m:'constant',pts:[[0,1]]},{id:3,name:'Hi-hat',m:'constant',pts:[[0,1]]},{id:4,name:'Clap',m:'constant',pts:[[0,0],[0.375,1],[0.9375,0]]}],nw:440},
   hi:{...op('multiply'),fr:'Drums'},ea:{type:'number',fr:'Drums',picks:[1,2,3,4]},
   k:{type:'T:drum',fr:'Drums',p:{i1:'Kick'}},s:{type:'T:drum',fr:'Drums',p:{i1:'Snare'}},h:{type:'T:drum',fr:'Drums',p:{i1:'Hi-hat'}},c:{type:'T:drum',fr:'Drums',p:{i1:'Clap',i3:3,i4:0.94,i5:0.3}},
@@ -2823,7 +2873,7 @@ drums:()=>{const g=EB({tl:{type:'timeline',fr:'Drums',p:{type:'steps',steps:16,b
   en:{type:'env',fr:'Bass',p:{attack:0.01,decay:0.2,sustain:0.6,release:0.4}},du:{type:'T:maprange',fr:'Bass',p:{i4:0.05,i5:0}},ba:{...op('multiply'),fr:'Bass'},
   mx:{...op('add'),alt:['a'],fr:'Crunch'},lo:{...op('multiply',{b:4.32}),fr:'Crunch'},sq:{...op('less than',{b:0.0129}),fr:'Crunch'},cr:{...op('mix',{fac:0.5}),fr:'Crunch'},
   sp:{type:'scope',p:{mode:'spectrum'}},out:{type:'output',p:{vol:0.5}}},`
-  tl.v1>hi.a tl.v2>hi.a tl.v3>hi.a tl.v4>hi.a so.v1>hi.b so.v2>hi.b so.v3>hi.b so.v4>hi.b hi.value>ea.value ea.v1>k.i2 ea.v2>s.i2 ea.v3>h.i2 ea.v4>c.i2
+  tl.gate>hi.a so.v1>hi.b so.v2>hi.b so.v3>hi.b so.v4>hi.b hi.value>ea.value ea.v1>k.i2 ea.v2>s.i2 ea.v3>h.i2 ea.v4>c.i2
   tu.v1>qu.value qu.freq>no.freq no.out>bu.fm ea.v1>en.gate en.value>du.i1 bu.out>ba.a du.o6>ba.b
   k.o6>mx.a s.o6>mx.a h.o6>mx.a c.o6>mx.a ba.value>mx.a mx.value>lo.a lo.value>cr.a lo.value>sq.a sq.value>cr.b cr.value>sp.in sp.out>out.in`);
   /* the clap is one hit: the two delays that repeat it are muted */
@@ -2849,11 +2899,6 @@ julia:()=>tidyTop(ex([
 marble:()=>EB({c:{type:'coords'},t:{type:'time',p:{speed:0.08}},n:{type:'noisetex',p:{scale:2.5,detail:5}},f:op('multiply',{b:28},'How many stripes'),s:op('sine',{},'Stripes'),h:op('multiply',{b:0.5}),o:op('add',{b:0.5},'0 to 1'),
   col:{type:'ramp',stops:[{p:0,c:'#0d1b2a'},{p:0.45,c:'#2a6f77'},{p:0.75,c:'#e8d9b5'},{p:1,c:'#fffaf0'}]},w:{type:'T:warp',p:{i3:0.45}},img:{type:'imgout'}},`
   c.x>f.a f.value>s.a s.value>h.a h.value>o.a o.value>col.fac t.t>n.w col.color>w.i1 n.color>w.i2 w.o4>img.color`,'img'),
-tape:()=>EB({kb:{type:'keyboard',p:{oct:4}},pn:{type:'T:piano'},m:{type:'mouse'},slow:{type:'osc',p:{wave:'sine',freq:4},label:'Wobble'},w:{type:'T:warp'},out:{type:'output',p:{vol:0.6}},
-  c:{type:'coords'},f:op('multiply',{b:60}),s:op('sine',{},'Stripes'),cy:op('multiply',{b:12}),t:{type:'time',p:{speed:4}},ph:op('add',{},'Moving'),wy:op('sine',{},'Wave down the picture'),wh:op('multiply',{b:0.5}),wo:op('add',{b:0.5},'0 to 1'),
-  col:{type:'ramp',stops:[{p:0,c:'#120d1f'},{p:1,c:'#ff9d5c'}]},w2:{type:'T:warp'},img:{type:'imgout'}},`
-  kb.freq>pn.i1 kb.gate>pn.i2 pn.o9>w.i1 slow.out>w.i2 m.x>w.i3 w.o4>out.in
-  c.x>f.a f.value>s.a s.value>col.fac c.y>cy.a cy.value>ph.a t.t>ph.b ph.value>wy.a wy.value>wh.a wh.value>wo.a col.color>w2.i1 wo.value>w2.i2 m.x>w2.i3 w2.o4>img.color`,'img'),
 hole:()=>EB({cam:{type:'T:raycam'},Z:{type:'rstart',p:{iters:70},items:[{id:1,name:'Position',k:'col'},{id:2,name:'Direction',k:'col'},{id:3,name:'First hit',k:'col'},{id:4,name:'Second hit',k:'col'}],pair:'E'},b:{type:'T:bend'},h:{type:'T:crossing'},k:{type:'T:firsttwo'},E:{type:'rend',pair:'Z'},
   sky:{type:'T:nightsky'},look:{type:'T:skylook'},d2:{type:'T:hotdisk',label:'Second hit'},d1:{type:'T:hotdisk',label:'First hit'},m2:{type:'math',p:{type:'color',op:'mix'},label:'Second in front of sky'},m1:{type:'math',p:{type:'color',op:'mix'},label:'First in front'},gl:{type:'blur',p:{size:0.05,sizey:0.05},label:'Glow'},o:{type:'math',p:{type:'color',op:'add',fac:0.5},label:'Add glow'},img:{type:'imgout'}},`
   cam.o4>Z.i1 cam.o5>Z.i2 Z.v1>b.i1 Z.v2>b.i2 cam.o6>b.i3 Z.v1>h.i1 b.o6>h.i2 b.o7>h.i3 Z.v3>k.i1 Z.v4>k.i2 h.o6>k.i3 b.o6>E.n1 b.o7>E.n2 k.o4>E.n3 k.o5>E.n4
@@ -2872,25 +2917,16 @@ rd:()=>ex([
  ['T:movement',742,291,{i2:0.095,i3:0.219}],['math',1080,231,{type:'color',op:'add'}],['fend',1345,103,{},{pair:1}],
  ['ramp',1704,201,{},{stops:[{p:0,c:'#440154'},{p:0.125,c:'#472d7b'},{p:0.25,c:'#3b528b'},{p:0.375,c:'#2c728e'},{p:0.5,c:'#21918c'},{p:0.625,c:'#28ae80'},{p:0.75,c:'#5ec962'},{p:0.875,c:'#addc30'},{p:1,c:'#fde725'}]}],['imgout',1997,88],['imgout',1103,504]],
  [[0,'color',1,'i1'],[1,'v1',2,'color'],[2,'color',3,'color'],[0,'color',4,'i1'],[4,'o4',5,'fac'],[3,'color',5,'a'],[0,'color',5,'b'],[5,'value',6,'n1'],[6,'v1',7,'fac'],[7,'color',8,'color'],[4,'o4',9,'color']]),
-mpaint:()=>tidyTop(ex([
- ['camera',0,0],['T:locate',300,0],['T:smooth',600,-200,{i2:0.1}],['T:smooth',600,0,{i2:0.1}],['T:smooth',600,200,{i2:0.3}],['math',860,200,{op:'multiply',b:10}],['math',1120,200,{op:'minimum',b:1}],
- ['T:shape',1120,-100,{i4:0.05,i8:0.06}],['math',1380,0,{op:'multiply'}],['fstart',1380,-300,{},{items:[{id:1,name:'Paint',k:'col'}],pair:12}],['math',1640,-300,{type:'color',op:'mix',a:'#000000',fac:0.96}],['math',1900,-300,{type:'color',op:'add',b:'#ff7a3c'}],['fend',2160,-300,{},{pair:9}],
- ['math',1900,100,{type:'color',op:'mix',b:'#000000',fac:0.8}],['math',2420,-100,{type:'color',op:'maximum',fac:1}],['imgout',2680,-100],
- ['math',860,500,{op:'multiply',b:600}],['math',1120,500,{op:'add',b:150}],['osc',1380,500,{wave:'sine'}],['math',1640,500,{op:'multiply'}],['reverb',1900,500,{size:2,mix:0.35}],['output',2160,500,{vol:0.5}],['T:movement',150,0]],
- [[0,'color',22,'i1'],[22,'o4',1,'i1'],[1,'o3',2,'i1'],[1,'o4',3,'i1'],[1,'o5',4,'i1'],[4,'o3',5,'a'],[5,'value',6,'a'],[2,'o3',7,'i2'],[3,'o3',7,'i3'],[7,'o9',8,'a'],[6,'value',8,'b'],
-  [9,'v1',10,'b'],[10,'value',11,'a'],[8,'value',11,'fac'],[11,'value',12,'n1'],[0,'color',13,'a'],[13,'value',14,'a'],[12,'v1',14,'b'],[14,'value',15,'color'],
-  [3,'o3',16,'a'],[16,'value',17,'a'],[17,'value',18,'freq'],[18,'out',19,'a'],[6,'value',19,'b'],[19,'value',20,'in'],[20,'out',21,'in']],{bg:16})),
 };
-const EXLIST=[['drift','Drifting Chord','Three pitches in one Number play as a chord. Another Number takes it apart so every note swells on its own.'],
-  ['synth','Keyboard Synth','Two detuned saws and a sub through a filter envelope. Every note sends out a colored ripple.'],
+const EXLIST=[['synth','Keyboard Synth','Two detuned saws and a sub through a filter envelope. Every note sends out a colored ripple.'],
   ['talk','Talking Piano','A piano that speaks. Sound to Notes finds the loudest pitches in a recording of a voice, and the piano plays them.'],
   ['dawn','Sunrise','One Timeline runs a whole piece: a chord opens up and fades out while the sun climbs and the sky turns from night to day.'],
-  ['drums','Drum Loop','One Timeline holds the beat and another turns each drum on and off over four bars. A buzzing bass gets quieter on every kick, and everything is crunched together at the end.'],
+  ['round','Piano Round','Two Piano Rolls play one piano. The melody is 16 steps long and the low notes 12, so they line up differently every time around.'],
+  ['drums','Drum Loop','A Piano Roll holds the beat and a Timeline turns each drum on and off over four bars. A buzzing bass gets quieter on every kick, and everything is crunched together at the end.'],
   ['gen','Generative Music','One Random gives three wires a number each, and they play as a chord from a pentatonic scale, echoing over a low drone. Every note lights a glow in its own color.'],
   ['julia','Julia Morph','A Julia set that morphs as its constant circles around the origin.'],
   ['spectro','Spectrogram','A piano is turned into a picture of its pitches, blurred sideways so the notes run together, and turned back into sound.'],
   ['marble','Marble','Straight stripes warped by a noise texture turn into slowly flowing marble.'],
-  ['tape','Wobbly Piano','Play the piano and move the mouse to the right: its pitch wobbles like a worn-out tape, and the stripes wobble with it.'],
   ['rd','Reaction Diffusion','Blur and Sharpen in a Feedback Zone grow the camera picture into maze-like Turing patterns. Movement stirs them up.'],
   ['hole','Black Hole','Light bending around a black hole. Each pixel follows a ray of light, and gravity turns it a little at every step.'],
   ['pendulum','Falling Pendulum','Four arms stacked straight up tip over and swing. The tip traces a glowing line. Hold the mouse button to pull the tip.'],
@@ -2898,9 +2934,7 @@ const EXLIST=[['drift','Drifting Chord','Three pitches in one Number play as a c
   ['swarm','Swarm','Glowing dots appear near the mouse and swarm after it. Hold the mouse button to push them apart.'],
   ['curve','Lissajous Curve','A line drawn by two equations: X is a cosine, Y is a sine. It slowly turns, and its color runs along the line.'],
   ['words','Touch the Words','Words made of thousands of dots. Sweep the mouse through them and they scatter, then find their way back.'],
-  ['cloth','Cloth','A sheet of tied dots hanging in the wind. Hold the mouse button to grab it and fling it around.'],
-  ['eel','Eel','A springy body swims by bending its own muscles, and turns after the mouse. Hold the mouse button to make it dart.'],
-  ['mpaint','Motion Paint','Movement in front of the camera paints trails and plays a tone; higher movement plays higher.']];
+  ['cloth','Cloth','A sheet of tied dots hanging in the wind. Hold the mouse button to grab it and fling it around.']];
 /* project files (.pstudio): Ctrl S saves, Ctrl Shift S saves as, Ctrl O opens. Default folder: "Procedural Studio Projects", made once where the user chooses */
 const PEXT='.pstudio',PTYPES=[{description:'Procedural Studio project',accept:{'application/x-procedural-studio':[PEXT]}}],PROJ={h:null,name:null,dir:null};
 const idb=(mode,f)=>new Promise((res,rej)=>{const r=indexedDB.open('procstudio',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onerror=()=>rej(r.error);
