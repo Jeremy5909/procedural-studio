@@ -41,6 +41,7 @@ What Procedural Studio should be, as decided by its author. Check every change a
 
 ## Groups
 
+- In the long run, anything that can be coded can be made here with nodes. When something can't be, add the general ability that is missing.
 - Build bigger things as groups that can be opened and changed. A plain node is fine when a group gains nothing.
 - The inside should be easy to follow: left to right, about five named steps, on one screen. Put a frame around a part that has a name.
 - A part used once is a frame, so there are few layers to open. Use a group inside a group only when the part is used several times or is in the Add menu. Big examples are an exception: Black Hole, Falling Pendulum, Ink and Talking Piano keep a few groups that are used once, because they make a large patch readable.

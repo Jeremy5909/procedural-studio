@@ -58,7 +58,7 @@ Loops are drawn as a Start node and an End node with whatever you want repeated 
 
 | Zone | What it does |
 |---|---|
-| **Repeat Zone** | Runs its nodes up to 256 times and hands values from one pass to the next. Works on numbers, colors and sound. |
+| **Repeat Zone** | Runs its nodes up to 256 times and hands values from one pass to the next. Works on numbers, colors and sound. Pixels can look at each other between passes. |
 | **Feedback Zone** | Feeds each step into the next one, for trails, echoes and patterns that grow. A step is one frame for images and a few milliseconds for sound. |
 | **Particles Zone** | Runs its nodes for every dot, up to 50,000 of them. |
 | **Curve Zone** | Runs its nodes for every point along a line, so you can draw a curve from its equations. |
@@ -105,13 +105,13 @@ Open the menu at the top right to load any of these. The [examples page](https:/
 |---|---|
 | Keyboard Synth | Two detuned saws and a sub play through a filter. Every note sends out a colored ripple. |
 | Talking Piano | A piano speaks a line from a 1961 speech using only its own notes. Read the words on screen as you listen. |
+| Vocoder | A voice shapes a synth, so its chords seem to talk. Use the recording or your own microphone. |
 | Generative Music | Three random notes at a time play as a chord over a low drone, each with a glow in its own color. |
 | Sunrise | One Timeline opens up a chord and fades it out while the sun climbs and the sky turns to day. |
 | Piano Round | Two Piano Rolls of different lengths play one piano, so the melody and the low notes line up differently every time around. |
 | Drum Loop | Four drums in a Piano Roll, a Timeline that brings them in and out, and a buzzing bass that ducks under the kick. |
 | Spectrogram | A piano is turned into a picture, blurred sideways, and turned back into sound. |
 | Hand Theremin | An AI model finds your hands on camera. Each hand plays a note and glows. |
-| Background Swap | An AI model cuts you out of the camera picture and puts moving clouds behind you. |
 
 **Images**
 
@@ -120,6 +120,8 @@ Open the menu at the top right to load any of these. The [examples page](https:/
 | Marble | Noise warps straight stripes into slowly flowing marble. |
 | Julia Morph | A Julia fractal, worked out with Math nodes in a Repeat Zone, slowly changes shape. |
 | Lissajous Curve | A sine and a cosine draw a turning line. |
+| Background Swap | An AI model cuts you out of the camera picture and puts moving clouds behind you. |
+| Melting Clouds | Glowing clouds melt into long streaks as Pixel Sort lines up their pixels from dark to bright. |
 | Reaction Diffusion | Blur and Sharpen in a loop grow the camera picture into maze-like patterns. |
 | Black Hole | Light bends around a black hole with a ring of glowing gas. |
 | Falling Pendulum | Four stacked arms tip over and swing, and the tip traces a glowing line. |

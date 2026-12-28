@@ -288,6 +288,11 @@ fl(e) = {e,k:'flt'}, co(e) = {e,k:'col'}
 - **Blur** and **Sharpen** need neighbor samples. Their Color input is rendered first into a cache texture (its own compiled program, `cc = {n,s}`), then a horizontal pass (`cc.bh`), then a vertical pass (`cc.bv`), each into a texture of its own:
   - The number of taps per side is `clamp(ceil(|size| / uPx), 1, h)`, sampled in pairs around the center with weight `exp(-2·o²)` (o = 0…1), or 1 for box.
   - Blur: h = 64, with a size for each direction (`size` across, `sizey` up and down). Sharpen: h = 12, Gaussian, then `clamp(o + (o − blur) * amount)`.
+- **Sort** (`cc.ps`, `sortPic`) draws its Color input into a cache. Alpha holds the value to sort by, `(1 + 254·value) / 255` with the value held to 0–1, or 0 for a pixel whose Mask is below 0.5. With nothing wired into Sort by, the value is the brightness of Color. A stretch is a run of pixels with alpha above 0 in one row or column, and each stretch is sorted on its own. Alpha is read at the middle of one pixel, never between two:
+  - Every pixel gets a 32-bit number, held in the four bytes of an RGBA8 texture: the start of its stretch (10 bits), its value (12) and its own place (10). Pixels outside the mask have all value bits set and never move.
+  - The start comes from counting back in five passes that look 1, 4, 16, 64 and 256 pixels away.
+  - A bitonic sort puts each row in order by that number, so stretches stay where they are. Every comparison leaves the smaller number on the left, so places past the end of the row can count as infinitely large and the size need not be a power of two. Three of its steps run in one pass: 55 steps for 1024 pixels take 19 passes.
+  - A last pass fetches each color from its old place. Pictures over 1024 are sorted in blocks of pixels, and the blocks keep their detail.
 - Cache textures are sized to the target being drawn. `prepC` renders the cache passes recursively before each draw. A size not used for 3 frames is freed, so resizing the window does not pile them up.
 - Each cache is drawn once per pass (`PASS`), however many nodes read it. Without this, a Sharpen draws everything before it twice, and a chain of them doubles at every step.
 - **Wide blurs run on a smaller picture** (`blurLevel`, `shrink`): when Size is one number for the whole picture and covers 12 pixels or more (for Blur, the smaller of its two sizes), the source is halved until it covers 6 to 12, and both passes run at that size. The result is within 5/255 of the full-size one away from the borders. A Size that varies over the picture stays at full size.
@@ -320,6 +325,15 @@ fl(e) = {e,k:'flt'}, co(e) = {e,k:'col'}
   The memo is cleared and restored around the body so that body nodes are emitted inside the loop.
 - The **zone body** (drawn as a dashed rounded rectangle around the nodes between start and end, 18 px padding) is every node that depends on the start and feeds the end.
 - Adding a value: drag a wire onto the dashed virtual socket of either node. Items can be renamed (double-click the socket label) and removed (×).
+
+**When pixels look at each other, the zone is drawn in passes.** In a shader loop every pixel runs all repeats alone, so a Sample of a carried value could only give the pixel its own.
+
+- **When** (`passes`): a Sample, Blur or Sharpen in the body gets its Color from a carried value, a Sort uses one in any input, or another zone inside this one is drawn in passes and depends on it. Everything else stays a shader loop. There is no setting for it. It needs float textures.
+- **How** (`buildPass`, `runPass`): each value has two full float textures. One program draws the first values, one draws a repeat, and the textures trade places after every pass. Inside a pass, Repeat Start gives the texture from the pass before (`uR<id>_<item>`) and Iteration as a uniform (`uRi<id>`). The end is an ordinary cache texture, `rp<end>`.
+- **Several repeats in one pass** (`cc.many`): when the body needs no copies of its own and is short, two or three repeats are written into one program. Reading a carried value then works out the repeat before it on the spot, at the place being looked at. Time goes mostly into writing full float pictures, so fewer passes are quicker: a sort of 55 repeats takes 23 ms instead of 49 at 1024 × 1024 on an M1.
+- **Resolution** (`res`, 16 to 2048, default 2048, wireable) is the size of the pictures the passes work on, and never larger than the picture being drawn. Pixel Size inside the zone follows it. The row is shown only while the zone is drawn in passes, because it does nothing otherwise. A sort at 1024 takes 29 ms instead of 105 for a 2048 picture on an M1.
+- **Iterations** and Resolution from a wire: the number is worked out by the graphics card and read back, and remembered until something in it changes. When Iterations differs from pixel to pixel, 256 passes run and each pixel stops at its own.
+- **Copies inside the zone** (`passDeps`, `passTag`): a copy that depends on a carried value is drawn again on every pass, the others once. Copies made inside a zone have `R<start>` in their key.
 
 **On sound.** A shader loop cannot run sound nodes, so the zone is unrolled: every node in the body gets one audio instance per repeat. The user still sees and edits one node.
 
@@ -387,7 +401,7 @@ A group's input has the shape of what it feeds inside. When several values go in
 - **Unused places:** a chord has room for more values than it holds. An unused place carries `NIL` (−1e-30): so close to zero that every node treats it as zero, and an Oscillator plays it as silence. Repeat End, a Keyboard and a note that is over all send it. Math and Quantize look for exactly this value and pass it on, so adding 50 to a chord does not turn the unused places into 50 Hz notes. A real 0 is still a value like any other.
 - **How many (`widths`):** worked out on every `refresh` and on loading, before nodes are built. `WD` holds the count for each output, 0 for a single value. It follows wires through joins, dots, groups, switches, Number and Feedback Zones until nothing changes. An output of a node that works once per value carries as many as its widest input.
 - **Once per value (`EACH`):** Oscillator, Noise, Filter, Delay, Envelope, Math, Quantize, Sound File, Web Request (as a sound), Index Switch, Random, Timeline. Math, Envelope, Sound File, Web Request and Random have a `many` build, one worklet that handles all channels. Filter and Delay work on all channels natively unless one of their settings carries several values. Everything else goes through `eachInst`: one instance per channel, split from the inputs and merged at the output. Panner runs once per Pan value and mixes to stereo. String reads all of its settings but Release and Pedal per note.
-- **Everything else on the sound side** gets one signal (`via`): a sound arrives as all channels but 0 mixed together (`mixOut`), a number as channel 0, the newest. Speakers, Reverb, Oscilloscope and Sound to Spectrogram take the mix. So do the groups Level, Distortion and Echo, whose Audio input has `mix`, because they should hear a chord as one sound. `mix:2` means a click can switch that off (Level and Distortion).
+- **Everything else on the sound side** gets one signal (`via`): a sound arrives as all channels but 0 mixed together (`mixOut`), a number as channel 0, the newest. Speakers, Reverb, Oscilloscope and Sound to Spectrogram take the mix. So do the groups Level, Distortion, Echo, Chorus and Compressor, whose Audio input has `mix`, because they should hear a chord as one sound. `mix:2` means a click can switch that off (Level, Distortion, Chorus and Compressor). A group input with `as` uses another input of the group while nothing is wired in. For sound, `asWires` joins the two gains.
 - **One sound added to many:** when Math adds, subtracts or mixes a single sound with several, the several are mixed first, or the single one would be heard once for each of them.
 - **Rebuilding:** each instance keeps `wsig` (`manySig`), a signature of what its wires carry. `refresh` rebuilds nodes whose signature changed, and reconnects wires whose `via` changed. Patches without several values are built exactly as before.
 - **Nodes copied by a Repeat Zone** take one value per input; the repeats are what makes them many. Math with A as a bar works inside a zone too, also with a diamond from outside.
@@ -910,9 +924,11 @@ They are in [RULES.md](RULES.md).
 - Kaleidoscope, Transform, Mirror and Mandelbrot produce stable images.
 - An LFO wired into a Number shows a moving value.
 - The Mouse into a Number shows 0.5 at the center.
-- All examples load with no console errors. Node counts after loading, dots, frames and group insides included: synth 95, talk 109, dawn 85, round 33, drums 458, gen 112, julia 53, spectro 48, marble 76, rd 24, hole 339, pendulum 734, ink 492, swarm 120, curve 18, words 11, cloth 28.
+- All examples load with no console errors. Node counts after loading, dots, frames and group insides included: talk 109, vocoder 77, spectro 49, swarm 121, cloth 29, curve 19, words 11, synth 97, dawn 85, round 35, drums 464, gen 114, hands 105, swap 30, julia 56, marble 75, melt 5, hole 342, pendulum 726, ink 489, rd 24.
 - In every example and group: no overlapping nodes, no wire running right to left.
 - A Repeat Zone of 4 with Oscillator (220 · (Iteration + 1)) × 0.1 added onto a carried value plays 220, 440, 660 and 880 Hz at 0.1 each; Iterations 2 leaves the first two. In the Talking Piano, a speech recognizer hears "what your country can do for you".
+- A Repeat Zone of 8 that moves a picture 1/64 to the side each time gives exactly the picture moved by 1/8, also as a zone of 4 inside a zone of 2. Blur in a zone of 3 gives exactly three Blurs in a row.
+- Sort puts a ramp of X in reverse when sorted by 1 − X (largest error 0.5 of 255), and leaves it alone with Mask at 0.
 - Opening all examples twice does not raise the number of zone textures held.
 - Count reaches 5 after 5 gate pulses in both sound and images; every Math operation gives the same result in both.
 - Two sounds panned hard left and right into Math on Mix at 50% come out at half level, each still on its own side.
@@ -934,7 +950,7 @@ Categories in order, with header colors: Input `#b4553e`, Signal `#2b8790`, Text
 - **Number** — node `number`. "A number to set. Extra inputs put several numbers together in a diamond. With something wired in, it shows every value and a short history. Click a value to give it its own output." _(search words: number value constant float integer display show readout monitor viewer debug inspect graph separate split unpack diamond list chord)_
 - **Color** — node `icolor`. "A constant color from a picker." _(search words: rgb constant picker swatch)_
 - **Time** — node `time`. "Seconds since start." _(search words: animate seconds clock frame)_
-- **Coordinates** — node `coords`. "Where each pixel is: X, Y, distance to the center and angle around it." _(search words: uv texture coordinate position xy angle polar)_
+- **Coordinates** — node `coords`. "Where each pixel is: X, Y, distance to the center and angle around it, and how large a pixel is." _(search words: uv texture coordinate position xy angle polar)_
 - **Keyboard** — node `keyboard`. "An on-screen piano you play with the mouse or your computer keyboard. Notes wired in light up their keys and are passed on. It can play several notes at once." _(search words: keyboard piano keys midi notes play gate pitch instrument)_
 - **Camera** — node `camera`. "The live camera picture." _(search words: camera webcam video vision sight eye live)_
 - **Microphone** — node `mic`. "The live sound from the microphone." _(search words: microphone mic audio input hearing ear voice record live)_
@@ -1003,11 +1019,15 @@ Categories in order, with header colors: Input `#b4553e`, Signal `#2b8790`, Text
 ### Effects
 - **Blur** — node `blur`. "Softens a color by averaging it with its surroundings, with Gaussian or even (Box) weighting." _(search words: blur soft smooth gaussian defocus glow bokeh)_
 - **Sharpen** — node `sharpen`. "Brings out edges and fine detail in a color by pushing it away from its blurred surroundings." _(search words: sharpen crisp detail unsharp mask edges enhance)_
+- **Sort** — node `sort`. "Sorts the pixels of each row or column by a value from 0 to 1. Without a Sort by, it sorts by brightness. Pixels where Mask is below 0.5 stay where they are." _(search words: sort order arrange line up pixels hue value brightness rows columns)_
+- **Pixel Sort** — group template `pixsort`. "Sorts neighboring pixels from dark to bright. Only pixels with a brightness between Min and Max move." _(search words: glitch streaks smear melt databend order brightness)_
 - **Emboss** — group template `emboss`. "Lights a picture as if it had bumps. Without a Height, its own brightness is the height." _(search words: emboss bump relief light lighting shade shadow height map 3d gloss shiny)_
 - **Filter** — node `filter`. "Shapes a sound: lowpass, highpass, bandpass, notch and more." _(search words: lowpass highpass bandpass notch lpf hpf bpf vcf eq)_
 - **Delay** — node `delayline`. "Plays its input back after a set time." _(search words: delay line time shift later wait)_
 - **Echo** — group template `delay`. "Repeats its input with fading echoes." _(search words: echo delay feedback repeat)_
 - **Reverb** — node `reverb`. "Room and hall ambience." _(search words: room hall space ambience)_
+- **Chorus** — group template `chorus`. "Adds three slightly delayed copies that drift in and out of tune, spread from left to right." _(search words: chorus ensemble voices detune wide thick flanger double)_
+- **Compressor** — group template `compressor`. "Turns a sound down while it is louder than Threshold. A sound in Sidechain is measured in its place." _(search words: compressor limiter dynamics loudness sidechain ducking pump)_
 - **Distortion** — group template `dist`. "Soft clip, hard clip, wavefold or tube saturation." _(search words: overdrive saturation drive fuzz clip wavefolder fold tube)_
 - **Panner** — node `pan`. "Places a sound left or right." _(search words: stereo pan left right)_
 
@@ -1524,11 +1544,11 @@ c=>({color:co(c.u('color'))})
 
 ### `coords` — Coordinates  (category: Input, width 200px)
 - Flags: GLSL
-- Outputs: `x` X (flt), `y` Y (flt), `d` Distance to center (flt), `a` Angle (flt)
-- Menu description: Where each pixel is: X, Y, distance to the center and angle around it.
+- Outputs: `x` X (flt), `y` Y (flt), `d` Distance to center (flt), `a` Angle (flt), `px` Pixel Size (flt: 1 ÷ the size of the picture being drawn, so X + Pixel Size is the next pixel)
+- Menu description: Where each pixel is: X, Y, distance to the center and angle around it, and how large a pixel is.
 - GLSL source:
 ```js
-()=>({x:fl('uv.x'),y:fl('uv.y'),d:fl('length(uv-.5)'),a:fl('fract(atan(uv.y-.5,uv.x-.5)/6.2831853+1.)')})
+()=>({px:fl('uPx'),x:fl('uv.x'),y:fl('uv.y'),d:fl('length(uv-.5)'),a:fl('fract(atan(uv.y-.5,uv.x-.5)/6.2831853+1.)')})
 ```
 
 ### `time` — Time  (category: Input, width 200px)
@@ -1606,6 +1626,17 @@ glsl(c){const r=c.v('v4',`vor(vec3(uv*${c.in('scale','flt')},${c.in('w','flt')})
 ```js
 ()=>({})
 ```
+
+### `sort` — Sort  (category: Effects, width 200px)
+- Flags: GLSL
+- Inputs: `by` Sort by (flt, 0 … 1; brightness of Color when nothing is wired)
+- Outputs: `color` Color (col)
+- Params:
+  - `dir` Direction: menu [right, left, up, down], default right. The high end of each stretch
+  - `mask` Mask: 0 … 1, default 1, wireable (flt). Pixels below 0.5 stay, and split a row into stretches
+  - `color` Color: color (default #ffffff), wireable
+- Menu description: Sorts the pixels of each row or column by a value from 0 to 1. Without a Sort by, it sorts by brightness. Pixels where Mask is below 0.5 stay where they are.
+- GLSL source: none of its own. See Sort in 7.2.
 
 ### `sampleat` — Sample  (category: Transform, width 200px)
 - Flags: GLSL; perception (pins {"color":"img"}, size 64, every 33 ms, only when n=>n.p.mode==='average')
@@ -1688,6 +1719,7 @@ math:{name:'Math',cat:'Math',outs:[],params:[],rr:'type',dyn:(_,n)=>mathIO(n),si
 - Outputs: `i` Iteration (flt)
 - Params:
   - `iters` Iterations: 1 … 256 (31 while an output is a diamond), default 32 [integer], wireable (flt)
+  - `res` Resolution: 16 … 2048, default 2048 [integer, log], wireable (flt), shown only while the zone is drawn in passes (7.3)
 - Menu description: Runs the nodes between Repeat Start and Repeat End many times, carrying values around the loop.
 - GLSL source:
 ```js
@@ -1695,7 +1727,7 @@ c=>{const o={i:fl(zoned(c.n)?c.rep():'0.')};itemsOf(c.n).forEach(it=>{const k=KK
 ```
 - Dynamic sockets source:
 ```js
-(its,n)=>({params:[F('iters','Iterations',1,sendsAll(node(n?.pair))?31:256,32,{int:1,u:'int'}),...its.map(it=>itemP('i',it))],outs:[...its.map(it=>['v'+it.id,it.name,it.k||'flt']),['i','Iteration','flt']]})
+(its,n)=>({params:[F('iters','Iterations',1,sendsAll(node(n?.pair))?31:256,32,{int:1,u:'int'}),F('res','Resolution',16,2048,2048,{int:1,u:'int',log:1,when:(v,w,n)=>{PASSES.clear();return!!n&&passes(n)}}),...its.map(it=>itemP('i',it))],outs:[...its.map(it=>['v'+it.id,it.name,it.k||'flt']),['i','Iteration','flt']]})
 ```
 
 ### `rend` — Repeat End  (category: Utilities, width 210px)
@@ -3087,6 +3119,27 @@ warpsnd:()=>TB('Warp',{ins:[{id:1,name:'Input',k:'sig',snd:1},si(2,'Warp by'),fr
 - #18 `reroute`
 - Links: #12.out→#11.time, #4.v1→#6.a, #13.out→#6.b, #15.out→#7.a, #6.value→#7.b, #7.value→#11.in, #11.out→#5.n1, #4.v1→#8.a, #14.out→#8.b, #8.value→#9.a, #18.out→#9.b, #9.value→#10.a, #16.out→#10.b, #10.value→OUT.o5, IN.i2→#12.in, IN.i3→#13.in, IN.i1→#14.in, #14.out→#15.in, #15.out→#16.in, IN.i4→#17.in, #17.out→#18.in
 
+### `chorus` — Chorus
+One Delay makes three copies, because its Time gets a diamond of three slowly moving values. The Panner places them left, center and right and joins them.
+
+```js
+chorus:()=>TB('Chorus',{ins:[mx(1,'Audio',2),fr(2,'Rate',0.6,0.01,10,{log:1,u:'Hz'}),fr(3,'Depth',0.003,0,0.015,{curve:2,u:'s'}),fr(4,'Mix',0.5,0,1,{u:'%'})],outs:[si(5,'Audio')]},{
+  v:{type:'number',p:{value:0.73,i1:1,i2:1.31},items:[{id:1},{id:2}],label:'Speed of each copy'},r:op('multiply',{},'× Rate'),l:{type:'group'},d:{type:'delayline',label:'Three copies'},w:{type:'number',p:{value:-0.8,i1:0,i2:0.8},items:[{id:1},{id:2}],label:'Place of each copy'},p:{type:'pan'},m:op('mix',{},'Dry to wet')},`
+  v.value>r.a I.i2>r.b r.value>l.i2 I.i3>l.i3 I.i1>d.in l.o5>d.time d.out>p.in w.value>p.pan I.i1>m.a p.out>m.b I.i4>m.fac m.value>O.o5`,[['l','lfo',{i4:0.02}]]),
+```
+
+### `compressor` — Compressor
+Gain = max(Level ÷ Threshold, 1) ^ (1 ÷ Ratio − 1). Sidechain is the sound that Level measures. With nothing wired in, that is Audio itself (`as:1`). A kick in Sidechain ducks the Audio.
+
+```js
+turndown:()=>TB('Turn Down',{ins:[fr(1,'Level',0,0,1),fr(2,'Threshold',0.1,0.001,1,{log:1}),fr(3,'Ratio',4,1,20,{log:1,u:'x'})],outs:[fo(4,'Gain')]},{
+  o:op('divide',{},'÷ Threshold'),x:op('maximum',{b:1},'Only above it'),r:op('divide',{a:1},'1 ÷ Ratio'),e:op('subtract',{b:1}),g:op('power',{},'Gain')},`
+  I.i1>o.a I.i2>o.b o.value>x.a I.i3>r.b r.value>e.a x.value>g.a e.value>g.b g.value>O.o4`),
+compressor:()=>TB('Compressor',{ins:[mx(1,'Audio',2),{...mx(6,'Sidechain',2),as:1},fr(2,'Threshold',0.1,0.001,1,{log:1}),fr(3,'Ratio',4,1,20,{log:1,u:'x'}),fr(4,'Smoothing',0.05,0.005,2,{log:1,u:'s'}),fr(5,'Level',1,0,4,{curve:2})],outs:[si(7,'Audio')]},{
+  l:{type:'group'},t:{type:'group'},m:op('multiply',{},'Audio × Gain'),v:op('multiply',{},'× Level')},`
+  I.i6>l.i1 I.i4>l.i2 l.o3>t.i1 I.i2>t.i2 I.i3>t.i3 I.i1>m.a t.o4>m.b m.value>v.a I.i5>v.b v.value>O.o7`,[['l','level'],['t','F:turndown']]),
+```
+
 ### `analyzer` — Audio Analyzer
 - Inputs: i1 `sig` Audio; i2 `flt` Gain = 4 (0…50, curve 2)
 - Outputs: o3 `flt` Bass; o4 `flt` Mid; o5 `flt` High; o6 `flt` Loudness
@@ -3392,6 +3445,16 @@ Written with `TB`:
 emboss:()=>TB('Emboss',{ins:[ci(1,'Color','#808080'),{id:5,name:'Height',k:'flt',as:1},fr(6,'Direction',135,-360,360,{u:'°'}),fr(2,'Depth',0.1,0,1,{curve:3}),fr(3,'Shine',0.2,0,2)],outs:[co_(4,'Color')]},{
   g:{type:'group'},l:{type:'group'},d:op('multiply',{},'× Depth'),s:{type:'group'}},`
   I.i5>g.i1 g.o5>l.i1 g.o6>l.i2 I.i6>l.i3 l.o4>d.a I.i2>d.b I.i1>s.i1 d.value>s.i2 I.i3>s.i3 s.o4>O.o4`,[['g','change',{i3:'Picture'}],['l','F:facing'],['s','F:shade']]),
+```
+
+### `pixsort` — Pixel Sort
+Sort with a mask: a pixel is sorted when it is neither darker than Min nor brighter than Max.
+
+Written with `TB`:
+```js
+pixsort:()=>TB('Pixel Sort',{ins:[mi(1,'Direction','right'),fr(2,'Min',0.25,0,1),fr(3,'Max',0.8,0,1),ci(4,'Color','#ffffff')],outs:[co_(5,'Color')]},{
+  d:op('less than',{},'Too dark'),b:op('greater than',{},'Too bright'),e:op('add',{},'Either one'),m:op('subtract',{a:1},'The rest'),s:{type:'sort'}},`
+  I.i4>d.a I.i2>d.b I.i4>b.a I.i3>b.b d.value>e.a b.value>e.b e.value>m.b I.i1>s.dir m.value>s.mask I.i4>s.color s.color>O.o5`),
 ```
 
 ### `facing` — Facing the Light
@@ -3784,6 +3847,19 @@ The top level of each example. Positions are left out because the automatic layo
 - #93 `reroute`
 - Links: #1.freq→#2.freq, #1.freq→#3.freq, #1.freq→#4.a, #4.value→#5.freq, #2.out→#6.a, #3.out→#6.b, #5.out→#7.a, #89.out→#8.a, #7.value→#8.b, #1.gate→#9.gate, #9.value→#10.a, #10.value→#11.a, #8.value→#12.in, #11.value→#12.cutoff, #12.out→#13.a, #90.out→#13.b, #13.value→#14.i1, #14.o5→#15.in, #15.out→#16.in, #16.out→#17.in, #9.value→#19.a, #19.value→#20.a, #18.d→#21.a, #20.value→#21.b, #21.value→#22.a, #22.value→#23.a, #23.value→#24.b, #24.value→#25.a, #9.value→#26.a, #91.out→#25.b, #1.note→#27.a, #27.value→#28.a, #92.out→#29.r, #25.value→#29.b, #30.v1→#31.i1, #31.o6→#32.b, #93.out→#33.a, #29.color→#33.b, #33.value→#34.n1, #34.v1→#35.color, #6.value→#89.in, #9.value→#90.in, #26.value→#91.in, #28.value→#92.in, #32.value→#93.in
 
+### `vocoder` — Vocoder
+"A voice shapes a synth, so its chords seem to talk. Both are split into bands of pitch, and each band of the synth is as loud as the same band of the voice."
+
+A Repeat Zone runs once per band, 18 times. Each time it filters the voice and the synth around one pitch, multiplies the synth by the Level of the voice, adds that to the sound so far and moves on to a pitch 1.25 times higher. The bit of noise in the synth gives s and t something to sound with.
+
+```js
+vocoder:()=>EB({sf:{type:'sfile',fr:'Voice',snd:'asknot'},mi:{type:'mic',fr:'Voice'},vo:{...MSW(0,0,['Recording','Microphone']),fr:'Voice'},
+  ch:{type:'roll',fr:'Synth',p:{bpm:30,steps:4,spb:1},items:[[],[[3,1]],[[1,1]],[[0,1],[2,1]],[[3,1]],[[0,1],[1,1],[2,1]],[[3,1]],[[0,1],[1,1]],[[2,1],[3,1]],[[1,1]],[[0,1]],[],[[2,1]],[[3,1]],[[0,1]]].map(on=>({on}))},qu:{type:'quant',fr:'Synth',p:{scale:'minor',root:'A',oct:2,range:2}},os:{type:'osc',fr:'Synth',p:{wave:'sawtooth'}},no:{type:'noise',fr:'Synth',p:{level:0.1}},sy:{...op('add'),fr:'Synth',alt:['a']},
+  S:{type:'rstart',fr:'Bands',p:{iters:18,i2:120},items:zi(['Sound'],['Pitch']),pair:'E'},E:{type:'rend',fr:'Bands',pair:'S'},fv:{type:'filter',fr:'Bands',p:{type:'bandpass',q:6},label:'Voice band'},le:{type:'T:level',fr:'Bands',p:{i2:0.02}},fs:{type:'filter',fr:'Bands',p:{type:'bandpass',q:6},label:'Synth band'},mu:{...op('multiply',{},'Shape synth'),fr:'Bands'},ad:{...op('add'),fr:'Bands'},nx:{...op('multiply',{b:1.25},'Next pitch'),fr:'Bands'},
+  ho:{type:'T:chorus'},co:{type:'T:compressor',p:{i5:3}},out:{type:'output'}},`
+  sf.out>vo.i1 mi.out>vo.i2 ch.row>qu.value qu.freq>os.freq os.out>sy.a no.out>sy.b vo.out>fv.in S.v2>fv.cutoff fv.out>le.i1 sy.value>fs.in S.v2>fs.cutoff fs.out>mu.a le.o3>mu.b S.v1>ad.a mu.value>ad.b ad.value>E.n1 S.v2>nx.a nx.value>E.n2 E.v1>ho.i1 ho.o5>co.i1 co.o7>out.in`),
+```
+
 ### `dawn` — Sunrise
 "One Timeline runs a whole piece: a chord opens up and fades out while the sun climbs and the sky turns from night to day." The app opens with it when nothing is saved.
 
@@ -3939,6 +4015,14 @@ Written with `EB` (Appendix F):
 marble:()=>EB({c:{type:'coords'},t:{type:'time',p:{speed:0.08}},n:{type:'noisetex',p:{scale:2.5,detail:5}},f:op('multiply',{b:28},'How many stripes'),s:op('sine',{},'Stripes'),h:op('multiply',{b:0.5}),o:op('add',{b:0.5},'0 to 1'),
   col:{type:'ramp',stops:[{p:0,c:'#0d1b2a'},{p:0.45,c:'#2a6f77'},{p:0.75,c:'#e8d9b5'},{p:1,c:'#fffaf0'}]},w:{type:'T:warp',p:{i3:0.45}},img:{type:'imgout'}},`
   c.x>f.a f.value>s.a s.value>h.a h.value>o.a o.value>col.fac t.t>n.w col.color>w.i1 n.color>w.i2 w.o4>img.color`,'img'),
+```
+
+### `melt` — Melting Clouds
+"Glowing clouds that melt into long streaks. Pixel Sort lines up the pixels of every column from dark to bright."
+
+```js
+melt:()=>EB({t:{type:'time',p:{speed:0.05}},n:{type:'noisetex',p:{scale:3,detail:4}},r:{type:'ramp',stops:[{p:0,c:'#0b0a24'},{p:0.35,c:'#3a1c71'},{p:0.5,c:'#d7385e'},{p:0.62,c:'#ff8c42'},{p:0.75,c:'#ffe29a'},{p:1,c:'#7fd8ff'}]},p:{type:'T:pixsort',p:{i1:'down',i2:0.2,i3:0.75}},img:{type:'imgout'}},`
+  t.t>n.w n.fac>r.fac r.color>p.i4 p.o5>img.color`,'img'),
 ```
 
 ### `rd` — Reaction Diffusion
@@ -4463,7 +4547,7 @@ const toT=(p,v)=>{
 
 const P=(id,label,min,max,v,o={})=>({id,label,min,max,v,...o});
 const S=(id,label,opts,v)=>({id,label,opts,v,sel:true});
-const LBL={on:'On',off:'Off',last:'Last',all:'All',linear:'Linear',ease:'Ease',constant:'Constant',guitar:'Guitar body',piano:'Piano wire',value:'Value',color:'Color',rgb:'RGB',hsv:'HSV',sine:'Sine',square:'Square',sawtooth:'Saw',triangle:'Triangle',white:'White',pink:'Pink',brown:'Brown',lowpass:'Lowpass',highpass:'Highpass',bandpass:'Bandpass',notch:'Notch',peaking:'Peaking EQ',lowshelf:'Low shelf',highshelf:'High shelf',allpass:'Allpass',soft:'Soft clip',hard:'Hard clip',fold:'Wavefold',tube:'Tube',waveform:'Waveform',spectrum:'Spectrum',motion:'Motion',brightness:'Brightness',gaussian:'Gaussian',box:'Box',screen:'Screen','256':'256 px','512':'512 px','1024':'1024 px',repeat:'Repeat',extend:'Extend',clip:'Clip',unit:'0 to 1',signed:'-1 to 1',byte:'0 to 255',imagenet:'ImageNet',stretch:'Stretch'};
+const LBL={on:'On',off:'Off',last:'Last',all:'All',linear:'Linear',ease:'Ease',constant:'Constant',guitar:'Guitar body',piano:'Piano wire',value:'Value',color:'Color',rgb:'RGB',hsv:'HSV',sine:'Sine',square:'Square',sawtooth:'Saw',triangle:'Triangle',white:'White',pink:'Pink',brown:'Brown',lowpass:'Lowpass',highpass:'Highpass',bandpass:'Bandpass',notch:'Notch',peaking:'Peaking EQ',lowshelf:'Low shelf',highshelf:'High shelf',allpass:'Allpass',soft:'Soft clip',hard:'Hard clip',fold:'Wavefold',tube:'Tube',waveform:'Waveform',spectrum:'Spectrum',motion:'Motion',brightness:'Brightness',gaussian:'Gaussian',box:'Box',screen:'Screen','256':'256 px','512':'512 px','1024':'1024 px',repeat:'Repeat',extend:'Extend',clip:'Clip',unit:'0 to 1',signed:'-1 to 1',byte:'0 to 255',imagenet:'ImageNet',stretch:'Stretch',right:'Right',left:'Left',up:'Up',down:'Down'};
 
 /* ---------- helpers for sound ---------- */
 const noiseBufs={};
@@ -4672,6 +4756,9 @@ function timeRun(n,buf,sz,st,put,R){const I=inst.get(n.id);if(!I?.at)return;if(s
 ### Group sockets shared between levels
 ```js
 const SH=new Map(),sh=(gid,s,id)=>{const k=gid+s+id;let g=SH.get(k);if(!g){g=ctx.createGain();SH.set(k,g)}return g};
+/* a group input with `as` uses another input while nothing is wired in. For sound the two are joined here */
+const asOf=(n,s)=>{const as=n.type==='group'&&n.io?.ins.find(i=>'i'+i.id===s)?.as;return as?'i'+as:null};
+const ASW=new Map();function asWires(){const on=new Set();for(const n of G.nodes)if(n.type==='group')for(const i of n.io?.ins||[])if(i.as&&i.k==='sig'&&!isDriven(n.id,'i'+i.id)){const k=n.id+'.'+i.id;on.add(k);if(!ASW.has(k)){const a=sh(n.id,'i',i.as),b=sh(n.id,'i',i.id);a.connect(b);ASW.set(k,()=>a.disconnect(b))}}for(const[k,f]of ASW)if(!on.has(k)){f();ASW.delete(k)}}
 const GBUSY=new Set();function lazy(o,id,key,k,f){Object.defineProperty(o,key,{enumerable:true,get(){const g=id+':'+key;if(GBUSY.has(g))return{e:Z0(k),k};GBUSY.add(g);try{return{e:f(),k}}finally{GBUSY.delete(g)}}})}
 
 const itemP=(d,it)=>it.k==='col'&&!it.any?C(d+it.id,it.name,'#000000'):F(d+it.id,it.name,-10,10,0,{sym:1,curve:2,k:it.k==='col'?'col':'flt'});
@@ -5033,7 +5120,7 @@ const SLOTN=new Map();
 function refresh(){tidyJoins();
   /* a Number that nothing is wired into has no list to pick from */
   for(const n of G.nodes)if(n.type==='number'&&n.picks&&!numOn(n)){const L=n.picks.filter(k=>G.links.some(l=>l.from.n===n.id&&l.from.s==='v'+k));if(L.length!==n.picks.length){n.picks=L;if(!L.length)delete n.picks;rebuildNode(n)}}
-  const had=WD.size||ZSEE.size;retype();soundZones();widths();picWidths();tidyAlt();AUD=audioSet();for(const n of [...G.nodes])if((n.type==='rstart'||n.type==='rend')&&!!inst.get(n.id)?.zn!==zoned(n))rebuildNode(n);for(const n of G.nodes)if(n.mute&&canMute(n)){const I=inst.get(n.id);if(I&&I.msig!==muteSig(n)){rebuildNode(n);imgDirty=true}}for(const n of G.nodes)if(n.type==='keyboard'||n.type==='roll'){const I=inst.get(n.id);if(I?.ksig!=null&&I.ksig!==(n.type==='roll'?quietly(n):kbSig(n)))rebuildNode(n)}for(const n of G.nodes)if(n.type==='math'){const I=inst.get(n.id);if(!I||n.mute)continue;if(I.silent===AUD(n.id)||I.snd!=null&&I.snd!==isSound(n.id,'value'))rebuildNode(n);else I.sync?.()}for(const n of [...G.nodes]){const I=inst.get(n.id);if(I&&!I.zn&&(I.wsig||'')!==manySig(n))rebuildNode(n);}/* rows of random numbers whose wire is gone */
+  const had=WD.size||ZSEE.size;retype();soundZones();widths();picWidths();tidyAlt();AUD=audioSet();asWires();for(const n of [...G.nodes])if((n.type==='rstart'||n.type==='rend')&&!!inst.get(n.id)?.zn!==zoned(n))rebuildNode(n);for(const n of G.nodes)if(n.mute&&canMute(n)){const I=inst.get(n.id);if(I&&I.msig!==muteSig(n)){rebuildNode(n);imgDirty=true}}for(const n of G.nodes)if(n.type==='keyboard'||n.type==='roll'){const I=inst.get(n.id);if(I?.ksig!=null&&I.ksig!==(n.type==='roll'?quietly(n):kbSig(n)))rebuildNode(n)}for(const n of G.nodes)if(n.type==='math'){const I=inst.get(n.id);if(!I||n.mute)continue;if(I.silent===AUD(n.id)||I.snd!=null&&I.snd!==isSound(n.id,'value'))rebuildNode(n);else I.sync?.()}for(const n of [...G.nodes]){const I=inst.get(n.id);if(I&&!I.zn&&(I.wsig||'')!==manySig(n))rebuildNode(n);}/* rows of random numbers whose wire is gone */
   for(const n of G.nodes)if(n.type==='random'){const I=inst.get(n.id),L=endless(n.id)?new Set(G.links.filter(l=>l.from.n===n.id).map(l=>l.id)):new Set();for(const nm of[...I?.taps?.keys()||[]]){const m=/^value_(\d+)/.exec(nm);if(m&&!L.has(+m[1]))I.untap(nm)}}
   if(had||WD.size||ZSEE.size||G.nodes.some(n=>n.type==='random')){for(const l of G.links){const v=VIA.get(l);if(v&&v.v!==via(l)){wire(l,false);wire(l,true)}}}soundOuts();G.nodes.forEach(paintMany);for(const n of G.nodes)if(n.type==='time')inst.get(n.id)?.sync?.();for(const n of G.nodes)if(n.type==='math')CPS.get(n.id)?.forEach(I=>I.sync?.());zoneSync();
   /* an Index Switch that lost inputs moves its Index back to the last one */
@@ -5047,7 +5134,7 @@ const seqOf=L=>L.map(n=>n.type+(n.type==='math'?':'+n.p?.op:'')).join(' ');
 /* sounds travel inside a patch, a saved group or a copied piece */
 function takeSounds(g){for(const k in g?.sounds||{})if(!SNDS.has(k))SNDS.set(k,g.sounds[k]);return g}
 function load(g,keepView){takeSounds(g);SLOTN.clear();RAMPS.clear();closePresets();if(!keepView){RSEL.clear();LSEL.clear();LINEX.clear();ZOOMED=null}
-  zoneKill();inst.forEach(killInst);inst.clear();els.forEach(e=>e.remove());els.clear();SEL.clear();selL=null;SH.forEach(x=>{try{x.disconnect()}catch(e){}});SH.clear();
+  zoneKill();inst.forEach(killInst);inst.clear();els.forEach(e=>e.remove());els.clear();SEL.clear();selL=null;SH.forEach(x=>{try{x.disconnect()}catch(e){}});SH.clear();ASW.clear();
   G.nodes=(g.nodes||[]).filter(n=>n&&DEFS[n.type]&&n.id!=null&&isFinite(n.x)&&isFinite(n.y));const ids=new Set(G.nodes.map(n=>n.id));
   G.links=(g.links||[]).filter(l=>l?.from&&l.to&&ids.has(l.from.n)&&ids.has(l.to.n));if(!keepView)freshState();
   G.nid=g.nid||1+Math.max(0,...G.nodes.map(n=>n.id));G.lid=g.lid||1+Math.max(0,...G.links.map(l=>l.id));
@@ -5075,6 +5162,7 @@ function zoneVary(S,from){const V=new Set(),add=k=>V.has(k)?false:!!V.add(k);
   for(let ch=true;ch;){ch=false;for(const l of G.links){const a=node(l.from.n),b=node(l.to.n);if(!a||!b||b.id===S.pair)continue;
       if(!(a===S?from(l.from.s):V.has(varyKey(l.from))))continue;
       if(add(b.type==='group'?'g'+b.id+'.'+l.to.s:b.type==='gout'?'g'+b.g+'.'+l.to.s:'n'+b.id))ch=true;
+      if(b.type==='group')for(const i of b.io?.ins||[])if('i'+i.as===l.to.s&&!isDriven(b.id,'i'+i.id)&&add('g'+b.id+'.i'+i.id))ch=true;
       if(b.type==='group'&&b.mute)for(const o of sockList(b,'out'))if(passSock(b,o)?.id===l.to.s&&add('g'+b.id+'.'+o.id))ch=true}
     for(const n of G.nodes)if(n!==S&&n.id!==S.pair&&n.pair!=null&&V.has('n'+n.id)&&['fend','rstart','rend'].includes(n.type)&&add('n'+n.pair))ch=true}return V}
 const varyKey=({n,s})=>{const a=node(n);return a.type==='gin'?'g'+a.g+'.'+s:a.type==='group'?'g'+n+'.'+s:'n'+n};
@@ -5105,7 +5193,7 @@ function zoneBuild(){const Z=ZC={cut:[],parts:[],seen:new Set()},VY=new Map(),CY
   const part=x=>{Z.parts.push(x);return x},cst=v=>{const c=part(ctx.createConstantSource());c.offset.value=v;c.start();return c};
   const src=(id,s)=>{const l=srcOf(id,s);Z.seen.add(id);for(let d=G.links.find(l=>l.to.n===id&&l.to.s===s),k=0;d&&k<30;k++){Z.seen.add(d.from.n);if(node(d.from.n)?.type!=='reroute')break;d=G.links.find(q=>q.to.n===d.from.n)}return l};
   /* the number something always has in this context, or null when it moves by itself */
-  const inNum=(n,s,x)=>{const l=src(n.id,s);if(l)return numOf(l.from.n,l.from.s,x);const p=paramsOf(n).find(p=>p.id===s);if(!p||p.sel)return p?null:0;const v=n.p[s];return p.col?lumHex(v):p.map?p.map(+v):+v};
+  const inNum=(n,s,x)=>{const l=src(n.id,s);if(l)return numOf(l.from.n,l.from.s,x);const p=paramsOf(n).find(p=>p.id===s);const as=!p&&asOf(n,s);if(as)return inNum(n,as,x);if(!p||p.sel)return p?null:0;const v=n.p[s];return p.col?lumHex(v):p.map?p.map(+v):+v};
   const numOf=(id,s,x)=>{const key=id+'.'+s+'|'+x.k;if(num.has(key))return num.get(key);num.set(key,null);const n=node(id);let v=null;Z.seen.add(id);if(!n)v=0;
     else if(zoned(n))v=zoneNum(n,s,x);
     else if(n.mute&&canMute(n)){const o=sockList(n,'out').find(o=>o.id===s),i=o&&passSock(n,o);v=i?inNum(n,i.id,x):0}
@@ -5126,7 +5214,7 @@ function zoneBuild(){const Z=ZC={cut:[],parts:[],seen:new Set()},VY=new Map(),CY
     if(t.B){const q=t.B.steps[t.k];if(o.B===t.B){q[t.s]={s:o.k};return}let i=t.B.from.indexOf(o);if(i<0){i=t.B.from.push(o)-1;if(o.B)o.B.to.push({o,t})}q[t.s]={i};return}
     if(o.B){o.B.to.push({o,t});return}t.w?plug(o,0,t.w,t.i):plug(o,0,t,0)};
   const plug=(a,i,t,j)=>{const A=t instanceof AudioParam?[t,i]:[t,i,j];try{a.connect(...A);Z.cut.push(()=>a.disconnect(...A))}catch(e){}};
-  const inLive=(n,s,x,all)=>{const l=src(n.id,s);if(l){const v=numOf(l.from.n,l.from.s,x);if(v===null)return live(l.from.n,l.from.s,x,all,l)}return steady(n,s,x)};
+  const inLive=(n,s,x,all)=>{const l=src(n.id,s);if(l){const v=numOf(l.from.n,l.from.s,x);if(v===null)return live(l.from.n,l.from.s,x,all,l)}const as=asOf(n,s);return as?inLive(n,as,x,all):steady(n,s,x)};
   const steady=(n,s,x)=>{const c=cst(inNum(n,s,x)||0);FOLD.push({v:c.offset.value,get:()=>inNum(n,s,x),put:v=>smooth(c.offset,v)});return c};
   const live=(id,s,x,all,l)=>{const n=node(id);if(!n)return null;
     /* every repeat gets a random number of its own. A dot has one, for everything after it */
@@ -5368,26 +5456,33 @@ const CVS=512;let CVB=false;
 function curveSteady(E){const F=cfmt();if(CVB||F.type===gl.UNSIGNED_BYTE||!F.lin)return false;CVB=true;
   try{const seen=new Set(),vary=(st,cc)=>{const by=new Set();if(readsUv(compileImg(null,null,st,cc).body,by))return true;return[...by].some(k=>{if(seen.has(k))return false;seen.add(k);const[z,i]=k.split('_').map(Number),S=node(z),E=S&&node(S.pair),it=E&&itemsOf(S).find(x=>x.id===i);return!!it&&vary({E,id:i,col:it.k==='col'})})};return!vary(null,{cv:E.id,probe:1})}finally{CVB=false}}
 /* a Feedback Zone that uses something from Particles Start, on its own or inside a group, keeps its values for each dot instead of for each pixel */
-function onDots(P,...at){const seen=new Set(),into=(id,s)=>G.links.some(l=>l.to.n===id&&(s==null||l.to.s===s)&&from(l.from.n,l.from.s)),from=(id,s)=>{if(id===P)return true;const n=node(id),key=id+'.'+s;if(!n||seen.has(key))return false;seen.add(key);const d=DEFS[n.type];
+function onDots(P,...at){return reach(id=>id===P||null,...at)}
+/* follows the wires back from some inputs, into groups and out of them, until `hit` says yes. null means keep going */
+function reach(hit,...at){const seen=new Set(),into=(id,s)=>G.links.some(l=>l.to.n===id&&(s==null||l.to.s===s)&&from(l.from.n,l.from.s)),from=(id,s)=>{const h=hit(id,s);if(h!=null)return h;const n=node(id),key=id+'.'+s;if(!n||seen.has(key))return false;seen.add(key);const d=DEFS[n.type];
     if(n.type==='pstart'||n.type==='pend'||(d.percept&&n.type!=='sampleat'&&n.type!=='number'&&(!d.pon||d.pon(n))))return false;if(n.type==='gin')return into(n.g,s);if(n.type==='group'){const o=G.nodes.find(x=>x.type==='gout'&&x.g===id);return!!o&&into(o.id,s)}return into(id)||(n.pair!=null&&into(n.pair))};
   return at.some(a=>into(...a))}
+/* a Repeat Zone runs as one loop for each pixel, unless its nodes look at a carried value in another place (Sample, Blur and the like). Then every pass is drawn as a picture, so the next one can see all of the last */
+const PASSES=new Map();
+function passes(S){if(PASSES.has(S.id))return PASSES.get(S.id);PASSES.set(S.id,false);const E=node(S.pair);if(!E||S.mute||E.mute||zoned(S)||!zfmt().full)return false;
+  const seen=new Set(),val=(id,s)=>id===S.id?s[0]==='v':null;reach(id=>{if(id===S.id)return false;seen.add(id);return null},[E.id]);
+  const r=[...seen].map(node).some(n=>!n.mute&&(n.type==='rend'?passes(node(n.pair))&&reach(id=>id===S.id||null,[n.id],[n.pair]):(n.type==='sampleat'&&n.p.mode!=='average'||['blur','sharpen','sort'].includes(n.type))&&reach(val,n.type==='sort'?[n.id]:[n.id,'color'])));PASSES.set(S.id,r);return r}
 /* a Repeat Zone whose result only depends on settings that stay put is drawn once and kept, until one of them changes. A few repeats are quicker to just do again */
 let RKB=false;
 function repeatSteady(E,S,s){if(RKB||!zfmt().full||!(fixedNum(S,'iters')>=12))return false;RKB=true;try{const c=compileImg(null,null,null,{n:E.id,s,rz:1});return!c.smp.length&&!c.zones.length&&!c.uni.some(([,x])=>x.samp||x.alive)&&!/\bu(Time|Dt|AT|Mouse|Px)\b/.test(c.body.join('\n'))}finally{RKB=false}}
 /* a picture that a Blur or Sharpen already keeps a copy of is read from there, or everything before it would be drawn twice */
-const NOCOPY=new Set(['fstart','fend','blur','sharpen','imgtex','webpic','camera','text','icolor','reroute','gin','group']),copied=l=>!NOCOPY.has(node(l.from.n)?.type)&&G.links.some(m=>m.from.n===l.from.n&&m.from.s===l.from.s&&m.to.s==='color'&&['blur','sharpen'].includes(node(m.to.n)?.type)&&!node(m.to.n).mute);
+const NOCOPY=new Set(['fstart','fend','blur','sharpen','sort','imgtex','webpic','camera','text','icolor','reroute','gin','group']),copied=l=>!NOCOPY.has(node(l.from.n)?.type)&&G.links.some(m=>m.from.n===l.from.n&&m.from.s===l.from.s&&m.to.s==='color'&&['blur','sharpen'].includes(node(m.to.n)?.type)&&!node(m.to.n).mute);
 const TY={col:'vec3',flt:'float',v2:'vec2',v3:'vec3',v4:'vec4'};
-function compileImg(out,val,st,cc){const smp=new Map(),zones=new Set(),lines=[],uni=new Map(),memo=new Map(),busy=new Set(),loops=new Map();let lane=cc?.ln||0,k=0,bsize=null,moved=0,sharp=cc?.part!=null?1:0;
+function compileImg(out,val,st,cc){const smp=new Map(),zones=new Set(),lines=[],uni=new Map(),memo=new Map(),busy=new Set(),loops=new Map();let deep=(cc?.many||1)-1,lane=cc?.ln||0,k=0,bsize=null,moved=0,sharp=cc?.part!=null?1:0;
   /* a copy only fits where each pixel looks at its own place */
   const inPlace=()=>!loops.size&&!moved&&!sharp&&cc?.part==null&&cc?.cv==null&&cc?.snd==null;
-  const mk=id=>lane&&!loops.has(id)?id+'@'+lane:id,at=(v,f)=>{const was=lane;lane=v;try{return f()}finally{lane=was}},sfx=()=>lane?'L'+lane:'',laneOf=l=>lane&&pw(l)?lane:0;
+  const mk=id=>lane&&!loops.has(id)?id+'@'+lane:id,at=(v,f)=>{const was=lane;lane=v;try{return f()}finally{lane=was}},RS=cc?.R?.length?'R'+cc.R.join('_'):'',sfx=()=>(lane?'L'+lane:'')+RS,laneOf=l=>lane&&pw(l)?lane:0;
   const conv=(e,from,to)=>from===to?e:to==='col'?`vec3(${e})`:`lum(${e})`;
   const U=(n,pid)=>{const p=paramsOf(n).find(p=>p.id===pid),u=`u${n.id}_${pid}`;uni.set(u,{n,p});return u};
   const inp=(n,pid,to)=>{const l=G.links.find(l=>l.to.n===n.id&&l.to.s===pid);
     if(l){const src=node(l.from.n);if(endless(src.id))return conv(rnd(src,l),'flt',to);if(lane){const w=pw(l);if(!w)return at(0,()=>inp(n,pid,to));if(lane>w)return conv('0.','flt',to);if(!inPic(l)){const u=`s${src.id}_${l.from.s}_${lane}`;uni.set(u,{samp:[src.id,l.from.s,lane]});return conv(u,'flt',to)}}if(to==='col'&&DEFS[src.type].glsl&&!(cc&&cc.n===src.id&&cc.s===l.from.s)&&!RKB&&!CVB&&inPlace()&&!memo.has(mk(src.id))&&cfmt().type!==gl.UNSIGNED_BYTE&&srcKind(n.id,pid)==='col'&&copied(l))return`texture2D(${cacheRead(n,pid)},uv).rgb`;
       if(DEFS[src.type].glsl&&!(src.type==='rend'&&zoned(src))){const o=emit(src)?.[l.from.s];if(o)return conv(o.e,o.k,to)}
       else{const u=`s${src.id}_${l.from.s}`;uni.set(u,{samp:[src.id,l.from.s]});return conv(u,'flt',to)}}
-    const p=paramsOf(n).find(p=>p.id===pid);if(!p){/* a group input with `as` uses another input while nothing is wired in */const as=n.type==='group'&&n.io?.ins.find(i=>'i'+i.id===pid)?.as;return as?inp(n,'i'+as,to):conv('0.','flt',to)}return conv(U(n,pid),p.col?'col':'flt',to)};
+    const p=paramsOf(n).find(p=>p.id===pid);if(!p){/* a group input with `as` uses another input while nothing is wired in */const as=asOf(n,pid);return as?inp(n,as,to):conv('0.','flt',to)}return conv(U(n,pid),p.col?'col':'flt',to)};
   /* a Random: Min to Max by a number that is read from the sound side. In a loop each repeat works out its own from the step */
   const rnd=(n,l)=>{const mn=inp(n,'min','flt'),mx=inp(n,'max','flt'),nm=tapOf(l||{id:0,from:{n:n.id,s:'value'}},true),u=i=>{const x=`s${n.id}_${nm}_${i}`;uni.set(x,{samp:[n.id,nm,i]});return x};let v=u(0);
     if(l&&endless(n.id)){const t=l.to,b=node(t.n),key=b.type==='gout'?'g'+b.g+'.'+t.s:b.type==='group'?'g'+t.n+'.'+t.s:'n'+t.n,L=[...loops].filter(([z,o])=>o.i&&(node(z)?.pair===t.n||zoneVary(node(z),()=>true).has(key))).map(([,o],i)=>`${o.i.e}*${(1+i*41.3).toFixed(1)}`);if(lane)L.push(`${lane*17}.3`);
@@ -5395,7 +5490,7 @@ function compileImg(out,val,st,cc){const smp=new Map(),zones=new Set(),lines=[],
     return`(${mn}+(${mx}-${mn})*${v})`};
   const emit=n=>{if(memo.has(mk(n.id)))return memo.get(mk(n.id));if(busy.has(n.id)||!DEFS[n.type].glsl)return null;busy.add(n.id);
     const goM=n.type==='group'&&!n.mute&&G.nodes.some(x=>x.type==='gout'&&x.g===n.id&&x.mute);
-    const o=goM?Object.fromEntries(sockList(n,'out').map(s=>{const c=KK(s.k);return[s.id,{e:c==='col'?'vec3(0.)':'0.',k:c}]})):n.mute&&canMute(n)&&n.type!=='rend'&&n.type!=='cend'?Object.fromEntries(sockList(n,'out').map(s=>{const c=KK(s.k),src=n.type==='s2i'?null:passSock(n,s);return[s.id,{e:src?inp(n,src.id,c):(c==='col'?'vec3(0.)':'0.'),k:c}]})):n.type==='rend'?repeat(n):n.type==='cend'?curve(n):n.type==='fstart'?fzS(n):n.type==='fend'?fzE(n):n.type==='sampleat'?sampleAt(n):n.type==='blur'?blur(n):n.type==='sharpen'?sharpen(n):DEFS[n.type].glsl({n,p:n.p,t:nid=>{const nm='uImg'+nid;smp.set(nm,{kind:'img',nid});return nm},rep:()=>{const nm='uRep'+n.id;smp.set(nm,{kind:'rep',nid:n.id});return nm},rnd:()=>rnd(n),spec:()=>{const a='uSp'+n.id,h='uSh'+n.id;smp.set(a,{kind:'spec',nid:n.id});smp.set(h,{kind:'spech',nid:n.id});return[a,h]},mdl:i=>{const nm='uMd'+n.id+'_'+i;smp.set(nm,{kind:'mdl',nid:n.id,i});return nm},cam:nid=>{const nm='uCam'+nid;smp.set(nm,{kind:'cam',nid});return nm},pv:k=>{const nm='uP'+n.id+'_'+k;smp.set(nm,{kind:'val',nid:n.id,k});return nm},in:(pid,to)=>inp(n,pid,to),ch:(pid,i,nil,to='flt')=>{const l=G.links.find(l=>l.to.n===n.id&&l.to.s===pid);if(inPic(l)&&!endless(l.from.n)){const e=at(i,()=>inp(n,pid,to)),D=nil==null?[]:readsOf(l,i);if(!D.length)return e;const a=`ua${n.id}_${pid}_${i}`,z=Math.abs(nil)>9?String(nil).replace('+',''):nil+'.';uni.set(a,{alive:D});return`(${a}>.5?${e}:${to==='col'?`vec3(${z})`:z})`}const q=tapOf(l),u=`s${l.from.n}_${q}_${i}${nil?(nil>0?'_h':'_l')+(nil===1?1:''):''}`;uni.set(u,{samp:[l.from.n,q,i],nil});return conv(u,'flt',to)},stage:(N,f,join,to)=>{/* one step can read 16 pictures at most, so many of them are worked out a few at a time, each group into a copy */if(cc?.fd&&cc.n===n.id)return{e:f(...cc.fd),part:1};
+    const o=goM?Object.fromEntries(sockList(n,'out').map(s=>{const c=KK(s.k);return[s.id,{e:c==='col'?'vec3(0.)':'0.',k:c}]})):n.mute&&canMute(n)&&n.type!=='rend'&&n.type!=='cend'?Object.fromEntries(sockList(n,'out').map(s=>{const c=KK(s.k),src=n.type==='s2i'?null:passSock(n,s);return[s.id,{e:src?inp(n,src.id,c):(c==='col'?'vec3(0.)':'0.'),k:c}]})):n.type==='rend'?repeat(n):n.type==='rstart'&&cc?.R?.includes(n.id)?passS(n):n.type==='cend'?curve(n):n.type==='fstart'?fzS(n):n.type==='fend'?fzE(n):n.type==='sampleat'?sampleAt(n):n.type==='blur'?blur(n):n.type==='sharpen'?sharpen(n):n.type==='sort'?sort(n):DEFS[n.type].glsl({n,p:n.p,t:nid=>{const nm='uImg'+nid;smp.set(nm,{kind:'img',nid});return nm},rep:()=>{const nm='uRep'+n.id;smp.set(nm,{kind:'rep',nid:n.id});return nm},rnd:()=>rnd(n),spec:()=>{const a='uSp'+n.id,h='uSh'+n.id;smp.set(a,{kind:'spec',nid:n.id});smp.set(h,{kind:'spech',nid:n.id});return[a,h]},mdl:i=>{const nm='uMd'+n.id+'_'+i;smp.set(nm,{kind:'mdl',nid:n.id,i});return nm},cam:nid=>{const nm='uCam'+nid;smp.set(nm,{kind:'cam',nid});return nm},pv:k=>{const nm='uP'+n.id+'_'+k;smp.set(nm,{kind:'val',nid:n.id,k});return nm},in:(pid,to)=>inp(n,pid,to),ch:(pid,i,nil,to='flt')=>{const l=G.links.find(l=>l.to.n===n.id&&l.to.s===pid);if(inPic(l)&&!endless(l.from.n)){const e=at(i,()=>inp(n,pid,to)),D=nil==null?[]:readsOf(l,i);if(!D.length)return e;const a=`ua${n.id}_${pid}_${i}`,z=Math.abs(nil)>9?String(nil).replace('+',''):nil+'.';uni.set(a,{alive:D});return`(${a}>.5?${e}:${to==='col'?`vec3(${z})`:z})`}const q=tapOf(l),u=`s${l.from.n}_${q}_${i}${nil?(nil>0?'_h':'_l')+(nil===1?1:''):''}`;uni.set(u,{samp:[l.from.n,q,i],nil});return conv(u,'flt',to)},stage:(N,f,join,to)=>{/* one step can read 16 pictures at most, so many of them are worked out a few at a time, each group into a copy */if(cc?.fd&&cc.n===n.id)return{e:f(...cc.fd),part:1};
       const keep=[smp,uni,memo].map(m=>[m,[...m]]),nl=lines.length,e=f(0,N);if(N<7||smp.size<14||!inPlace()||cfmt().type===gl.UNSIGNED_BYTE)return{e};
       keep.forEach(([m,L])=>{m.clear();L.forEach(([a,b])=>m.set(a,b))});lines.length=nl;const s=outsOf(n)[0][0],T=[];for(let a=0;a<N;a+=6){const key='fd'+n.id+'_'+a+sfx();smp.set('uC'+key,{kind:'cache',key,src:{n:n.id,s,fd:[a,Math.min(N,a+6)],ln:lane}});T.push(`texture2D(uC${key},uv).${to==='col'?'rgb':'r'}`)}return{e:T.reduce(join)}},pick:(ids,to)=>{if(!lane)return inp(n,ids.at(-1),to);let c=0;for(const i of ids){const w=pwIn(n.id,i);if(lane<=c+(w||1))return at(w?lane-c:0,()=>inp(n,i,to));c+=w||1}return conv('0.','flt',to)},from:(m,pid,to)=>inp(m,pid,to),u:pid=>U(n,pid),stop:(i,ln)=>{const nm='uRs'+n.id+'_'+(ln?ln+'_':'')+i;smp.set(nm,{kind:'stop',nid:n.id,i,ln});return nm},dot:cc?.part??null,sharp,at:(pid,x,y,kd='flt')=>{const sv='q'+(k++),o='q'+(k++),b=new Map(memo);lines.push(`vec2 ${sv}=uv;uv=vec2(${x},${y});`);memo.clear();loops.forEach((v,key)=>memo.set(key,v));sharp++;lines.push(`${TY[kd]} ${o}=${inp(n,pid,kd)};uv=${sv};`);sharp--;memo.clear();b.forEach((v,key)=>memo.set(key,v));return o},nb:(pid,x,y)=>{const q='q'+(k++),b=new Map(memo),at0=lines.length;lines.push(`vec4 ${q}s=st,${q}d=sd;float ${q}c=gc,${q}r=gr,${q}j=(gr+${y}.)*uG.x+gc+${x}.;if(gc+${x}.>-.5&&gc+${x}.<uG.x-.5&&gr+${y}.>-.5&&${q}j<uG.y-.5){vec2 ${q}p=vec2(${q}j-floor((${q}j+.5)/uG.z)*uG.z+.5,floor((${q}j+.5)/uG.z)+.5)/uG.z;me=${q}p;st=texture2D(uSt,${q}p);sd=texture2D(uSd,${q}p);gc+=${x}.;gr+=${y}.;}uv=st.xy;`);memo.clear();loops.forEach((v,key)=>memo.set(key,v));const os=pid.map(p=>{const o='q'+(k++),e=inp(n,p,'flt');lines.push(`${o}=${e};`);return o});lines.splice(at0,0,`float ${os.join(',')};`);lines.push(`st=${q}s;sd=${q}d;gc=${q}c;gr=${q}r;me=vUV;uv=st.xy;`);memo.clear();b.forEach((v,key)=>memo.set(key,v));return os},k:kind=>{const nm='uK'+n.id+'_'+kind;smp.set(nm,{kind,nid:n.id});return nm},phase:f=>{if(!/^[us]\d+_\w+$/.test(f))return null;const nm='uH'+n.id+sfx();smp.set(nm,{kind:'phase',nid:n.id,src:uni.get(f)});return nm},v:(t,e)=>{const nm='v'+(k++);lines.push(`${TY[t]} ${nm}=${e};`);return{e:nm,k:t}}});
     busy.delete(n.id);memo.set(mk(n.id),o);return o};
@@ -5403,13 +5498,14 @@ function compileImg(out,val,st,cc){const smp=new Map(),zones=new Set(),lines=[],
     lines.push(`vec2 ${sv}=uv;uv=vec2(${X},${Y});`);memo.clear();loops.forEach((v,key)=>memo.set(key,v));
     moved++;const c=inp(n,'color','col');moved--;lines.push(`vec3 ${r}=${c};uv=${sv};`);
     memo.clear();before.forEach((v,key)=>memo.set(key,v));return{color:co(r)}}
-  function cacheRead(n,pid){const l=G.links.find(l=>l.to.n===n.id&&l.to.s===pid);if(!l)return null;const ln=laneOf(l),key=l.from.n+'_'+l.from.s+(ln?'L'+ln:''),nm='uC'+key;smp.set(nm,{kind:'cache',key,src:{n:l.from.n,s:l.from.s,ln}});return nm}
+  function cacheRead(n,pid){const l=G.links.find(l=>l.to.n===n.id&&l.to.s===pid);if(!l)return null;const ln=laneOf(l),key=l.from.n+'_'+l.from.s+(ln?'L'+ln:'')+RS,nm='uC'+key;smp.set(nm,{kind:'cache',key,src:{n:l.from.n,s:l.from.s,ln}});return nm}
   function bspec(n){return n.type==='sharpen'?{h:12,g:true}:{h:64,g:n.p.kind!=='box'}}
   function blurPass(n,tex,dir){const R=inp(n,n.type==='blur'&&dir==='vec2(0.,1.)'?'sizey':'size','flt'),{h,g}=bspec(n);bsize=n.type==='blur'?[inp(n,'size','flt'),inp(n,'sizey','flt')].map(e=>uni.get(e)||null):[uni.get(R)||null];const acc='q'+(k++),ws='q'+(k++),a='q'+(k++),w='q'+(k++);
     lines.push(`vec3 ${acc}=texture2D(${tex},uv).rgb;float ${ws}=1.;float ${w}n=clamp(ceil(abs(${R})/uPx),1.,${h}.);for(int ${a}=1;${a}<=${h};${a}++){if(float(${a})>${w}n)break;float ${w}o=float(${a})/${w}n;float ${w}=${g?`exp(-${w}o*${w}o*2.)`:'1.'};vec2 ${w}d=${dir}*${w}o*${R};${acc}+=(texture2D(${tex},uv+${w}d).rgb+texture2D(${tex},uv-${w}d).rgb)*${w};${ws}+=2.*${w};}${acc}/=${ws};`);return acc}
   function hpass(n){const key='bh'+n.id+sfx(),nm='uC'+key;smp.set(nm,{kind:'cache',key,src:{bh:n.id,ln:lane}});return nm}
   function vpass(n){const key='bv'+n.id+sfx(),nm='uC'+key;smp.set(nm,{kind:'cache',key,src:{bv:n.id,ln:lane}});return nm}
   function blur(n){if(!G.links.some(l=>l.to.n===n.id&&l.to.s==='color'))return{color:co(inp(n,'color','col'))};return{color:co(`texture2D(${vpass(n)},uv).rgb`)}}
+  function sort(n){if(!G.links.some(l=>l.to.n===n.id&&l.to.s==='color'))return{color:co(inp(n,'color','col'))};const key='ps'+n.id+sfx(),nm='uC'+key;smp.set(nm,{kind:'cache',key,src:{ps:n.id,ln:lane}});return{color:co(`texture2D(${nm},uv).rgb`)}}
   function sharpen(n){const C=cacheRead(n,'color');if(!C)return{color:co(inp(n,'color','col'))};const b=`texture2D(${vpass(n)},uv).rgb`,A=inp(n,'amount','flt'),o='q'+(k++),r='q'+(k++);
     lines.push(`vec3 ${o}=texture2D(${C},uv).rgb;vec3 ${r}=clamp(${o}+(${o}-${b})*${A},0.,1.);`);return{color:co(r)}}
   const zs=(S,id,role)=>{const key=S.id+'_'+id,nm='uZ'+key+role;smp.set(nm,{key,role,kind:'tex'});return nm};
@@ -5424,7 +5520,7 @@ function compileImg(out,val,st,cc){const smp=new Map(),zones=new Set(),lines=[],
   function curve(E){const S=G.nodes.find(x=>x.id===E.pair&&x.type==='cstart'),none={fac:fl('0.'),dist:fl('1.'),t:fl('0.')};if(!S||S.mute||E.mute||!G.links.some(l=>l.to.n===E.id&&(l.to.s==='x'||l.to.s==='y')))return none;
     const V=(t,e)=>{const v='c'+(k++);lines.push(`${t==='vec2'?'highp ':''}${t} ${v}=${e};`);return v},draw=E.p.draw,fill=draw==='filled';
     const from=V('float',inp(S,'from','flt')),to=V('float',inp(S,'to','flt')),N=V('float',`clamp(floor(${inp(S,'pts','flt')}+.5),2.,512.)`),soft=V('float',`max(2.*${inp(E,'soft','flt')},${cc?.probe?'1e-4':'max(uPx,1e-4)'})`);
-    const near=!loops.size&&cc?.part==null&&cc?.cv==null&&curveSteady(E),nm='uCcv'+E.id+sfx();if(near)smp.set(nm,{kind:'cache',key:'cv'+E.id+sfx(),src:{cv:E.id,ln:lane}});
+    const near=!RS&&!loops.size&&cc?.part==null&&cc?.cv==null&&curveSteady(E),nm='uCcv'+E.id+sfx();if(near)smp.set(nm,{kind:'cache',key:'cv'+E.id+sfx(),src:{cv:E.id,ln:lane}});
     /* Climb looks at many places per dot, so there the small copy is enough */
     if(near&&sharp){const o=V('vec2',`texture2D(${nm},uv).xy`);return{fac:fl(V('float',`clamp(.5-${o}.x/${soft},0.,1.)`)),dist:fl(o+'.x'),t:fl(o+'.y')}}
     if(memo.has(S.id)){memo.clear();loops.forEach((v,key)=>memo.set(key,v))}
@@ -5447,7 +5543,10 @@ function compileImg(out,val,st,cc){const smp=new Map(),zones=new Set(),lines=[],
     if(f){const w=V('float',`abs(${side})`),m=V('vec4',`${side}>0.?${f.l1}:${f.r1}`),m2=V('vec4',`${side}>0.?${f.l2}:${f.r2}`);
       lines.push(`if(${f.h}>=1.&&${f.h0}<=0.){${near1(side,`length(uv-${a0}.xy)`)}${m}=${side}>0.?${f.l1}:${f.r1};${m2}=${side}>0.?${f.l2}:${f.r2};}if(${w}>.5){${D}=${w}<1.5?${m}.x:${w}<2.5?${m}.y:${w}<3.5?${m}.z:${w}<4.5?${m}.w:${w}<5.5?${m2}.x:${w}<6.5?${m2}.y:${w}<7.5?${m2}.z:${m2}.w;${D}=-(${D}>99.?0.:${D});if(all(greaterThan(abs(${f.n1}),vec4(.5)))&&all(greaterThan(abs(${f.n2}),vec4(.5))))${D}=min(${D},-${f.g});}`)}if(near)lines.push('}');if(raw)return{d:D,t:bt};
     return{fac:fl(V('float',`clamp(.5-${D}/${soft},0.,1.)`)),dist:fl(D),t:fl(bt)}}
+  /* inside a pass: what the last pass drew, and which pass this is */
+  function passS(S){const nm='uRi'+S.id,own=cc.pn!=null&&cc.R.at(-1)===S.id,D=own?deep:0,got={},o={get i(){smp.set(nm,{kind:'pi',sid:S.id});return fl(D?`(${nm}+${D}.)`:nm)}};for(const it of itemsOf(S)){const kk=KK(it.k),t='uR'+S.id+'_'+it.id;Object.defineProperty(o,'v'+it.id,{enumerable:true,get(){if(D){if(got[it.id])return got[it.id];/* several repeats in one pass: the one before is worked out here, at the place being looked at */const was=new Map(memo),on=[...busy],v='q'+(k++);memo.clear();busy.clear();deep=D-1;const e=inp(node(S.pair),'n'+it.id,kk);deep=D;lines.push(`${TY[kk]} ${v}=${e};`);memo.clear();was.forEach((x,key)=>memo.set(key,x));on.forEach(x=>busy.add(x));return got[it.id]={e:v,k:kk}}smp.set(t,{kind:'pv',sid:S.id,item:it.id});return{e:`texture2D(${t},uv)${kk==='col'?'.rgb':'.r'}`,k:kk}}})}return o}
   function repeat(E){const S=G.nodes.find(x=>x.id===E.pair&&x.type==='rstart');if(!S)return{};const R=itemsOf(S).map(i=>i.id),kd=itemsOf(S).map(i=>KK(i.k)),val=(e,j)=>({e,k:kd[j]});if(S.mute||E.mute)return Object.fromEntries(R.map((i,j)=>['v'+i,val(inp(S,'i'+i,kd[j]),j)]));
+    if(passes(S)&&[...loops.keys()].every(z=>!reach(id=>id===z||null,[E.id],[S.id])))return Object.fromEntries(R.map((i,j)=>['v'+i,{k:kd[j],get e(){const key='rp'+E.id+sfx(),nm='uC'+key+'_'+i;smp.set(nm,{kind:'cache',key,item:i,src:{rp:E.id,ln:lane}});return`texture2D(${nm},uv)${kd[j]==='col'?'.rgb':'.r'}`}}]));
     if(!(cc?.rz&&cc.n===E.id)&&inPlace()&&repeatSteady(E,S,'v'+R[0]))return Object.fromEntries(R.map((i,j)=>['v'+i,{k:kd[j],get e(){const key='rz'+E.id+'_v'+i+sfx(),nm='uC'+key;smp.set(nm,{kind:'cache',key,src:{n:E.id,s:'v'+i,rz:1,ln:lane}});return`texture2D(${nm},uv)${kd[j]==='col'?'.rgb':'.r'}`}}]));
     const st=R.map((i,j)=>{const nm='r'+(k++);lines.push(`${TY[kd[j]]} ${nm}=${inp(S,'i'+i,kd[j])};`);return nm});
     const it=inp(S,'iters','flt'),iv='i'+(k++),before=new Map(memo);
@@ -5470,8 +5569,9 @@ function compileImg(out,val,st,cc){const smp=new Map(),zones=new Set(),lines=[],
         lines.push(E.p.edge==='bounce'?'if(p.x<0.||p.x>1.)v.x=p.x<0.?abs(v.x):-abs(v.x);if(p.y<0.||p.y>1.)v.y=p.y<0.?abs(v.y):-abs(v.y);p=clamp(p,0.,1.);':E.p.edge==='wrap'?'p=fract(p);':'p=clamp(p,-1.,2.);');
         fin=`float an=h3(hs+4.4)*6.2832;gl_FragColor=${grid?'gone?vec4(9.,9.,0.,0.):':''}nu?vec4(bp,vec2(cos(an),sin(an))*(${z('kick')})*(.4+.8*h3(hs+6.6))):vec4(p,v);`}}}
   else if(cc?.cv!=null){const o=curve(node(cc.cv));fin=o.d?`gl_FragColor=vec4(${o.d},${o.t},0.,1.);`:'gl_FragColor=vec4(1.,0.,0.,1.);'}
-  else if(cc&&cc.bh!=null){const n=node(cc.bh),C=n&&cacheRead(n,'color');fin=`gl_FragColor=vec4(${C?blurPass(n,C,'vec2(1.,0.)'):'vec3(0.)'},1.);`}else if(cc&&cc.bv!=null){const n=node(cc.bv);fin=n?`gl_FragColor=vec4(${blurPass(n,hpass(n),'vec2(0.,1.)')},1.);`:'gl_FragColor=vec4(0.);'}else if(cc&&cc.snd!=null){const n=node(cc.snd);lines.push(`uv=vec2(${inp(n,'pos','flt')},uv.y);`);memo.clear();fin=`gl_FragColor=packF(lum(${inp(n,'color','col')}));`}else if(cc&&cc.inp){const m=node(cc.inp[0]);fin=cc.k==='val'?`gl_FragColor=packF(${inp(m,cc.inp[1],'flt')});`:`gl_FragColor=vec4(clamp(${inp(m,cc.inp[1],'col')},0.,1.),1.);`}else if(cc){const o=emit(node(cc.n))?.[cc.s];fin=`gl_FragColor=vec4(${o?conv(o.e,o.k,'col'):'vec3(0.)'},1.);`}else if(st)fin=st.col?`gl_FragColor=vec4(${inp(st.E,'n'+st.id,'col')},1.);`:`gl_FragColor=vec4(${inp(st.E,'n'+st.id,'flt')},0.,0.,1.);`;else if(val){const o=emit(node(val.n))?.[val.s];fin=`gl_FragColor=packF(${o?conv(o.e,o.k,'flt'):'0.'});`}else fin=out.mute?'gl_FragColor=vec4(0.,0.,0.,1.);':`gl_FragColor=vec4(clamp(${inp(out,'color','col')},0.,1.),1.);`;
-  return{fs:LIB+[...uni].map(([u,x])=>`uniform ${x.p?.col?'vec3':'float'} ${u};`).join('\n')+[...smp].map(([u,x])=>`\nuniform ${['tex','img','cache','cam','txt','dots','mem','spec','mdl'].includes(x.kind)?'sampler2D':x.kind==='stop'?'vec4':'float'} ${u};`).join('')+`\nuniform float uPx;${cc?.part!=null?PLIB:''}\nvoid main(){\nvec2 uv=vUV;\n${lines.join('\n')}\n${fin}}`,body:[...lines,fin],uni:[...uni],smp:[...smp],zones:[...zones],bsize}}
+  else if(cc&&cc.bh!=null){const n=node(cc.bh),C=n&&cacheRead(n,'color');fin=`gl_FragColor=vec4(${C?blurPass(n,C,'vec2(1.,0.)'):'vec3(0.)'},1.);`}else if(cc&&cc.bv!=null){const n=node(cc.bv);fin=n?`gl_FragColor=vec4(${blurPass(n,hpass(n),'vec2(0.,1.)')},1.);`:'gl_FragColor=vec4(0.);'}else if(cc&&cc.ps!=null){/* the picture, and in alpha the value to sort by, or 0 for a pixel that stays */const n=node(cc.ps);if(n){const c='q'+(k++),v='q'+(k++);lines.push(`vec3 ${c}=${inp(n,'color','col')};float ${v}=${isDriven(n.id,'by')?inp(n,'by','flt'):`lum(${c})`};`);fin=`gl_FragColor=vec4(${c},${inp(n,'mask','flt')}<.5?0.:(1.+clamp(${v},0.,1.)*254.)/255.);`}else fin='gl_FragColor=vec4(0.);'}else if(cc&&cc.snd!=null){const n=node(cc.snd);lines.push(`uv=vec2(${inp(n,'pos','flt')},uv.y);`);memo.clear();fin=`gl_FragColor=packF(lum(${inp(n,'color','col')}));`}else if(cc&&cc.pn!=null){const E=node(cc.pn),S=node(E.pair),kk=KK(itemsOf(S).find(i=>i.id===cc.item)?.k);if(!cc.item)fin=`gl_FragColor=packF(${inp(S,cc.step,'flt')});`;else{let e=cc.step==='first'?inp(S,'i'+cc.item,kk):inp(E,'n'+cc.item,kk);if(cc.vary)e=`(${passS(S).i.e}<${inp(S,'iters','flt')}?${e}:${passS(S)['v'+cc.item].e})`;fin=`gl_FragColor=vec4(${e}${kk==='col'?'':',0.,0.'},1.);`}}else if(cc&&cc.inp){const m=node(cc.inp[0]);fin=cc.k==='val'?`gl_FragColor=packF(${inp(m,cc.inp[1],'flt')});`:`gl_FragColor=vec4(clamp(${inp(m,cc.inp[1],'col')},0.,1.),1.);`}else if(cc){const o=emit(node(cc.n))?.[cc.s];fin=`gl_FragColor=vec4(${o?conv(o.e,o.k,'col'):'vec3(0.)'},1.);`}else if(st)fin=st.col?`gl_FragColor=vec4(${inp(st.E,'n'+st.id,'col')},1.);`:`gl_FragColor=vec4(${inp(st.E,'n'+st.id,'flt')},0.,0.,1.);`;else if(val){const o=emit(node(val.n))?.[val.s];fin=`gl_FragColor=packF(${o?conv(o.e,o.k,'flt'):'0.'});`}else fin=out.mute?'gl_FragColor=vec4(0.,0.,0.,1.);':`gl_FragColor=vec4(clamp(${inp(out,'color','col')},0.,1.),1.);`;
+  if(cc?.R)for(const x of smp.values())if(x.src&&x.kind==='cache')x.src.R=cc.R;
+  return{fs:LIB+[...uni].map(([u,x])=>`uniform ${x.p?.col?'vec3':'float'} ${u};`).join('\n')+[...smp].map(([u,x])=>`\nuniform ${['tex','img','cache','cam','txt','dots','mem','spec','mdl','pv'].includes(x.kind)?'sampler2D':x.kind==='stop'?'vec4':'float'} ${u};`).join('')+`\nuniform float uPx;${cc?.part!=null?PLIB:''}\nvoid main(){\nvec2 uv=vUV;\n${lines.join('\n')}\n${fin}}`,body:[...lines,fin],uni:[...uni],smp:[...smp],zones:[...zones],bsize}}
 ```
 
 ### Drawing: programs, zones, caches, bridges, frame loop
@@ -5497,29 +5597,64 @@ const useP=P=>{gl.useProgram(P.prog);gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.enab
 const paint=(P,mode,fb,px,x=0,y=0,w=px,h=px,more)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(x,y,w,h);PXS=px;useP(P);setUni(P,mode);more?.();gl.drawArrays(gl.TRIANGLE_STRIP,0,4)};
 let quad=null,GLOST=false;const mkQuad=()=>{quad=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW)};if(gl)mkQuad();
 glc.addEventListener('webglcontextlost',e=>{e.preventDefault();GLOST=true});
-glc.addEventListener('webglcontextrestored',()=>{[PC,ZST,CT,CACHE,PFB,IMGT,CAMT,TXT,progs].forEach(m=>m.clear());bridges=[];zprogs=[];ZF=CF=vsh=cpyP=CP=NP=BLK=null;PARTS.clear();AIM.forEach(M=>M.tex={});PERC.forEach(E=>E.Ps=null);mkQuad();GLOST=false;imgDirty=true});
+glc.addEventListener('webglcontextrestored',()=>{[PC,ZST,CT,CACHE,PFB,IMGT,CAMT,TXT,progs].forEach(m=>m.clear());bridges=[];zprogs=[];ZF=CF=vsh=cpyP=CP=NP=BLK=null;for(const k in SORTP)delete SORTP[k];PARTS.clear();AIM.forEach(M=>M.tex={});PERC.forEach(E=>E.Ps=null);mkQuad();GLOST=false;imgDirty=true});
 let bridges=[],zprogs=[],ZF=null,lastT=performance.now(),DT=1/60,ATF=0,cpyP=null;const ZST=new Map(),ZRS=new Map();
 const mkP=(prog,r)=>({prog,a:gl.getAttribLocation(prog,'p'),px:gl.getUniformLocation(prog,'uPx'),t:gl.getUniformLocation(prog,'uTime'),dt:gl.getUniformLocation(prog,'uDt'),at:gl.getUniformLocation(prog,'uAT'),ms:gl.getUniformLocation(prog,'uMouse'),
   uni:r.uni.map(([u,x])=>({...x,loc:gl.getUniformLocation(prog,u)})),smp:(r.smp||[]).map(([u,x])=>({...x,loc:gl.getUniformLocation(prog,u)})),zones:r.zones||[],body:r.body,bsize:r.bsize});
 const CACHE=new Map(),CT=new Map();let DTDIV=1,PXS=512;
-function ensC(P){const zs=[];for(const x of P.smp)if(x.kind==='cache'&&!CACHE.has(x.key)){CACHE.set(x.key,null);const P2=build(null,null,null,x.src);if(P2){CACHE.set(x.key,P2);zs.push(...P2.zones,...ensC(P2))}}return zs}
+function ensC(P){const zs=[];for(const x of P.smp)if(x.kind==='cache'&&!CACHE.has(x.key)){CACHE.set(x.key,null);const P2=x.src.rp!=null?buildPass(x.src):build(null,null,null,x.src);if(P2){CACHE.set(x.key,P2);zs.push(...P2.zones,...ensC(P2))}}return zs}
+/* the programs of a Repeat Zone that is drawn in passes: the first values, one pass, and how many */
+function buildPass({rp,ln,R=[]}){const S=node(node(rp).pair),its=itemsOf(S).map(i=>i.id),mk=(step,item,R,vary,many)=>build(null,null,null,{pn:rp,step,item,ln,R,vary,many}),count=mk('iters',null,R),size=isDriven(S.id,'res')?mk('res',null,R):null,by=new Set(),vary=!!count&&(readsUv(count.body.map(L=>L.replace(/\buPx\b/g,'1.')),by)||by.size>0),
+  C={S,its,vary,count,size,first:its.map(i=>mk('first',i,R)),next:its.map(i=>mk('next',i,[...R,S.id],vary)),more:[]},L=[count,...(size?[size]:[]),...C.first,...C.next];if(L.includes(null))return null;C.smp=L.flatMap(P=>P.smp.filter(x=>x.kind==='cache'));C.zones=L.flatMap(P=>P.zones);C.all=L;
+  /* fewer passes are quicker, so two or three repeats of a short body run in one, unless something in them needs a picture of its own */
+  if(!vary&&C.next.every(P=>!P.smp.some(x=>x.kind==='cache')))for(const m of[2,3]){const Q=its.map(i=>mk('next',i,[...R,S.id],false,m));if(Q.includes(null)||Q.some(P=>P.body.join('').length>24000))break;C.more[m]=Q}
+  return C}
+/* which running zones a copy looks at: it is drawn again on every pass of those, and otherwise once */
+function passDeps(C){if(C.deps)return C.deps;const o=new Set();for(const P of C.all||[C])for(const x of P.smp){if(x.sid!=null)o.add(x.sid);else if(x.kind==='cache'){const Q=CACHE.get(x.key);if(Q)passDeps(Q).forEach(i=>o.add(i))}}if(C.S)o.delete(C.S.id);return C.deps=[...o]}
+const RUN=new Map();let RSER=0;const passTag=C=>{const D=passDeps(C);return D.length?PASS+':'+D.map(i=>RUN.get(i)?.n).join():PASS};
+const passCount=(C,full,mode)=>C.vary?256:Math.max(1,Math.min(256,Math.ceil(passNum(C,C.count,'iters',full,mode)-1e-4)||1)),passSize=(C,full,mode)=>Math.min(full,Math.max(16,Math.round(passNum(C,C.size,'res',full,mode))||16));
+function passNum(C,P,id,full,mode){const S=C.S;if(!isDriven(S.id,id))return +(S.p[id]??2048);
+  /* a wired number is worked out by the graphics card and read back, again only when something in it changed */
+  const still=P.smp.every(x=>x.kind==='pi')&&!/\bu(Time|Dt|AT|Mouse)\b/.test(P.body.join()),sig=still&&[id,full,...P.smp.map(x=>RUN.get(x.sid)?.i)]+':'+P.uni.map(z=>z.samp?sampled(...z.samp):z.n?.p[z.p.id]).join();const M=C.counts??=new Map();if(still&&M.has(sig))return M.get(sig);if(M.size>999)M.clear();
+  const t=ctex('rpcount',1,{type:gl.UNSIGNED_BYTE,lin:false}),px=new Uint8Array(4);prepC(P,full,mode,1);paint(P,mode,t.fb,full,0,0,1,1);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);const n=unpackF(px);if(still)M.set(sig,n);return n}
+function runPass(x,C,whole,mode){const full=passSize(C,whole,mode),tx=(i,h)=>ctex(x.key+'~'+i+h,full,zfmt()),hold=tx(C.its[0],'a'),tag=passTag(C);x.size=full;if(hold.pass===tag&&hold.mode===mode){x.cur=hold.out.get(x.item);return}
+  const N=passCount(C,full,mode);let A=C.its.map(i=>tx(i,'a')),B=C.its.map(i=>tx(i,'b'));C.first.forEach((P,j)=>{prepC(P,full,mode,1);paint(P,mode,A[j].fb,full)});
+  const was=RUN.get(C.S.id),R={};RUN.set(C.S.id,R);for(let i=0,m;i<N;i+=m){m=Math.max(1,Math.min(N-i,C.more.length-1));const Q=C.more[m]||C.next;R.i=i;R.n=++RSER;R.tex=new Map(C.its.map((id,j)=>[id,A[j].tex]));Q.forEach((P,j)=>{prepC(P,full,mode,1);paint(P,mode,B[j].fb,full)});[A,B]=[B,A]}
+  if(was)RUN.set(C.S.id,was);else RUN.delete(C.S.id);hold.pass=tag;hold.mode=mode;hold.out=new Map(C.its.map((id,j)=>[id,A[j].tex]));x.cur=hold.out.get(x.item)}
 function ctex(key,size,F=cfmt()){const k=key+'@'+size;let t=CT.get(k);if(t){t.used=FRAME;return t}t=target(size,F.type,F.lin&&!key.startsWith('rz'));CT.set(k,t);t.used=FRAME;return t}
 /* each copy is drawn once per pass, however many nodes read it: without that, every Sharpen would draw everything before it twice */
 let PASS=0,STEP=false;
-function prepC(P,full,mode,sub,skip){if(!sub&&!STEP)PASS++;for(const x of P.smp){if(x.kind!=='cache'||x===skip)continue;const C=CACHE.get(x.key);if(!C)continue;x.size=full;
+function prepC(P,full,mode,sub,skip){if(!sub&&!STEP)PASS++;for(const x of P.smp){if(x.kind!=='cache'||x===skip)continue;const C=CACHE.get(x.key);if(!C)continue;x.size=full;if(x.src.rp!=null){runPass(x,C,full,mode);continue}
     /* a Blur's result is already a picture of its own */const bl=node(x.src.n)?.type==='blur'&&C.smp.find(y=>y.src?.bv===x.src.n);if(bl){prepC(C,full,mode,1);x.cur=bl.cur;x.size=bl.size;continue}
     if(x.src.rz){/* drawn again only when a setting changed, and small while it is still being dragged */const sig=C.uni.map(z=>z.n.p[z.p.id]).join();if(C.sg!==sig){C.sgAt=C.sg==null?-99:FRAME;C.sg=sig}
       const size=FRAME-C.sgAt<10?Math.min(512,full):full,t=ctex(x.key,size,zfmt());x.cur=t.tex;x.size=size;if(t.sig!==sig||t.by!==C.prog){t.sig=sig;t.by=C.prog;paint(C,mode,t.fb,size)}continue}
     const cv=x.src.cv!=null,wide=x.src.bh!=null||x.src.bv!=null,lv=wide?blurLevel(C,full):0,size=cv?CVS:Math.max(1,full>>lv);
-    const t=ctex(x.key,size);x.cur=t.tex;x.size=size;if(t.pass===PASS&&t.mode===mode)continue;
-    const own=lv&&x.src.bh!=null?loopTex(C,x.src.bh,full,mode):null;prepC(C,cv?CVS:full,mode,1,own);t.pass=PASS;t.mode=mode;if(cv&&!C.zones.length){if(t.f===FRAME)continue;t.f=FRAME}
+    const t=ctex(x.key,size),so=x.src.ps!=null&&ctex(x.key+'s',size);x.cur=(so||t).tex;x.size=size;const tag=passTag(C);if(t.pass===tag&&t.mode===mode)continue;
+    const own=lv&&x.src.bh!=null?loopTex(C,x.src.bh,full,mode):null;prepC(C,cv?CVS:full,mode,1,own);t.pass=tag;t.mode=mode;if(cv&&!C.zones.length){if(t.f===FRAME)continue;t.f=FRAME}
     if(lv&&x.src.bh!=null)shrink(C,x.src.bh,full,lv);
-    paint(C,mode,t.fb,size)}}
+    paint(C,mode,t.fb,size);if(so)sortPic(t.tex,so.fb,size,node(x.src.ps)?.p.dir)}}
+/* Sort. Every pixel gets a number of 32 bits, kept as the four parts of a color: where its stretch begins (10), its value (12) and its own place (10). Sorting a whole row by that number keeps each stretch where it is. It is a bitonic sort, three steps to a pass. A picture larger than 1024 is sorted in blocks of pixels, which keep their detail */
+const SORTP={},SORTG=`precision highp float;varying vec2 vUV;uniform sampler2D t;uniform float n;uniform vec2 a,b,c;uniform vec3 d;/* d.z: how large the picture is. Alpha is read at the middle of one of its pixels */vec2 mid(vec2 p){return(floor(p*d.z)+.5)/d.z;}vec2 turn(vec2 p){p=d.x>.5?p.yx:p;if(d.y>.5){if(d.x>.5)p.y=1.-p.y;else p.x=1.-p.x;}return p;}vec4 at(float i){return i>=n?vec4(2.):texture2D(t,vec2((i+.5)/n,vUV.y));}\n`;
+function sortPic(src,fb,full,dir){const N=Math.min(1024,full),F={type:gl.UNSIGNED_BYTE,lin:false},T=[ctex('rzsortA',N,F),ctex('rzsortB',N,F)],D=[dir==='up'||dir==='down'?1:0,dir==='left'||dir==='down'?1:0];let k=0;
+  const go=(nm,body,tex,to,size,A)=>{let P=SORTP[nm];if(!P){const p=linkP(SORTG+body);if(!p)return;P=SORTP[nm]={prog:p,a:gl.getAttribLocation(p,'p'),u:Object.fromEntries(['t','s','n','a','b','c','d'].map(u=>[u,gl.getUniformLocation(p,u)]))}}
+      useP(P);gl.bindFramebuffer(gl.FRAMEBUFFER,to);gl.viewport(0,0,size,size);tex.forEach((x,i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,x)});gl.uniform1i(P.u.t,0);gl.uniform1i(P.u.s,1);gl.uniform1f(P.u.n,N);gl.uniform3f(P.u.d,...D,full);['a','b','c'].forEach((u,i)=>gl.uniform2f(P.u[u],...(A?.[i]||[0,0])));gl.drawArrays(gl.TRIANGLE_STRIP,0,4)},
+    step=(nm,body,A,more=[])=>{go(nm,body,[T[k].tex,...more],T[1-k].fb,N,A);k=1-k};
+  /* how many sorted pixels lie in one piece up to here, looking four times as far back in every pass */
+  go('mask','void main(){gl_FragColor=vec4(texture2D(t,mid(turn(vUV))).a>.002?1./255.:0.,0.,0.,1.);}',[src],T[0].fb,N);
+  for(let w=1;w<N;w*=4)step('run','float at2(float i){if(i<0.)return 0.;vec4 q=texture2D(t,vec2((i+.5)/n,vUV.y))*255.;return floor(q.x+.5)+floor(q.y+.5)*256.;}void main(){float i=floor(vUV.x*n),l=at2(i);for(int j=1;j<4;j++)if(l>float(j)*a.x-.5)l+=at2(i-float(j)*a.x);gl_FragColor=vec4(mod(l,256.),floor(l/256.),0.,255.)/255.;}',[[w,0]]);
+  step('key','uniform sampler2D s;void main(){float i=floor(vUV.x*n);vec4 q=floor(texture2D(t,vec2((i+.5)/n,vUV.y))*255.+.5);float m=q.x+q.y*256.,r=i-max(m-1.,0.),l=m<.5?4095.:floor(clamp((texture2D(s,mid(turn(vUV))).a*255.-1.)/254.,0.,1.)*4094.+.5);gl_FragColor=vec4(floor(r/4.),mod(r,4.)*64.+floor(l/64.),mod(l,64.)*4.+floor(i/256.),mod(i,256.))/255.;}',null,[src]);
+  const L=[];for(let B=2;B<N*2;B*=2){L.push([1,B/2]);for(let h=B/4;h>=1;h/=2)L.push([0,h])}
+  for(let i=0;i<L.length;i+=3)step('sort',`float mate(float i,vec2 s){float w=s.y*2.;return s.x>.5?2.*floor(i/w)*w+w-1.-i:mod(floor(i/s.y),2.)<.5?i+s.y:i-s.y;}
+vec4 pick(float i,vec4 x,float j,vec4 y){bool more=dot(sign(x-y),vec4(8.,4.,2.,1.))>0.;return(i<j)==more?y:x;}
+vec4 one(float i){float j=mate(i,a);return pick(i,at(i),j,at(j));}vec4 two(float i){if(b.y<.5)return one(i);float j=mate(i,b);return pick(i,one(i),j,one(j));}
+/* a pixel that is not sorted stays */
+void main(){float i=floor(vUV.x*n);gl_FragColor=at(i);vec4 q=floor(gl_FragColor*255.+.5);if(mod(q.y,64.)>62.5&&q.z>251.5)return;if(c.y<.5)gl_FragColor=two(i);else{float j=mate(i,c);gl_FragColor=pick(i,two(i),j,two(j));}}`,L.slice(i,i+3));
+  go('look','uniform sampler2D s;void main(){vec2 p=d.x>.5?vUV.yx:vUV;if(d.y>.5)p.x=1.-p.x;float x=min(floor(p.x*n),n-1.);vec4 q=floor(texture2D(s,vec2((x+.5)/n,p.y))*255.+.5);p.x=(mod(q.z,4.)*256.+q.w+p.x*n-x)/n;gl_FragColor=vec4(texture2D(t,turn(p)).rgb,1.);}',[src,T[k].tex],fb,full)}
 /* a wide blur has no fine detail, so it is worked out on a smaller picture: halved until it reaches 6 to 12 pixels. A size that varies over the picture stays at full size */
 function blurLevel(C,full){const zs=C.bsize;if(!zs||zs.includes(null)||!cfmt().lin)return 0;let r=Math.min(...zs.map(z=>Math.abs(z.samp?sampled(...z.samp):+z.n.p[z.p.id])))*full,l=0;while(r>=12&&(full>>(l+1))>=32){r/=2;l++}return l}
 function copyTo(fb,size,tex){cpyP=cpyP||linkP('precision highp float;varying vec2 vUV;uniform sampler2D t;void main(){gl_FragColor=texture2D(t,vUV);}');if(!cpyP)return;useP({prog:cpyP,a:gl.getAttribLocation(cpyP,'p')});
   gl.activeTexture(gl.TEXTURE0);gl.uniform1i(gl.getUniformLocation(cpyP,'t'),0);gl.viewport(0,0,size,size);gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.bindTexture(gl.TEXTURE_2D,tex);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
-const blurSrc=(C,id)=>{const l=G.links.find(l=>l.to.n===id&&l.to.s==='color');const k=l&&l.from.n+'_'+l.from.s;return l&&C.smp.find(y=>y.key===k||y.key?.startsWith(k+'L'))};
+const blurSrc=(C,id)=>{const l=G.links.find(l=>l.to.n===id&&l.to.s==='color');const k=l&&l.from.n+'_'+l.from.s;return l&&C.smp.find(y=>y.key===k||y.key?.startsWith(k+'L')||y.key?.startsWith(k+'R'))};
 /* a loop's picture can be halved straight from the loop, without copying it first */
 function loopTex(C,id,full,mode){const y=blurSrc(C,id),Q=y&&CACHE.get(y.key),m=Q&&/^gl_FragColor=vec4\((?:\(uZI\w+>0\.5\?.*:)?texture2D\(uZ(\d+_\d+)([SE]),uv\)\.rgb\)?,1\.\);$/.exec(Q.body[Q.body.length-1]),z=m&&ZST.get(m[1]);
   if(!z||z.size!==full||!zfmt().lin||m[2]==='S'&&(zOld(z,m[1],mode)?z.frames===0:z.frames<=1))return null;y.cur=m[2]==='E'||zOld(z,m[1],mode)?z.tex[z.cur]:z.tex[1-z.cur];y.size=full;return y}
@@ -5532,7 +5667,7 @@ function zfmt(){if(ZF)return ZF;const f=gl.getExtension('OES_texture_float'),fl_
 const freeZ=z=>{z.tex.forEach(t=>gl.deleteTexture(t));z.fb.forEach(f=>gl.deleteFramebuffer(f))};
 function freeC(k){const t=CT.get(k);if(t){gl.deleteTexture(t.tex);gl.deleteFramebuffer(t.fb);CT.delete(k)}}
 function freeUnused(){for(const[k,z]of ZST){const[zid,it]=k.split('_'),S=node(+zid);if(S?.type!=='fstart'||!itemsOf(S).some(i=>i.id===+it)){freeZ(z);ZST.delete(k)}}
-  for(const k of[...CT.keys()])if(!CACHE.get(k.slice(0,k.lastIndexOf('@')).replace(/^dn(\d+)_\d+$/,'bh$1')))freeC(k);
+  for(const k of[...CT.keys()])if(!CACHE.get(k.slice(0,k.lastIndexOf('@')).replace(/~.*/,'').replace(/^dn(\d+)_\d+$/,'bh$1')))freeC(k);
   for(const[M,...ty]of[[IMGT,'imgtex','webpic'],[CAMT,'camera'],[TXT,'text']])for(const[id,e]of M)if(!ty.includes(node(id)?.type)){gl.deleteTexture(e.tex);M.delete(id)}}
 /* a different patch starts with empty loops and memories; undo keeps them */
 function freshState(){PERC.clear();aiSweep(true);if(gl){PARTS.forEach(freePart);PARTS.clear()}if(gl)for(const[k,z]of ZST){freeZ(z);ZST.delete(k)}}
@@ -5587,6 +5722,8 @@ function setUni(P,mode){gl.uniform1f(P.t,VT);if(P.dt)gl.uniform1f(P.dt,DT/DTDIV)
     if(x.kind==='mdl'||x.kind==='spec'||x.kind==='img'||x.kind==='cache'||x.kind==='cam'||x.kind==='txt'||x.kind==='dots'||x.kind==='mem'){gl.activeTexture(gl.TEXTURE0+u);gl.bindTexture(gl.TEXTURE_2D,x.kind==='mdl'?aiTex(x.nid,x.i):x.kind==='spec'?specTex(x.nid):x.kind==='img'?imgTex(x.nid):x.kind==='cam'?camTex(x.nid):x.kind==='txt'?txtTex(x.nid).tex:x.kind==='mem'?MEM?.get(x.key)?.[MEMC].tex||blackTex():x.kind==='dots'?PARTS.get(node(x.nid)?.pair)?.out?.tex||blackTex():x.cur||null);gl.uniform1i(x.loc,u);u++;continue}const z=ZST.get(x.key);
     if(x.kind==='val'){gl.uniform1f(x.loc,PERC.get(x.nid)?.vals[x.k]??0);continue}
     if(x.kind==='stop'){const S=node(x.nid)?.stops,s=S?.[Math.min(x.i,S.length-1)];if(s)gl.uniform4f(x.loc,...hex(s.c),s.p);continue}
+    if(x.kind==='pi'){gl.uniform1f(x.loc,RUN.get(x.sid)?.i||0);continue}
+    if(x.kind==='pv'){gl.activeTexture(gl.TEXTURE0+u);gl.bindTexture(gl.TEXTURE_2D,RUN.get(x.sid)?.tex?.get(x.item)||null);gl.uniform1i(x.loc,u);u++;continue}
     if(x.kind==='rep'){gl.uniform1f(x.loc,REP?.get(x.nid)||0);continue}
     if(x.kind==='t0'){gl.uniform1f(x.loc,inst.get(x.nid)?.t0||0);continue}
     if(x.kind==='time'){gl.uniform1f(x.loc,inst.get(x.nid)?.at?.(ATF)??0);continue}
@@ -5684,7 +5821,7 @@ function runBridges(){const L=bridges.flatMap(B=>[inst.get(B.n),...CPS.get(B.n)|
   gl.bindFramebuffer(gl.FRAMEBUFFER,T.fb);gl.readPixels(0,0,64,Math.ceil(L.length/64),gl.RGBA,gl.UNSIGNED_BYTE,T.buf);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   L.forEach(({B,I},i)=>I.outs[B.s].offset.setTargetAtTime(unpackF(T.buf.subarray(i*4,i*4+4)),now(),0.015))}
 function renderImages(){if(!gl||GLOST)return;const outs=G.nodes.filter(n=>n.type==='imgout');
-  if(imgDirty){imgDirty=false;PGEN++;progs.clear();samps.forEach(S=>{try{S.an.disconnect()}catch(e){}});samps.clear();
+  if(imgDirty){imgDirty=false;PGEN++;PASSES.clear();progs.clear();samps.forEach(S=>{try{S.an.disconnect()}catch(e){}});samps.clear();
     bridges=findBridges();
     CACHE.clear();
     for(const o of outs){const l=linkTo(o.id,'color'),W=l&&!o.mute?pw(l):0;if(!W){const P=build(o);if(P)progs.set(o.id,P);continue}
