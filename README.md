@@ -1,6 +1,6 @@
 # Procedural Studio
 
-Procedural Studio is a node editor for sound and images that runs in the browser. You connect nodes with wires, and you hear and see the result while you work. The whole app is one HTML file with no libraries and no build step.
+Procedural Studio is a node editor for sound and images that runs in the browser. You connect nodes with wires, and you hear and see the result while you work. The whole app is one HTML file with no build step.
 
 **[Open Procedural Studio](https://jeremy5909.github.io/procedural-studio/)** (nothing to install)
 
@@ -14,7 +14,7 @@ Procedural Studio is a node editor for sound and images that runs in the browser
 
 One wire can hold a whole chord. Connect a Keyboard to an Oscillator, press three keys, and the Oscillator plays all three. A node that receives several values does its job once for each, so an Envelope or Filter further down still treats every note separately. Speakers mixes them at the end.
 
-A socket carrying several values is drawn as a diamond. On a Keyboard you can click it to pass on only the newest key, and click again to get the whole chord back.
+A circle carries one value and a diamond carries several, on inputs and outputs alike. A tall bar is an input that joins everything into one result, like the one on Speakers. On a Keyboard you can click it to pass on only the newest key, and click again to get the whole chord back.
 
 You can make a diamond by typing several numbers into one Number node, or by plugging several wires into one input. Click a value in a Number to give it its own output.
 
@@ -29,6 +29,14 @@ It works for pictures too. Three numbers in a Noise Texture make three pictures,
 ### Data from the web
 
 **Web Request** downloads a picture, a sound or JSON and CSV data from an address. With data, you click the values you want and each one becomes an output. A list comes out as a diamond.
+
+### AI models
+
+**Computer Vision** finds hands, heads or the points of a body in a picture. Pick which one from its menu. It gives the position of everything it finds as a diamond, so two hands can play two notes. Only the model you pick is downloaded.
+
+To use your own model, paste its address into **Web Request** and the node turns into that model, with the model's own inputs and a list of its results to pick from. An object detector gives you a score and a position for everything it finds. A style or depth model gives you a picture.
+
+It takes models in the ONNX format, which many models on [Hugging Face](https://huggingface.co/models?library=onnx) come in. They run on your computer, so your camera picture never leaves it.
 
 ### Sound you can edit as a picture
 
@@ -102,6 +110,7 @@ Open the menu at the top right to load any of these. The [examples page](https:/
 | Piano Round | Two Piano Rolls of different lengths play one piano, so the melody and the low notes line up differently every time around. |
 | Drum Loop | Four drums in a Piano Roll, a Timeline that brings them in and out, and a buzzing bass that ducks under the kick. |
 | Spectrogram | A piano is turned into a picture, blurred sideways, and turned back into sound. |
+| Hand Theremin | An AI model finds your hands on camera. Each hand plays a note and glows. |
 
 **Images**
 
@@ -168,5 +177,7 @@ Procedural Studio is inspired by three programs:
 - [Blender](https://www.blender.org), for how the nodes look and work, and many of the shortcuts
 - [Houdini](https://www.sidefx.com/products/houdini/), for building everything from small general nodes, and for loops drawn as a start and an end
 - [TouchDesigner](https://derivative.ca), for live sound and images in one patch
+
+AI models run on [ONNX Runtime Web](https://onnxruntime.ai) (MIT license), which is downloaded when a model is used. Computer Vision uses the palm and face detectors from Google's [MediaPipe](https://github.com/google-ai-edge/mediapipe) and Google's MoveNet (all Apache 2.0). The converted face model comes from [garavv](https://huggingface.co/garavv/blazeface-onnx), MoveNet from [Xenova](https://huggingface.co/Xenova/movenet-singlepose-lightning), and the palm model from [PINTO0309](https://github.com/PINTO0309/hand-gesture-recognition-using-onnx) (Apache 2.0 license).
 
 The voice in Talking Piano is John F. Kennedy's inaugural address from 20 January 1961. It's in the public domain and comes from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:JFK_inaugural_address.ogg).

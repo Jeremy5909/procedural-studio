@@ -6,7 +6,8 @@ What Procedural Studio should be, as decided by its author. Check every change a
 
 - It is a general procedural engine, in the spirit of Blender, Houdini and TouchDesigner. Sound came first, and pictures count just as much.
 - If something can be coded, it should be possible to make it here. When it isn't, give the app a general ability. Don't add a node that does that one thing.
-- Agree on a new node or a change to how the app works before building it.
+- Agree on a new node, a new kind of wire or a change to how the app works before building it.
+- One HTML file with no libraries. The one exception is the runtime for AI models, which is only downloaded when a model is used.
 
 ## Nodes
 
@@ -26,9 +27,9 @@ What Procedural Studio should be, as decided by its author. Check every change a
 ## Wires
 
 - A wire that carries sound is green, whatever node it comes from.
-- An output is a diamond when it carries several values, and a circle when it carries one. This is the same on every node.
-- An input is a circle when the node takes values one at a time and does its job once for each. It is a diamond when the node takes them all together and gives one result.
-- A click switches an input only where both make sense, like A of Math. An output can be clicked only on the nodes that make the values (Keyboard, Random, Repeat End). Everywhere else it just shows what it carries.
+- The shape of a socket says how many values it carries, the same on inputs and outputs of every node: a circle is one, a diamond is several.
+- An input that joins everything into one result is a tall bar. Settings are circles until several values arrive. Inputs made for joining, like Speakers and Image Output, always show the bar.
+- A click switches an input between diamond and bar only where both make sense, like A of Math. An output can be clicked only on the nodes that make the values (Keyboard, Random, Repeat End). Everywhere else it just shows what it carries.
 - A diamond output holds a fixed number of values, or it is endless and gives every new wire a value of its own, like Random. No setting for how many.
 - Only the node that makes the values has an endless diamond. It does not pass through: a node after it has one value, the same in all its wires.
 - Number puts values together with its extra inputs, and takes them apart with a click on a value. Neither needs a node of its own.
@@ -77,7 +78,7 @@ Don't add these unless the author asks:
 - cells and cellular automata
 - steps in Timeline, or a separate step sequencer or drum pad node (Piano Roll does those jobs: how it is wired decides if its rows are pitches or instruments)
 - Notes Zone and Growth Zone
-- built-in AI models and hand, face or pose tracking
+- AI models built into the app, or a separate node for each model (Web Request brings in any model from its address, and Computer Vision is a group that picks between a few)
 - 3D shapes and a recorder
 - a text-to-speech node, a Grains node
 - Skew on Transform
