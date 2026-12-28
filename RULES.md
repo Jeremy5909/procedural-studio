@@ -25,10 +25,12 @@ What Procedural Studio should be, as decided by its author. Check every change a
 
 ## Wires
 
+- A wire that carries sound is green, whatever node it comes from.
 - An output is a diamond when it carries several values, and a circle when it carries one. This is the same on every node.
 - An input is a circle when the node takes values one at a time and does its job once for each. It is a diamond when the node takes them all together and gives one result.
-- A click switches an input only where both make sense, like A of Math. A click on a diamond output keeps only the newest value.
+- A click switches an input only where both make sense, like A of Math. An output can be clicked only on the nodes that make the values (Keyboard, Random, Repeat End). Everywhere else it just shows what it carries.
 - A diamond output holds a fixed number of values, or it is endless and gives every new wire a value of its own, like Random. No setting for how many.
+- Only the node that makes the values has an endless diamond. It does not pass through: a node after it has one value, the same in all its wires.
 - Number puts values together with its extra inputs, and takes them apart with a click on a value. Neither needs a node of its own.
 - The same goes for pictures: a diamond in a setting of a picture node makes one picture per value, and Image Output shows them side by side.
 - Several wires in one input count as several values. An input that can only use one value takes one wire.
@@ -40,7 +42,7 @@ What Procedural Studio should be, as decided by its author. Check every change a
 
 - Build bigger things as groups that can be opened and changed. A plain node is fine when a group gains nothing.
 - The inside should be easy to follow: left to right, about five named steps, on one screen. Put a frame around a part that has a name.
-- A part used once is a frame, so there are few layers to open. Use a group inside a group only when the part is used several times or is in the Add menu.
+- A part used once is a frame, so there are few layers to open. Use a group inside a group only when the part is used several times or is in the Add menu. Big examples are an exception: Black Hole, Falling Pendulum, Ink and Talking Piano keep a few groups that are used once, because they make a large patch readable.
 - Inside a group, use an existing node when there is one for the job.
 - Instruments copy how the real one works. They are judged by ear, one at a time.
 - Randomness comes from noise. Don't use the trick of scrambling numbers with a sine.
@@ -48,7 +50,8 @@ What Procedural Studio should be, as decided by its author. Check every change a
 ## Names and text
 
 - Names are short and standard, as in Blender where Blender has one.
-- The same thing has the same name on every node.
+- The same thing has the same name on every node, and shows its number the same way: ° for turning, % for Mix, Hz for a rate. Sound is called Audio on every input and output.
+- The numbers a node starts with work for sound and pictures alike, usually 0 to 1. A slider doesn't reach values that make no sense.
 - A description says what the node does. It doesn't explain how to use it.
 - Categories say what their nodes do. No category for a single node.
 - Give a node its own name in an example only when that helps, such as telling two of the same type apart.
@@ -56,6 +59,8 @@ What Procedural Studio should be, as decided by its author. Check every change a
 ## Editor
 
 - Work like Blender where possible.
+- A double click on a graph zooms into it smoothly, and the next one goes back.
+- With nothing saved, the app opens an example.
 - The canvas fills the screen. No top bar, and shortcuts stay behind the **?** button.
 - Picture quality comes before speed. Make drawing smarter, and don't lower the quality.
 
@@ -70,7 +75,7 @@ What Procedural Studio should be, as decided by its author. Check every change a
 Don't add these unless the author asks:
 
 - cells and cellular automata
-- a step sequencer
+- a separate step sequencer node (Timeline's Type Steps does that job)
 - Notes Zone and Growth Zone
 - built-in AI models and hand, face or pose tracking
 - 3D shapes and a recorder

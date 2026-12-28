@@ -4,7 +4,7 @@ Procedural Studio is a node editor for sound and images that runs in the browser
 
 **[Open Procedural Studio](https://jeremy5909.github.io/procedural-studio/)** (nothing to install)
 
-**Documentation:** [Wiki](https://github.com/Jeremy5909/procedural-studio/wiki) · [Guide](https://github.com/Jeremy5909/procedural-studio/wiki/Guide) · [All 80 nodes](https://github.com/Jeremy5909/procedural-studio/wiki/All-nodes) · [Examples](https://github.com/Jeremy5909/procedural-studio/wiki/Examples)
+**Documentation:** [Wiki](https://github.com/Jeremy5909/procedural-studio/wiki) · [Guide](https://github.com/Jeremy5909/procedural-studio/wiki/Guide) · [All nodes](https://github.com/Jeremy5909/procedural-studio/wiki/All-nodes) · [Examples](https://github.com/Jeremy5909/procedural-studio/wiki/Examples)
 
 ![Stripes warped by a noise texture, drawn behind the nodes that make them](docs/marble.jpg)
 
@@ -14,7 +14,7 @@ Procedural Studio is a node editor for sound and images that runs in the browser
 
 One wire can hold a whole chord. Connect a Keyboard to an Oscillator, press three keys, and the Oscillator plays all three. A node that receives several values does its job once for each, so an Envelope or Filter further down still treats every note separately. Speakers mixes them at the end.
 
-A socket carrying several values is drawn as a diamond. Click it and it becomes a circle that passes on only the newest value. Click again to get them all back.
+A socket carrying several values is drawn as a diamond. On a Keyboard you can click it to pass on only the newest key, and click again to get the whole chord back.
 
 You can make a diamond by typing several numbers into one Number node, or by plugging several wires into one input. Click a value in a Number to give it its own output.
 
@@ -37,6 +37,12 @@ It works for pictures too. Three numbers in a Noise Texture make three pictures,
 If you plug a sound straight into an image node, the app adds the two converters for you. They're normal nodes, so you can change or delete them.
 
 ![A piano drawn as a spectrogram, blurred, and turned back into sound](docs/spectrogram.jpg)
+
+### Pieces that change over time
+
+**Timeline** draws how values change from start to end. Each line you draw is an output, so one Timeline can open a filter, raise the volume and move a picture together. Double-click its graph to zoom in for detail.
+
+Set its Type to Steps and it becomes a grid of squares you click on and off. Every row is an output that can hit a **Drum**, play a sound file or start anything else.
 
 ### Loops
 
@@ -92,6 +98,8 @@ Open the menu at the top right to load any of these. The [examples page](https:/
 | Keyboard Synth | Two detuned saws and a sub play through a filter. Every note sends out a colored ripple. |
 | Talking Piano | A piano speaks a line from a 1961 speech using only its own notes. Read the words on screen as you listen. |
 | Generative Music | Three random notes at a time play as a chord over a low drone, each with a glow in its own color. |
+| Sunrise | One Timeline opens up a chord and fades it out while the sun climbs and the sky turns to day. |
+| Drum Loop | Four drums on a grid you can click, a second Timeline that brings them in and out, and a buzzing bass that ducks under the kick. |
 | Drifting Chord | Three pitches in one wire play as a chord, and every note swells on its own. |
 | Spectrogram | A piano is turned into a picture, blurred sideways, and turned back into sound. |
 | Wobbly Piano | Move the mouse to the right and the piano's pitch wobbles like a worn-out tape. |
