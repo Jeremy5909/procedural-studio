@@ -121,7 +121,7 @@ Sockets are 13 px circles centered on the node edge (outputs on the right of the
 - **Groups with `any` sockets** (Hold, Smooth, Change, Map Range): `retype()` runs at the start of every `refresh`. If a color feeds an `any` input, all `any` sockets of that group become `col`, and so do the nodes and zone items inside marked `any`; otherwise they are `flt`. It repeats until nothing changes, so chains and nested groups settle. An `any` input keeps its number field when unwired, and a plain number counts for red, green and blue alike.
 - **Menu Switch** carries as many values as its picked input (`pickedIn`). A Web Request that only leads to inputs that are not picked rests (`restWebs`, `RESTS`, worked out in `refresh`): it downloads nothing and its model does not run until it is picked. One with nothing wired to it, or that also leads somewhere else, keeps working.
 - **Index Switch and Menu Switch** work on colors while a color is wired into one of their items, also through a reroute, and on numbers otherwise (`switchType`, at the start of every `refresh`). There is no menu for it. On an Index Switch the items without a wire become color pickers and back.
-- **Math** has a Type menu (Value / Color). Wiring a color in by hand sets it to Color (`autoType`), except for Less than and Greater than, which keep comparing brightness. The Type row stays hidden until a color is involved, except on an unwired Mix. Color math works on each channel separately, without clamping. Math is also the mixer: **Mix** with Factor crossfades numbers, sounds or colors, and colors get the blend modes too. A color wired into Factor doesn't change the type.
+- **Math** has a Type menu (Value / Color). Wiring a color in by hand sets it to Color (`autoType`), except for Less than and Greater than, which keep comparing brightness. Color math works on each channel separately, without clamping. Math is also the mixer: **Mix** with Factor crossfades numbers, sounds or colors, and colors get the blend modes too. A color wired into Factor doesn't change the type.
 - **Zones:** Feedback and Repeat items take the kind of the wire that made them.
 - **Sound in Hold:** when what feeds Hold is a sound (`isSound`), `retype` swaps the inside of the group for `holdsnd` (`swapIn`), and back when it isn't, unless the inside was edited. The number version reads one value per 128 samples, which would turn a sound into a staircase.
 - **Warp** swaps its inside the same way (`SWAP`: `warp` / `warpsnd`). Pictures: each pixel reads the input at X + (red × 2 − 1) × Amount and Y + (green × 2 − 1) × Amount, so middle grey moves nothing. Sound: a delay of Amount × 10 ms × (1 + Warp by), so slow waves bend the pitch and fast ones add new tones. Checks: 440 Hz with a 3 Hz sine at Amount 0.2 swings between about 424 and 456 Hz, and Amount 0 leaves both a picture and a tone as they were.
@@ -633,13 +633,14 @@ Many menu entries are **groups built from basic nodes** rather than code (Append
 - **Color Match:** `max(0, 1 − d / Tolerance)`, where d is the distance to Target in RGB, scaled so black to white is 1.
 - **Find Position:** the center and amount of the bright part of a mask. Sample (Average) of the color (x·m, y·m, m) gives `X = avg(x·m) / avg(m)`, the same for Y, and `Amount = avg(m)`. Found is `Amount > Smallest`; while nothing is found, a Feedback Zone holds the last position.
 
-**Computer Vision** (group `vision`, in Analyze) finds hands, heads or the points of a body. Inside, each choice is a Web Request with its own model, and four Menu Switches (Score, X, Y, Size) follow the Find menu. X and Y run from 0 to 1 with Y up. Found is `Score > Threshold`.
+**Computer Vision** (group `vision`, in Analyze) finds hands, heads, the points of a body or a whole person. Inside, each choice is a Web Request with its own model, and five Menu Switches (Score, X, Y, Size, Factor) follow the Find menu. X and Y run from 0 to 1 with Y up. Found is `Score > Threshold`. Hands and Heads have Keep Order on, so each hand or head stays in its place, and Hands leaves out rows under Threshold, because its model always answers with hundreds of rows. The points of a body always come in the same order.
 
 | Find | Model | What it gives |
 |---|---|---|
 | Hands | Palm Detection (MediaPipe, converted by PINTO0309) | up to 4 hands: middle and size of the palm |
 | Heads | BlazeFace (MediaPipe, converted by garavv) | up to 4 heads: the nose, and the width of the head as Size. It leaves out what is under Threshold, so every head it gives counts as found. It is made for faces near the camera |
 | Body | MoveNet Lightning (Google, converted by Xenova) | 17 points of one person, in this order: nose, eyes, ears, shoulders, elbows, wrists, hips, knees, ankles, left before right. The Camera picture is mirrored, so left and right trade places there |
+| Person | Selfie Segmentation (MediaPipe, converted by onnx-community) | Factor, a picture of 256 × 256: 1 where there is a person, 0 everywhere else, soft at the edges. Everyone in the picture counts |
 
 Another model is added by opening the group and giving it an item with the same name in each Menu Switch.
 
@@ -867,7 +868,7 @@ On a Mac, Cmd works wherever Ctrl is listed, except Cmd H. Shortcuts are ignored
   - *Data (JSON, or a table with commas, semicolons or tabs):* a list of every number found (300 at most), each with its value. Clicking one adds or removes its output, as one undo step. A list is a diamond with its first 31 values; channel 0 repeats the first one. Lists inside a list of 8 or fewer count as separate values ("coordinates 3"). True and false are 1 and 0, and anything that is not a number is 0. A table without a heading row names its columns "Column 1" and so on.
   - *AI model (a file in the ONNX format, known by the address ending in .onnx or .ort or by its first bytes):* the node becomes that model.
     - Its inputs are the model's own. An input with a color for every pixel is a Color input; every other one is a number input, and one that wants a list takes a whole diamond in order. The model runs whenever something that goes in has changed and it is done with the last picture, 30 times a second at most. With no picture wired in it does not run.
-    - An answer of numbers appears in the same list as data. An answer with a row for each thing found gives one entry per column, and each output is a diamond with one value per row. **Rows** (1 to 31) sets how many. If the model itself says it can give more rows than it did, the output is a diamond from the start, and rows it did not give are not in use. An answer that is a single row gives **All** (a diamond), **Largest**, **Place of largest** (counted from 0) and each value by itself; **Columns** cuts such a row into rows of that length. Places that are not in use are `NIL`. Outputs are named after the column when the model names its columns (`score_x_y`), and can be renamed with a double click.
+    - An answer of numbers appears in the same list as data. An answer with a row for each thing found gives one entry per column, and each output is a diamond with one value per row. **Rows** (1 to 31) sets how many. If the model itself says it can give more rows than it did, the output is a diamond from the start, and rows it did not give are not in use. **Keep Order** (Off, On; default Off) keeps each thing in one place of the diamond: every row of a new answer takes the place of the old row it is closest to, judged by the picked values, and values that jump around count less (`aiKeep`). The place of a row that is gone is held for a third of a second and at least two answers. New rows take a free place. With it on there is also **Threshold** (0 to 1, wireable, default 0): rows whose first picked value is under it are left out before places are given, and 0 leaves none out. An answer that is a single row gives **All** (a diamond), **Largest**, **Place of largest** (counted from 0) and each value by itself; **Columns** cuts such a row into rows of that length. Places that are not in use are `NIL`. Outputs are named after the column when the model names its columns (`score_x_y`), and can be renamed with a double click.
     - An answer that is a picture (1, 3 or 4 colors, at least 16 px a side) becomes a Color output. **Output Range** says which numbers are black and white: Stretch (the lowest and highest in the picture), 0 to 1, -1 to 1, 0 to 255.
     - **Input Range** says which numbers the model wants for black and white: 0 to 1, -1 to 1, 0 to 255, or ImageNet (0 to 1 with ImageNet's average and spread). It is not shown when the model takes whole bytes. **Size** (32 to 1024, default 256) shows only when the model leaves the size of its picture open.
     - The model runs in a worker, so sound and picture never wait for it. It starts on the processor. If three runs take over 60 ms on average, the graphics card is tried once and kept when it needs less than 0.7 of the time.
@@ -987,7 +988,7 @@ Categories in order, with header colors: Input `#b4553e`, Signal `#2b8790`, Text
 - **Movement** — group template `movement`. "White where a picture is changing, black where it is still." _(search words: movement motion detect change difference moving activity camera track)_
 - **Color Match** — group template `match`. "White where a picture is close to a color, fading to black as it gets further from it." _(search words: color match key chroma find select mask green screen track)_
 - **Find Position** — group template `locate`. "Where the bright part of a picture is, and how much of the picture it fills." _(search words: find position track tracker locate where center blob follow)_
-- **Computer Vision** — group template `vision`. "Finds hands, heads or the points of a body in a picture with an AI model." _(search words: computer vision ai model track tracker tracking hand hands head face body pose skeleton people detect find camera)_
+- **Computer Vision** — group template `vision`. "Finds hands, heads, the points of a body or a whole person in a picture with an AI model." _(search words: computer vision ai model track tracker tracking hand hands head face body pose skeleton people detect find camera person mask cut out background green screen segment)_
 - **Level** — group template `level`. "How loud a sound is right now, as a number." _(search words: loudness volume amplitude envelope follower rms meter audio react)_
 
 ### Utilities
@@ -1649,15 +1650,14 @@ glsl(c){const f=c.v('flt',c.in('fac','flt')).e,m=c.p.interp;let e=`${c.stop(0)}.
 ```js
 const UNARY=new Set(['absolute','square root','floor','fraction','sine','cosine','logarithm','hyperbolic tangent','round','ceiling','sign','exponent','tangent','clamp 0 to 1','smoothstep']);
 const MATH={add:'A+B',subtract:'A-B',multiply:'A*B',divide:'A/(abs(B)<1e-6?1e-6:B)',power:'(A==0.?(B==0.?1.:0.):pow(abs(A),B))',minimum:'min(A,B)',maximum:'max(A,B)',modulo:'mod(A,B)','less than':'(A<B?1.:0.)','greater than':'(A>B?1.:0.)',absolute:'abs(A)','square root':'sqrt(max(A,0.))',distance:'length(vec2(A,B))',floor:'floor(A)',fraction:'fract(A)',sine:'sin(A)',cosine:'cos(A)',arctan2:'atan(A,B)',logarithm:'log(max(A,1e-6))','hyperbolic tangent':'th(A)',round:'floor(A+.5)',ceiling:'ceil(A)',sign:'sign(A)',exponent:'exp(min(A,80.))',tangent:'tan(A)','clamp 0 to 1':'clamp(A,0.,1.)',smoothstep:'smoothstep(0.,1.,A)','ping-pong':'(abs(B)<1e-6?0.:abs(B)-abs(mod(A,2.*abs(B))-abs(B)))',mix:'B',difference:'abs(A-B)',screen:'1.-(1.-A)*(1.-B)',overlay:'(A<.5?2.*A*B:1.-2.*(1.-A)*(1.-B))','soft light':'(1.-2.*B)*A*A+2.*B*A','color dodge':'min(A/max(1.-B,1e-4),1.)','color burn':'1.-min((1.-A)/max(B,1e-4),1.)'};
-/* Math on colors works on red, green and blue separately; a plain number counts for all three. Type only shows once a color is involved */
-const colorIn=n=>G.links.some(l=>l.to.n===n.id&&(l.to.s==='a'||l.to.s==='b'||/^i\d/.test(l.to.s))&&srcKind(n.id,l.to.s)==='col');
+/* Math on colors works on red, green and blue separately; a plain number counts for all three. */
 /* Factor fades from A to the result. It shows for mixing and blending, and for simple arithmetic on colors */
 const TINT=['screen','overlay','soft light','color dodge','color burn'],MIXES=new Set(['mix',...TINT]),FADES=new Set(['add','subtract','multiply','divide','minimum','maximum','difference']);
 const facOn=n=>MIXES.has(n.p.op)||n.p.type==='color'&&FADES.has(n.p.op)||isDriven(n.id,'fac'),facDef=op=>op==='mix'?0.5:1;
 const MATHOPS={flt:['add','subtract','multiply','divide','mix',...Object.keys(MATH).filter(o=>!FADES.has(o)&&!MIXES.has(o)||['minimum','maximum','difference'].includes(o))]};MATHOPS.col=[...MATHOPS.flt,...TINT];
 /* on colors, A and B are each a color or a plain number, whichever was picked */
 const MATHC={a:'#e8643c',b:'#3c7ee8'},isPick=(n,s)=>n?.p?.type==='color'&&(n.p[s]==null?MIXES.has(n.p.op):typeof n.p[s]==='string'),MIO={};
-const mathIO=n=>{const k=n?.p?.type==='color'?'col':'flt',pa=isPick(n,'a'),pb=isPick(n,'b');return MIO[k+pa+pb]??={outs:[['value','Value',k]],params:[{...S('type','Type',['value','color'],'value'),when:(v,w,n)=>!!n&&!n.any&&(n.p?.type==='color'||n.p?.op==='mix'&&!w('a')&&!w('b')||colorIn(n))},S('op','Operation',MATHOPS[k],'add'),
+const mathIO=n=>{const k=n?.p?.type==='color'?'col':'flt',pa=isPick(n,'a'),pb=isPick(n,'b');return MIO[k+pa+pb]??={outs:[['value','Value',k]],params:[{...S('type','Type',['value','color'],'value'),when:(v,w,n)=>!n?.any},S('op','Operation',MATHOPS[k],'add'),
   ...[['a','A',pa],['b','B',pb]].map(([id,l,c])=>{const o=id==='b'?{when:(v,w,n)=>!UNARY.has(v('op'))&&!(n&&folds(n))}:{};return c?C(id,l,MATHC[id],o):F(id,l,-10,10,0.5,{sym:1,curve:2,k,...o})}),F('fac','Factor',0,1,1,{u:'%',when:(v,w,n)=>!!n&&facOn(n)&&!(folds(n)&&!isDriven(n.id,'b'))})]}};
 /* mixing colors starts from colors, not numbers */
 const greyHex=v=>'#'+Math.round(clamp(+v||0,0,1)*255).toString(16).padStart(2,'0').repeat(3);
@@ -2301,7 +2301,7 @@ function playSnd(n,R,W,B){if(!MATHOK)return{};
   - `gate`, `speed`, `play`: as on Sound File, only for a sound. `ext`: as on Image Texture, only for a picture
   - `every` Every: 0 … 3600, default 0 s [curve 3], wireable (flt)
   - `get` Fetch: 0 … 1, default 0, wireable (flt)
-  - `rng` Input Range, `size` Size, `orng` Output Range, `cols` Columns, `rows` Rows: only for an AI model (section 14)
+  - `rng` Input Range, `size` Size, `orng` Output Range, `cols` Columns, `rows` Rows, `keep` Keep Order, `least` Threshold: only for an AI model (section 14)
 - Menu description: Downloads a picture, a sound, data or an AI model from a web address. A model gets the inputs and results it was made with.
 - Source:
 ```js
@@ -2351,7 +2351,7 @@ function webTake(n){const r=webOf(n);if(!r)return;const I=inst.get(n.id),S=WEBS.
   webRebuild(n)}
 function webRebuild(n){const has=new Set(outsOf(n).map(o=>o[0])),ins=new Set(paramsOf(n).map(p=>p.id));G.links.filter(l=>l.from.n===n.id&&!has.has(l.from.s)||l.to.n===n.id&&!ins.has(l.to.s)).forEach(rmLink);rebuildNode(n);refresh()}
 const webShape=n=>(n.items||[]).map(i=>i.id+':'+webWide(n,'v'+i.id)).join();
-const webShow=v=>{const f=x=>String(Number.isInteger(x)?x:+x.toPrecision(5));return Array.isArray(v)?`${v.length} × ${v.slice(0,3).map(f).join(', ')}${v.length>3?'…':''}`:f(v)};
+const webShow=v=>{const f=x=>String(Number.isInteger(x)?x:+x.toPrecision(5));if(Array.isArray(v))v=v.filter(x=>x!==NIL);return Array.isArray(v)?!v.length?'–':`${v.length} × ${v.slice(0,3).map(f).join(', ')}${v.length>3?'…':''}`:f(v)};
 /* the values to pick from. The rows stay when only their numbers change, so a click never misses */
 function webList(n){const L=els.get(n.id)?.querySelector('.wlist'),r=webOf(n),ai=isAi(n);if(!L||!ai&&!r?.data)return;const now=ai?aiPaths(n):r.paths,on=new Set((n.items||[]).map(i=>JSON.stringify(i.path))),all=[...now],have=new Set(all.map(p=>JSON.stringify(p)));for(const i of n.items||[])if(!have.has(JSON.stringify(i.path)))all.unshift(i.path);
   const K=all.map(p=>JSON.stringify(p)),off=k=>now.length>0&&!have.has(k),val=(p,k)=>off(k)?'missing':!now.length?'':webShow(ai?aiRead(n,p):webRead(r.data,p)),sig=K.map(k=>k+on.has(k)+off(k)).join(),was=L.hidden;L.hidden=!all.length;if(was!==L.hidden)requestAnimationFrame(drawWires);
@@ -2424,7 +2424,19 @@ function aiTab(n,k){const t=AIM.get(n.id)?.res?.[k];if(!t)return null;const s=[.
 const aiRows=(n,k)=>Math.max(AIM.get(n.id)?.rows?.[k]||0,aiTab(n,k)?.R||0);
 function aiPaths(n){const out=[],M=AIM.get(n.id);for(const k of Object.keys(M?.res||{})){const{C}=aiTab(n,k);if(C>1&&aiRows(n,k)<2)out.push([k,'all'],[k,'max'],[k,'at']);for(let i=0;i<C&&out.length<300;i++)out.push([k,i])}return out}
 function aiRead(n,[k,c]){const T=aiTab(n,k);if(!T)return 0;const{d,R,C,turn}=T;if(c==='all')return Array.from(d.slice(0,31));if(c==='max'||c==='at'){let b=0;for(let i=1;i<d.length;i++)if(d[i]>d[b])b=i;return d.length?c==='at'?b:d[b]:0}
-  if(c>=C)return 0;const v=Array.from({length:Math.min(31,R)},(_,r)=>turn?d[c*R+r]:d[r*C+c]);return aiRows(n,k)>1?v:v[0]??0}
+  if(c>=C)return 0;const at=r=>turn?d[c*R+r]:d[r*C+c],K=n.p.keep==='on'&&AIM.get(n.id).keep?.[k],v=K?Array.from(K,o=>o?.r>=0?at(o.r):NIL):Array.from({length:Math.min(31,R)},(_,r)=>at(r));return aiRows(n,k)>1?v:v[0]??0}
+/* Keep Order: each row of a new answer goes to the place of the old row it is closest to, judged by the picked values, so a hand stays in one place of the diamond. A value counts less the more it usually changes from one answer to the next (e), so a jumpy score does not outweigh the position. Rows whose first picked value is under Threshold count as gone: many detectors always answer with hundreds of rows, nearly all of them with a score near 0. The place of a row that is gone is held for a third of a second and at least two answers. A new row takes a free place first, then the one that has been held the longest */
+function aiKeep(n,M,tn){if(n.p.keep!=='on'){delete M.keep;return}const old=M.keep||{};M.keep={};M.step??={};for(const k in M.res){const T=aiTab(n,k);if(!T||aiRows(n,k)<2&&!(webOf(n)?.rows?.[k]>1))continue;
+  const W=Math.min(31,Math.round(n.p.rows||31)),pk=[...new Set((n.items||[]).filter(i=>i.path[0]===k&&typeof i.path[1]==='number'&&i.path[1]<T.C).map(i=>i.path[1]))],cs=pk.length?pk:Array.from({length:Math.min(T.C,300)},(_,c)=>c),
+    val=(r,c)=>+(T.turn?T.d[c*T.R+r]:T.d[r*T.C+c])||0,ids=[];for(let r=0;r<T.R&&ids.length<W;r++)if(!(M.least>0)||!pk.length||val(r,pk[0])>=M.least)ids.push(r);
+  const now=ids.map(r=>cs.map(c=>val(r,c))),P=Array.from({length:W},(_,i)=>{const o=old[k]?.[i];return o&&o.v.length===cs.length&&(tn-o.t<333||o.miss<2)?o:null});
+  const E=M.step[k]?.length===cs.length?M.step[k]:M.step[k]=cs.map(()=>0),top=cs.map((_,j)=>now.reduce((m,v)=>Math.max(m,v[j]**2),0)),far=(r,p)=>now[r].reduce((s,x,j)=>s+(x-P[p].v[j])**2/(E[j]+top[j]*1e-4+1e-12),0),got=Array(W).fill(-1),free=new Set(now.keys()),L=[];
+  now.forEach((_,r)=>P.forEach((o,p)=>{if(o)L.push([far(r,p),r,p])}));L.sort((a,b)=>a[0]-b[0]);for(const[,r,p]of L)if(free.has(r)&&got[p]<0){got[p]=r;free.delete(r)}
+  /* two rows trade places while that brings them closer together */
+  for(let go=true,t=0;go&&t<31;t++){go=false;for(let p=0;p<W;p++)for(let q=p+1;q<W;q++){const a=got[p],b=got[q];if(a>=0&&b>=0&&far(a,q)+far(b,p)<far(a,p)+far(b,q)-1e-12){got[p]=b;got[q]=a;go=true}}}
+  for(const r of free){let p=P.findIndex((o,i)=>!o&&got[i]<0);if(p<0)p=got.map((g,i)=>[g,P[i]?.t,i]).filter(x=>x[0]<0).sort((a,b)=>a[1]-b[1])[0][2];got[p]=r}
+  got.forEach((r,p)=>{const o=P[p];if(r>=0&&o&&!o.miss)now[r].forEach((x,j)=>{const c=(x-o.v[j])**2;E[j]=E[j]?E[j]*.9+c*.1:c})});
+  M.keep[k]=P.map((o,p)=>got[p]>=0?{v:now[got[p]],r:ids[got[p]],t:tn,miss:0}:o&&{...o,r:-1,miss:o.miss+1})}}
 /* some models name their columns in the name of the answer, like score_x_y */
 const aiName=(n,[k,c])=>{if(typeof c==='string')return{all:'All',max:'Largest',at:'Place of largest'}[c];const C=aiTab(n,k)?.C,q=k.split('_');return C===1?aiText(k):q.length===C?aiText(q[c]):aiText(k)+' '+(c+1)},aiLabel=(n,p)=>{const m=(n.items||[]).find(i=>i.path[0]===p[0]&&i.path[1]===p[1]),l=AIM.get(n.id)?.res?aiName(n,p):m?.name||aiText(p[0]);return typeof p[1]==='string'&&Object.keys(AIM.get(n.id)?.res||{}).length>1?aiText(p[0])+' › '+l:l};
 const aiWide=(n,it)=>{const w=n.type==='webaip'?0:it.path[1]==='all'?it.w||0:Math.min(n.p.rows||31,it.w||0);return w>1?w:0},aiVals=(n,it)=>{const v=aiRead(n,it.path),w=aiWide(n,it);return w?Array.from({length:w},(_,i)=>(Array.isArray(v)?v[i]:i?undefined:v)??NIL):Array.isArray(v)?v[0]??0:v};
@@ -2444,17 +2456,18 @@ function aiRun(n,E,tn){const r=webOf(n);if(r?.kind!=='model'||!gl)return;if(!aiS
   L.forEach((f,i)=>{const z=aiSize(n,f),id='i'+(i+1),mine=pins.filter(([k])=>k.split('/')[0]===id);if(!mine.length)return;
     if(z){const[w,h]=z.map(v=>Math.round(v)),b=px[id]=read(mine[0][1].P,'img',w,h),c=f.c;feeds[f.name]={type:f.type,px:b,w,h,c,hwc:f.lay.endsWith('hwc'),rng:/int8/.test(f.type)?'byte':n.p.rng,shape:[...(f.lay[0]==='n'?[1]:[]),...(f.lay.endsWith('chw')?[c,h,w]:[h,w,c])]}}
     else feeds[f.name]={type:f.type,shape:f.s,v:mine.map(([,Q])=>unpackF(read(Q.P,'val',1,1)))}});
-  const sig=JSON.stringify([n.p.rng,Object.values(feeds).map(f=>[f.shape,f.v])]),old=M.px;if(sig===M.sig&&Object.keys(px).every(k=>{const a=px[k],b=old?.[k];if(b?.length!==a.length)return false;const x=new Uint32Array(a.buffer),y=new Uint32Array(b.buffer);for(let i=0;i<x.length;i++)if(x[i]!==y[i])return false;return true}))return;
-  M.sig=sig;M.px=px;M.busy=true;M.at=tn;aiSend({op:'run',key:M.key,feeds}).then(a=>{M.res=a.o;M.ms=a.ms;delete M.err},e=>{M.err='The model stopped with an error';console.warn('AI model:',e.message);if(/no longer open/.test(e.message))M.key=0}).then(()=>{M.busy=false;if(AIM.get(n.id)!==M)return;const m=node(n.id);if(!m)return;if(M.err){M.seen=0;webSay(n.id)}else aiTake(m)})}
+  const lp=E.Ps.least,least=lp?unpackF(read(lp.P,'val',1,1)):0,sig=JSON.stringify([n.p.rng,least,Object.values(feeds).map(f=>[f.shape,f.v])]),old=M.px;if(sig===M.sig&&Object.keys(px).every(k=>{const a=px[k],b=old?.[k];if(b?.length!==a.length)return false;const x=new Uint32Array(a.buffer),y=new Uint32Array(b.buffer);for(let i=0;i<x.length;i++)if(x[i]!==y[i])return false;return true}))return;
+  M.sig=sig;M.px=px;M.least=least;M.busy=true;M.at=tn;aiSend({op:'run',key:M.key,feeds}).then(a=>{M.res=a.o;M.ms=a.ms;delete M.err},e=>{M.err='The model stopped with an error';console.warn('AI model:',e.message);if(/no longer open/.test(e.message))M.key=0}).then(()=>{M.busy=false;if(AIM.get(n.id)!==M)return;const m=node(n.id);if(!m)return;if(M.err){M.seen=0;webSay(n.id)}else{aiKeep(m,M,performance.now());aiTake(m)}})}
 /* the answer as a picture, made once for each answer */
 function aiTex(id,i){const n=node(id),M=AIM.get(id),k=n?.items?.find(x=>x.id===i)?.path[0],t=M?.res?.[k],q=t&&aiPic(t);if(!q)return blackTex();const e=M.tex[i]??={tex:gl.createTexture()},key=M.v+n.p.orng;if(e.key===key)return e.tex;e.key=key;
   const{c,h,w,hwc}=q,N=w*h,F=zfmt(),fl=F.type===gl.FLOAT&&F.lin,o=fl?new Float32Array(N*4):new Uint8ClampedArray(N*4),g=n.p.orng;let lo=0,hi=1;if(g==='signed')lo=-1;else if(g==='byte')hi=255;else if(g==='stretch'){lo=1e30;hi=-1e30;for(const v of t.d){if(v<lo)lo=v;if(v>hi)hi=v}}
   const m=(fl?1:255)/(hi-lo||1),full=fl?1:255;for(let y=0;y<h;y++)for(let x=0;x<w;x++){const p=y*w+x,s=((h-1-y)*w+x)*4;for(let j=0;j<3;j++)o[s+j]=clamp((t.d[hwc?p*c+(c>2?j:0):(c>2?j*N:0)+p]-lo)*m,0,full);o[s+3]=full}
   gl.bindTexture(gl.TEXTURE_2D,e.tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,fl?gl.FLOAT:gl.UNSIGNED_BYTE,fl?o:new Uint8Array(o.buffer));texSet(gl.LINEAR);return e.tex}
-const AIP=(its,n)=>{const L=n.feed||[],one=L.filter(f=>f.lay).length<2;return[...L.map((f,i)=>f.lay?C('i'+(i+1),one?'Color':aiText(f.name),'#000000'):F('i'+(i+1),aiText(f.name),-10,10,0,{sym:1,curve:2})),{...S('rng','Input Range',['unit','signed','byte','imagenet'],'unit'),when:()=>L.some(f=>f.lay&&!/int8/.test(f.type))},P('size','Size',32,1024,256,{int:1,u:'int',when:()=>L.some(f=>f.lay&&!f.w&&!f.h)}),{...S('orng','Output Range',['stretch','unit','signed','byte'],'stretch'),when:()=>n.type==='webaip'},P('cols','Columns',0,100,0,{int:1,u:'int',when:v=>n.type==='webai'&&(n.flat||v('cols')>0)}),P('rows','Rows',1,31,31,{int:1,u:'int',when:()=>n.type==='webai'&&(n.items||[]).some(i=>i.w>1&&i.path[1]!=='all')}),...WEBP]};
-const AIDEF={name:'Web Request',cat:'Input',w:260,ui:WEBUI,sink:1,outs:[],params:WEBP,percept:aiRun,own:1,pins:n=>Object.fromEntries((n.feed||[]).flatMap((f,i)=>{const s='i'+(i+1),w=f.lay?0:Math.min(aiCount(f),wIn(n.id,s));return w?Array.from({length:w},(_,k)=>[s+'/'+(k+1),'val']):[[s,f.lay?'img':'val']]})),
+const aiHasRows=n=>n.type==='webai'&&(n.items||[]).some(i=>i.w>1&&i.path[1]!=='all');
+const AIP=(its,n)=>{const L=n.feed||[],one=L.filter(f=>f.lay).length<2;return[...L.map((f,i)=>f.lay?C('i'+(i+1),one?'Color':aiText(f.name),'#000000'):F('i'+(i+1),aiText(f.name),-10,10,0,{sym:1,curve:2})),{...S('rng','Input Range',['unit','signed','byte','imagenet'],'unit'),when:()=>L.some(f=>f.lay&&!/int8/.test(f.type))},P('size','Size',32,1024,256,{int:1,u:'int',when:()=>L.some(f=>f.lay&&!f.w&&!f.h)}),{...S('orng','Output Range',['stretch','unit','signed','byte'],'stretch'),when:()=>n.type==='webaip'},P('cols','Columns',0,100,0,{int:1,u:'int',when:v=>n.type==='webai'&&(n.flat||v('cols')>0)}),P('rows','Rows',1,31,31,{int:1,u:'int',when:()=>aiHasRows(n)}),{...S('keep','Keep Order',['off','on'],'off'),when:()=>aiHasRows(n)},F('least','Threshold',0,1,0,{when:v=>aiHasRows(n)&&v('keep')==='on'}),...WEBP]};
+const AIDEF={name:'Web Request',cat:'Input',w:260,ui:WEBUI,sink:1,outs:[],params:WEBP,percept:aiRun,own:1,pins:n=>Object.fromEntries((n.feed||[]).flatMap((f,i)=>{const s='i'+(i+1),w=f.lay?0:Math.min(aiCount(f),wIn(n.id,s));return w?Array.from({length:w},(_,k)=>[s+'/'+(k+1),'val']):[[s,f.lay?'img':'val']]}).concat(aiHasRows(n)&&n.p.keep==='on'?[['least','val']]:[])),
   /* Rows and Columns change what the outputs carry */
-  aiSet:n=>(id,v,init)=>{if(!init&&(id==='cols'||id==='rows'))queueMicrotask(()=>{const M=AIM.get(n.id);if(id==='cols'){if(M)M.rows={};n.items?.forEach(i=>delete i.w)}if(M?.res)aiTake(n)})}};
+  aiSet:n=>(id,v,init)=>{if(!init&&(id==='cols'||id==='rows'||id==='keep'))queueMicrotask(()=>{const M=AIM.get(n.id);if(M){delete M.keep;delete M.step}if(id==='cols'){if(M)M.rows={};n.items?.forEach(i=>delete i.w)}if(M?.res)aiTake(n)})}};
 Object.assign(DEFS,{
 webai:{...AIDEF,dyn:(its,n)=>({outs:its.map(i=>['v'+i.id,i.name,'flt']),params:AIP(its,n)}),build(n,R){const I=DEFS.web.build(n,R);I.set=AIDEF.aiSet(n);return I}},
 webaip:{...AIDEF,hears:1,pic:1,dyn:(its,n)=>({outs:its.map(i=>['v'+i.id,i.name,'col']),params:AIP(its,n)}),glsl:c=>Object.fromEntries((c.n.items||[]).map(i=>['v'+i.id,co(`texture2D(${c.mdl(i.id)},clamp(uv,0.,1.)).rgb`)])),build:(n,R)=>webRun(n,R,{outs:Object.fromEntries((n.items||[]).map(i=>['v'+i.id,R.cs(0)]))})}});
@@ -2661,19 +2674,20 @@ drum:()=>TB('Drum',{ins:[mi(1,'Type','Kick'),fr(2,'Gate',0,0,1),fr(3,'Pitch',1,0
 - Links: IN.i1→#4.i1, #4.o2→#5.color, #5.color→#6.color, #6.r→#7.a, #6.b→#7.b, #6.g→#8.a, #6.b→#8.b, #6.b→#9.a, IN.i2→#9.b, #7.value→#10.i1, #8.value→#10.i2, #9.value→#10.i3, #10.o4→OUT.o3, #10.o5→OUT.o4, #35.out→OUT.o5, #9.value→OUT.o6, #6.b→#34.in, #34.out→#35.in
 
 ### `vision` — Computer Vision
-- Inputs: i1 `col` Color; i2 `menu` Find = Hands (Hands, Heads, Body); i3 `flt` Threshold = 0.4 (0…1)
-- Outputs: o4 `flt` Found; o5 `flt` X; o6 `flt` Y; o7 `flt` Size (only with Hands and Heads)
+- Inputs: i1 `col` Color; i2 `menu` Find = Hands (Hands, Heads, Body, Person); i3 `flt` Threshold = 0.4 (0…1, not with Person)
+- Outputs: o4 `flt` Found; o5 `flt` X; o6 `flt` Y; o7 `flt` Size (only with Hands and Heads); o8 `flt` Factor (only with Person, which has none of the others)
 
 ```js
-vision:()=>{const m=(url,feed,out,cols,w,p)=>({type:'webai',url,feed,items:cols.map(([name,c],i)=>({id:i+1,name,path:[out,c],w})),p}),pic=(name,s,lay,type='float32')=>({name,type,c:3,h:s,w:s,lay}),num=(name,type='float32')=>({name,type,s:[1]}),pick=name=>({...MSW(0,0,['Hands','Heads','Body']),label:name});
-  return TB('Computer Vision',{ins:[ci(1,'Color','#000000'),mi(2,'Find','Hands'),fr(3,'Threshold',0.4,0,1)],outs:[fo(4,'Found'),fo(5,'X'),fo(6,'Y'),{...fo(7,'Size'),when:[2,['Hands','Heads']]}]},{
-  h:{...m('https://raw.githubusercontent.com/PINTO0309/hand-gesture-recognition-using-onnx/e2deb2e024c855b2d7d875975c4ff3f636b6e83b/model/palm_detection/palm_detection_full_inf_post_192x192.onnx',[pic('input',192,'nchw')],'pdscore_boxx_boxy_boxsize_kp0x_kp0y_kp2x_kp2y',[['Score',0],['X',1],['Y',2],['Size',3]],31,{rows:4}),label:'Hands'},
-  f:{...m('https://huggingface.co/garavv/blazeface-onnx/resolve/a16bb9a2e4c9ce966518ef9b82beaa897dc71b28/blaze.onnx',[pic('image',128,'nchw'),num('conf_threshold'),num('max_detections','int64'),num('iou_threshold')],'selectedBoxes',[['Nose X',8],['Nose Y',9],['Left edge',1],['Right edge',3]],31,{rows:4,i3:4,i4:0.3}),label:'Heads'},
+vision:()=>{const m=(url,feed,out,cols,w,p)=>({type:'webai',url,feed,items:cols.map(([name,c],i)=>({id:i+1,name,path:[out,c],w})),p}),pic=(name,s,lay,type='float32')=>({name,type,c:3,h:s,w:s,lay}),num=(name,type='float32')=>({name,type,s:[1]}),pick=name=>({...MSW(0,0,['Hands','Heads','Body','Person']),label:name}),pts=[2,['Hands','Heads','Body']];
+  return TB('Computer Vision',{ins:[ci(1,'Color','#000000'),mi(2,'Find','Hands'),{...fr(3,'Threshold',0.4,0,1),when:pts}],outs:[{...fo(4,'Found'),when:pts},{...fo(5,'X'),when:pts},{...fo(6,'Y'),when:pts},{...fo(7,'Size'),when:[2,['Hands','Heads']]},{...fo(8,'Factor'),when:[2,['Person']]}]},{
+  h:{...m('https://raw.githubusercontent.com/PINTO0309/hand-gesture-recognition-using-onnx/e2deb2e024c855b2d7d875975c4ff3f636b6e83b/model/palm_detection/palm_detection_full_inf_post_192x192.onnx',[pic('input',192,'nchw')],'pdscore_boxx_boxy_boxsize_kp0x_kp0y_kp2x_kp2y',[['Score',0],['X',1],['Y',2],['Size',3]],31,{rows:4,keep:'on'}),label:'Hands'},
+  f:{...m('https://huggingface.co/garavv/blazeface-onnx/resolve/a16bb9a2e4c9ce966518ef9b82beaa897dc71b28/blaze.onnx',[pic('image',128,'nchw'),num('conf_threshold'),num('max_detections','int64'),num('iou_threshold')],'selectedBoxes',[['Nose X',8],['Nose Y',9],['Left edge',1],['Right edge',3]],31,{rows:4,i3:4,i4:0.3,keep:'on'}),label:'Heads'},
   b:{...m('https://huggingface.co/Xenova/movenet-singlepose-lightning/resolve/ed0f314bb7356fd1dbf1e4f52c2d40791bf6534f/onnx/model.onnx',[pic('input',192,'nhwc','int32')],'output_0',[['Score',2],['X',1],['Y',0]],17,{rng:'byte'}),label:'Body'},
-  is:op('greater than',{b:-1},'Is there a head?'),wd:op('subtract',{},'Width of head'),ss:pick('Score'),sx:pick('X'),sy:pick('Y'),sz:pick('Size'),fd:op('greater than',{},'Over Threshold?'),up:op('subtract',{a:1},'Up is 1')},`
-  I.i1>h.i1 I.i1>f.i1 I.i1>b.i1 I.i3>f.i2 I.i2>ss.menu I.i2>sx.menu I.i2>sy.menu I.i2>sz.menu f.v1>is.a f.v4>wd.a f.v3>wd.b
+  p:{type:'webaip',url:'https://huggingface.co/onnx-community/mediapipe_selfie_segmentation/resolve/be49485c8e027524be38591817fc5cd31bd9d00e/onnx/model.onnx',feed:[pic('pixel_values',256,'nchw')],items:[{id:1,name:'Color',path:['alphas']}],p:{orng:'unit'},label:'Person'},
+  is:op('greater than',{b:-1},'Is there a head?'),wd:op('subtract',{},'Width of head'),ss:pick('Score'),sx:pick('X'),sy:pick('Y'),sz:pick('Size'),sf:pick('Factor'),fd:op('greater than',{},'Over Threshold?'),up:op('subtract',{a:1},'Up is 1')},`
+  I.i1>h.i1 I.i1>f.i1 I.i1>b.i1 I.i1>p.i1 I.i3>f.i2 I.i3>h.least I.i2>ss.menu I.i2>sx.menu I.i2>sy.menu I.i2>sz.menu I.i2>sf.menu p.v1>sf.i4 f.v1>is.a f.v4>wd.a f.v3>wd.b
   h.v1>ss.i1 is.value>ss.i2 b.v1>ss.i3 h.v2>sx.i1 f.v1>sx.i2 b.v2>sx.i3 h.v3>sy.i1 f.v2>sy.i2 b.v3>sy.i3 h.v4>sz.i1 wd.value>sz.i2
-  ss.out>fd.a I.i3>fd.b sy.out>up.b fd.value>O.o4 sx.out>O.o5 up.value>O.o6 sz.out>O.o7`)},
+  ss.out>fd.a I.i3>fd.b sy.out>up.b fd.value>O.o4 sx.out>O.o5 up.value>O.o6 sz.out>O.o7 sf.out>O.o8`)},
 ```
 
 ### `weigh` — Weight by Brightness
@@ -3853,6 +3867,20 @@ hands:()=>EB({cam:{type:'camera'},vi:{type:'T:vision'},
   sh:{type:'T:shape',p:{i4:0.05,i8:0.12}},gl:op('multiply'),al:{...op('add'),alt:['a']},mx:{type:'math',p:{type:'color',op:'add',b:'#ffb03a'},label:'Glow'},im:{type:'imgout'}},`
   cam.color>vi.i1 vi.o5>qu.value qu.freq>os.freq vi.o4>en.gate en.value>lo.a vi.o6>lo.b os.out>so.a lo.value>so.b so.value>rv.in rv.out>out.in
   vi.o5>sh.i2 vi.o6>sh.i3 sh.o9>gl.a vi.o4>gl.b gl.value>al.a al.value>mx.fac cam.color>mx.a mx.value>im.color`,'im'),
+swap:()=>EB({cam:{type:'camera'},vi:{type:'T:vision',p:{i2:'Person'}},t:{type:'time',p:{speed:0.12}},no:{type:'noisetex',p:{scale:2,detail:6}},
+  co:{type:'ramp',stops:[{p:0.25,c:'#1b1147'},{p:0.45,c:'#7a2f8f'},{p:0.6,c:'#f0718a'},{p:0.8,c:'#ffd9a0'}]},mx:{type:'math',p:{type:'color',op:'mix'}},im:{type:'imgout'}},`
+  cam.color>vi.i1 t.t>no.w no.fac>co.fac co.color>mx.a cam.color>mx.b vi.o8>mx.fac mx.value>im.color`,'im'),
+```
+
+### `swap` — Background Swap
+"An AI model finds you in the camera picture and puts moving clouds behind you."
+
+Factor of Computer Vision, set to Person, mixes the camera picture over a Noise Texture colored by a Color Ramp.
+
+```js
+swap:()=>EB({cam:{type:'camera'},vi:{type:'T:vision',p:{i2:'Person'}},t:{type:'time',p:{speed:0.12}},no:{type:'noisetex',p:{scale:2,detail:6}},
+  co:{type:'ramp',stops:[{p:0.25,c:'#1b1147'},{p:0.45,c:'#7a2f8f'},{p:0.6,c:'#f0718a'},{p:0.8,c:'#ffd9a0'}]},mx:{type:'math',p:{type:'color',op:'mix'}},im:{type:'imgout'}},`
+  cam.color>vi.i1 t.t>no.w no.fac>co.fac co.color>mx.a cam.color>mx.b vi.o8>mx.fac mx.value>im.color`,'im'),
 ```
 
 ### `julia` — Julia Morph
@@ -4435,7 +4463,7 @@ const toT=(p,v)=>{
 
 const P=(id,label,min,max,v,o={})=>({id,label,min,max,v,...o});
 const S=(id,label,opts,v)=>({id,label,opts,v,sel:true});
-const LBL={last:'Last',all:'All',linear:'Linear',ease:'Ease',constant:'Constant',guitar:'Guitar body',piano:'Piano wire',value:'Value',color:'Color',rgb:'RGB',hsv:'HSV',sine:'Sine',square:'Square',sawtooth:'Saw',triangle:'Triangle',white:'White',pink:'Pink',brown:'Brown',lowpass:'Lowpass',highpass:'Highpass',bandpass:'Bandpass',notch:'Notch',peaking:'Peaking EQ',lowshelf:'Low shelf',highshelf:'High shelf',allpass:'Allpass',soft:'Soft clip',hard:'Hard clip',fold:'Wavefold',tube:'Tube',waveform:'Waveform',spectrum:'Spectrum',motion:'Motion',brightness:'Brightness',gaussian:'Gaussian',box:'Box',screen:'Screen','256':'256 px','512':'512 px','1024':'1024 px',repeat:'Repeat',extend:'Extend',clip:'Clip',unit:'0 to 1',signed:'-1 to 1',byte:'0 to 255',imagenet:'ImageNet',stretch:'Stretch'};
+const LBL={on:'On',off:'Off',last:'Last',all:'All',linear:'Linear',ease:'Ease',constant:'Constant',guitar:'Guitar body',piano:'Piano wire',value:'Value',color:'Color',rgb:'RGB',hsv:'HSV',sine:'Sine',square:'Square',sawtooth:'Saw',triangle:'Triangle',white:'White',pink:'Pink',brown:'Brown',lowpass:'Lowpass',highpass:'Highpass',bandpass:'Bandpass',notch:'Notch',peaking:'Peaking EQ',lowshelf:'Low shelf',highshelf:'High shelf',allpass:'Allpass',soft:'Soft clip',hard:'Hard clip',fold:'Wavefold',tube:'Tube',waveform:'Waveform',spectrum:'Spectrum',motion:'Motion',brightness:'Brightness',gaussian:'Gaussian',box:'Box',screen:'Screen','256':'256 px','512':'512 px','1024':'1024 px',repeat:'Repeat',extend:'Extend',clip:'Clip',unit:'0 to 1',signed:'-1 to 1',byte:'0 to 255',imagenet:'ImageNet',stretch:'Stretch'};
 
 /* ---------- helpers for sound ---------- */
 const noiseBufs={};

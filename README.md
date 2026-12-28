@@ -32,7 +32,7 @@ It works for pictures too. Three numbers in a Noise Texture make three pictures,
 
 ### AI models
 
-**Computer Vision** finds hands, heads or the points of a body in a picture. Pick which one from its menu. It gives the position of everything it finds as a diamond, so two hands can play two notes. Only the model you pick is downloaded.
+**Computer Vision** finds hands, heads, the points of a body or a whole person in a picture. Pick which one from its menu. Hands, heads and points come out as positions in a diamond, so two hands can play two notes. Person gives a picture that is white where you are, which you can use to swap your background. Only the model you pick is downloaded.
 
 To use your own model, paste its address into **Web Request** and the node turns into that model, with the model's own inputs and a list of its results to pick from. An object detector gives you a score and a position for everything it finds. A style or depth model gives you a picture.
 
@@ -111,6 +111,7 @@ Open the menu at the top right to load any of these. The [examples page](https:/
 | Drum Loop | Four drums in a Piano Roll, a Timeline that brings them in and out, and a buzzing bass that ducks under the kick. |
 | Spectrogram | A piano is turned into a picture, blurred sideways, and turned back into sound. |
 | Hand Theremin | An AI model finds your hands on camera. Each hand plays a note and glows. |
+| Background Swap | An AI model cuts you out of the camera picture and puts moving clouds behind you. |
 
 **Images**
 
@@ -178,6 +179,6 @@ Procedural Studio is inspired by three programs:
 - [Houdini](https://www.sidefx.com/products/houdini/), for building everything from small general nodes, and for loops drawn as a start and an end
 - [TouchDesigner](https://derivative.ca), for live sound and images in one patch
 
-AI models run on [ONNX Runtime Web](https://onnxruntime.ai) (MIT license), which is downloaded when a model is used. Computer Vision uses the palm and face detectors from Google's [MediaPipe](https://github.com/google-ai-edge/mediapipe) and Google's MoveNet (all Apache 2.0). The converted face model comes from [garavv](https://huggingface.co/garavv/blazeface-onnx), MoveNet from [Xenova](https://huggingface.co/Xenova/movenet-singlepose-lightning), and the palm model from [PINTO0309](https://github.com/PINTO0309/hand-gesture-recognition-using-onnx) (Apache 2.0 license).
+AI models run on [ONNX Runtime Web](https://onnxruntime.ai) (MIT license), which is downloaded when a model is used. Computer Vision uses the palm, face and person models from Google's [MediaPipe](https://github.com/google-ai-edge/mediapipe) and Google's MoveNet (all Apache 2.0). The converted face model comes from [garavv](https://huggingface.co/garavv/blazeface-onnx), MoveNet from [Xenova](https://huggingface.co/Xenova/movenet-singlepose-lightning), the person model from [onnx-community](https://huggingface.co/onnx-community/mediapipe_selfie_segmentation), and the palm model from [PINTO0309](https://github.com/PINTO0309/hand-gesture-recognition-using-onnx) (Apache 2.0 license).
 
 The voice in Talking Piano is John F. Kennedy's inaugural address from 20 January 1961. It's in the public domain and comes from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:JFK_inaugural_address.ogg).
