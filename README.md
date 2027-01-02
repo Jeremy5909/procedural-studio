@@ -6,7 +6,7 @@ Procedural Studio is a node editor for sound and images that runs in the browser
 
 **Documentation:** [Wiki](https://github.com/Jeremy5909/procedural-studio/wiki) · [Guide](https://github.com/Jeremy5909/procedural-studio/wiki/Guide) · [All nodes](https://github.com/Jeremy5909/procedural-studio/wiki/All-nodes) · [Examples](https://github.com/Jeremy5909/procedural-studio/wiki/Examples)
 
-![Stripes warped by a noise texture, drawn behind the nodes that make them](docs/marble.jpg)
+![An endless spiral in the Mandelbrot set, drawn behind the nodes that zoom into it](docs/mandelbrot.jpg)
 
 ## Features
 
@@ -71,6 +71,8 @@ A Repeat Zone can send out its last pass or all of them, using the same circle a
 
 Dots can follow a point, avoid each other, drift, get pushed around, or climb toward the bright parts of a picture. A picture can also decide where they appear.
 
+**Collide** makes dots bounce off the bright parts of any picture, such as letters, shapes or the person in front of the camera, and off each other. They heap up, pour and roll, and can all have different sizes.
+
 **Springs** ties the dots together into cloth, rope or jelly. Its stretch and bend settings accept wires, which lets a body move by flexing itself.
 
 ### Simulated instruments
@@ -79,13 +81,19 @@ The Piano and Acoustic Guitar are built around a simulated string that's hit wit
 
 ### One set of nodes for sound and images
 
-Math adds two numbers, mixes two sounds or blends two colors. Feedback Zone, Hold, Warp and the switches also work on both. A sound's loudness can drive a color, and movement on camera can play a note.
+Math adds two numbers, mixes two sounds or blends two colors. Feedback Zone, Hold, Warp, Delay and the switches also work on both. With Delay, every pixel can show a different moment, so a wave at the camera bends your arm. A sound's loudness can drive a color, and movement on camera can play a note.
 
 Live inputs include a camera, microphone, mouse, on-screen piano and phone tilt. You can also load your own pictures and sound files.
 
 ### Groups you can open
 
 Piano, LFO, Transform, Echo and many others are groups made from simpler nodes. Double-click one to see how it works or change it. Labeled frames inside show what each part does. You can save your own groups to the add menu.
+
+### Variations
+
+Press V to see nine versions of your patch at once, each with some of its numbers and colors changed. Click the one you like and you get eight new ones based on it. For sounds, you hear the one under your mouse. Keep one, or go back to what you had.
+
+Click a wire first and V tries nodes on it instead: nine versions of your patch, each with another node on that wire, such as Blur, Warp or Sort. Click one to add it. On a sound wire you hear the one under your mouse.
 
 ### Editing
 
@@ -109,8 +117,6 @@ Open the menu at the top right to load any of these. The [examples page](https:/
 | Talking Piano | A piano speaks a line from a 1961 speech using only its own notes. Read the words on screen as you listen. |
 | Vocoder | A voice shapes a synth, so its chords seem to talk. Use the recording or your own microphone. |
 | Generative Music | Three random notes at a time play as a chord over a low drone, each with a glow in its own color. |
-| Sunrise | One Timeline opens up a chord and fades it out while the sun climbs and the sky turns to day. |
-| Piano Round | Two Piano Rolls of different lengths play one piano, so the melody and the low notes line up differently every time around. |
 | Drum Loop | Four drums in a Piano Roll, a Timeline that brings them in and out, and a buzzing bass that ducks under the kick. |
 | Spectrogram | A piano is turned into a picture, blurred sideways, and turned back into sound. |
 | Hand Theremin | An AI model finds your hands on camera. Each hand plays a note and glows. |
@@ -119,9 +125,8 @@ Open the menu at the top right to load any of these. The [examples page](https:/
 
 | Example | What happens |
 |---|---|
-| Marble | Noise warps straight stripes into slowly flowing marble. |
 | Julia Morph | A Julia fractal, worked out with Math nodes in a Repeat Zone, slowly changes shape. |
-| Lissajous Curve | A sine and a cosine draw a turning line. |
+| Mandelbrot Zoom | Dives from the whole Mandelbrot set into a spiral that never ends. |
 | Living Painting | An AI model repaints the camera picture in brush strokes. Slow chords play, and the louder they get, the more of the painting shows. |
 | Neon Drawing | Draw glowing strokes, and an AI model turns them into a flower while you draw. Change its words to get something else. It downloads 882 MB the first time, after a click. |
 | Melting Clouds | Glowing clouds melt into long streaks as Pixel Sort lines up their pixels from dark to bright. |
@@ -162,6 +167,8 @@ On Windows, use Ctrl for ⌘ and Alt for Option. Press **?** in the app or see t
 | Mute | M |
 | Show a node's output | ⌘ Shift click |
 | Group | ⌘ G |
+| Variations | V |
+| Try nodes on a wire | Click the wire, then V |
 | Tidy the layout | L |
 | Play the piano keys | A to K, after clicking the Keyboard node |
 | Save | ⌘ S |

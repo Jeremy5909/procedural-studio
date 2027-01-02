@@ -39,7 +39,7 @@ Everything is one self-contained `index.html` (HTML + CSS + JS, about 640 KB). N
 - **Images:** one hidden WebGL1 canvas (`preserveDrawingBuffer:true`, no antialias), square, 512 px, or larger for the background or a widened Image Output. Each Image Output node gets its own compiled fragment shader. The result is copied with `drawImage` into that node's 2D preview canvas, and optionally into a full-screen background canvas behind the editor.
   - Float render targets for Feedback Zones: `OES_texture_float`, else half float, else 8-bit with a warning toast. Blur copies use half float where available.
   - Shaders are cached by their source text, so an edit only compiles the ones that changed. A program unused for 12 rebuilds is deleted.
-  - After `webglcontextlost` / `webglcontextrestored` every texture and program is dropped and rebuilt.
+  - After `webglcontextlost` / `webglcontextrestored` every texture and program is dropped and rebuilt (`freshGl`). If the browser has not given the context back after 1.5 s, or there was none at the start, `reviveGl` asks for one on a new canvas every 3 s, and after three tries a message says to restart the browser.
   - One failing shader or node never stops the draw loop: each compile and each frame is guarded.
 - **DOM:** `#ed` (editor, pointer events) → `#world` (CSS-transformed layer holding the node elements) + `svg#wires` (wires and zone rectangles).
   - Floating UI: `#menu` (add menu), `#mainMenu` (hamburger), `#fab` (bottom-right quick buttons: shortcuts ?, undo, redo, add +), `#crumbs` (group breadcrumbs), `#toast`, `#hint` (shortcut help), `#empty` ("Press Shift A or right-click to add your first node"), and `#bd` (background canvas).
@@ -316,7 +316,8 @@ fl(e) = {e,k:'flt'}, co(e) = {e,k:'col'}
 - A pair of nodes created together, 520 px apart.
 - `rstart` has an **Iterations** input (`iters`, up to 256) and a list of float **values** (items). Each item has an input `i<id>` (its initial value) and an output `v<id>` (its current value). It also outputs `i` (the iteration index).
 - `rend` has inputs `n<id>` (the next value of each item) and outputs `v<id>` (the final value).
-- **A steady loop is drawn once and kept** (`repeatSteady`): 12 or more iterations, set by a plain number, and nothing in it that depends on time, the mouse, sound, a texture or a Feedback Zone. Each value gets a full float texture (`rz<id>_v<item>`). It is drawn again when one of its settings changes, at 512² at most while the setting is still moving, then at full size after 10 frames of rest.
+- **Math that comes out the same every time around** (nothing before it reaches a Repeat Start, a Curve Start or an endless Random) is worked out once, before the loop.
+- **A steady loop is drawn once and kept** (`repeatSteady`): 12 or more iterations, set by a plain number, and nothing in it that depends on time, the mouse, sound, a texture or a Feedback Zone. Each value gets a full float texture (`rz<id>_v<item>`). A steady loop that feeds it is worked out inside it, not read from its texture. It is drawn again when one of its settings changes, at 512² at most while the setting is still moving, then at full size after 10 frames of rest.
 - **Compiled as a real GLSL loop:**
 
   ```glsl
@@ -445,7 +446,14 @@ Up to 50,000 dots simulated and drawn on the graphics card (`runParts`, Appendix
 - A purple **Motion** wire (socket kind `vec`, a vec3 in shaders) runs from Start through the behavior nodes to End. It carries the push the dot gets. Each behavior adds its own push to what comes in, so behaviors are chained in any order and dropped onto the wire like any inserted node.
 - **Start:** Count; Layout (Scatter, or Grid with Columns: rows follow from Count, dots are Spread / (Columns − 1) apart, centered on Spawn X/Y); where dots spawn (Spawn X/Y, Spread, and *Spawn mask*, a picture whose bright parts they spawn on: it tries 24 spots and keeps a bright one; a dot that finds none stays hidden and tries again next frame; in a grid each place is decided once, at the start, by whether the mask is brighter than 0.5); Starting speed; Life (0 = forever, each dot varies 0.6–1.4×). It gives each dot's position, speed, birthplace, age, life so far (0–1) a fixed random number, and its Column and Row in the grid (0–1, row 0 on top).
 - **End:** Motion, Look (Glow adds up, Solid covers, Picture stamps an image, with black as transparent, upright or turned forward; in a grid also Lines, drawn between tied dots with Size as thickness, and Surface, one sheet with Picture stretched over it), Color, Size, Slow down (fades speed by `exp(-Slow down · dt)` each step), Sideways only (shown and used only when Start's Layout is Grid), Top speed, Edges (open, bounce, wrap) Hold (above 0.5 the dot stays at its spawn place, which follows Spawn X/Y in a grid) and Die (above 0.5 the dot is reborn).
-- **Behaviors:** Follow (steer to a point, around it, or away with a negative speed; Reach limits it to nearby dots, Ease in is how close it starts slowing), Crowd (keep apart, copy neighbors; also gives Crowding), Wander (smooth noise), Push (a plain push), Climb (toward the brighter parts of a picture), Springs (below).
+- **Behaviors:** Follow (steer to a point, around it, or away with a negative speed; Reach limits it to nearby dots, Ease in is how close it starts slowing), Crowd (keep apart, copy neighbors; also gives Crowding), Wander (smooth noise), Push (a plain push), Climb (toward the brighter parts of a picture), Collide and Springs (below).
+- **Collide** makes dots bounce off things. **With** says off what: Picture (its parts brighter than Threshold are solid), Dots (each other) or Both. A dot is a disc as wide as its Size, for the picture, the other dots and the edges of the frame alike. Dots with Size 0 meet no other dots. The node passes Motion through and only signs up (`c.wall`); Particles End does the colliding after the speed limit and before Hold and Edges, first with dots (`hitDots`), then with the picture (`hitPic`), so the order of the behaviors does not matter and there can be several. Bounce and Friction work the same for everything, and for the frame when Edges is on Bounce.
+  - **Picture:** a place is solid when the middle of the disc or one of 8 places on its rim is (`ring`). The way from the old place to the new one is checked in steps of 0.008 (24 at most), then halved 4 times to find the surface. The direction away from the wall comes from 8 samples 0.006 around the spot that touches. Outside the frame (0–1) nothing is solid.
+  - Speed into the wall is turned around and multiplied by Bounce. Speed along it drops by up to Friction × the change in the other direction, so with Friction 1 a dot stays on a slope of up to 45 degrees. The rest of the step is spent sliding.
+  - A dot whose middle is inside, because the wall moved, is pushed to the nearest open place (8 directions, 0.004 to 0.128 away, at most 0.05 per step) and gets some speed that way. With no open place that near, it stands still. When only its rim is inside, it gets a small push out.
+  - **Dots:** the zone runs 12 small steps a frame. Before each one, `cells` draws every dot into a table of squares that covers −0.5 to 1.5 and holds each dot's place in the state texture and its Size. With one Size for all, squares are 0.7 × Size wide and hold one dot, and the drawing order turns around every step so dots in the same square take turns. When Size differs from dot to dot, squares are as wide as the widest dot (0.5 at most, looked up every 30 frames by `widest`) and hold 16; which of the 16 places a dot takes changes every step.
+  - `hitDots` looks at the squares around the dot (`around`): 5 × 5, or 3 × 3 with 16 places each. For each overlap the dot moves half of it away, friction takes away up to Friction × the overlap from sliding, and the sum is multiplied by 1.5 / the number of contacts. Overlapping dots move apart at 0.4 per second at most, and keep at most 0.1 per second of that as speed, so dots that start in the same spot do not explode. Big and small dots share the push evenly; giving big ones more weight squashes the small ones.
+  - **Hit** is 1 while the dot touches what With names, or the edge of the frame with Edges on Bounce. It looks 0.002 plus the distance the dot moves in a frame ahead. It is worked out from where the dot is, so nothing is stored. When Size depends on Hit, the dot counts as a point here.
 - **Swarm** is a group of Follow, Crowd and Wander with Motion in and out, for use inside a zone.
 - **Springs** ties each dot of a grid to its neighbors: up, down, left, right, the diagonals, and two steps away. Threads ties only up and down. Force along each tie is `(length − rest)·k + (speed difference along the tie)·q`, with `k = 10^(1 + 3·Stiffness)`; Keep shape weighs the diagonal and two-step ties, and Length (up and down) and Width (left and right) scale the rest lengths; diagonal ties use both. **Bend** multiplies the rest length of ties along the body by `1 − Bend` at the left column through 1 in the middle to `1 + Bend` at the right, so the body curves to the left (negative: right). `k` and `q` are capped by the time step (`0.09/dt²`, `0.05/dt`), so it can never blow up. A zone with Springs runs 12 small steps per frame. Ties to hidden dots are skipped, so a Spawn mask cuts out shapes.
 - **Squeezing and bending a body:** Stiffness, Length, Width and Bend can differ per dot (wire Row, a wave, a sore spot…). Both dots of a tie use the average of their two values; for that the shader works out the wired inputs a second time as the neighbor sees them (`c.nb`), so the forces cancel out and changing shape alone never moves the body as a whole. A tie that is shortened (rest length `r` below its normal length `b`) uses `max(r, min(b, 0.9·current length))` as its rest length: it draws in gently, because a sudden change would fold the body through itself. Setting Length far below 0.5 at once can still fold a long body.
@@ -487,6 +495,16 @@ End's output is a texture from the last step, so it may be wired back into the z
 **Muting** either node mutes both. A muted zone passes the initial values straight through.
 
 **Numbers entering a group:** a group input marked `num` (Hold's Value and Gate) goes through a `ConstantSourceNode` with a `k-rate` offset, so in sound it is read once per block. That lets Hold keep one steady value. When the wire carries several values, each channel gets a source of its own, so Hold keeps a whole chord, each value with its own Gate if there are several.
+
+### 7.4b Delay for pictures (`delaypic`)
+
+Delay is one node with two forms. `delayType`, called from `retype` on every `refresh`, turns `delayline` into `delaypic` while its input is a color, or a number that differs over the picture (`picNum` follows the wire back to a node that only exists in pictures). Anything else, or no wire, turns it back. The sockets are `in`, `time` and `out` in both forms, so wires stay. They are named after what is wired in: Value, Audio or Color, and Value when nothing is. A number that is the same everywhere, such as Time or an LFO, stays on the sound side.
+
+- **Memory:** the last frames lie side by side in one sheet, a half-float texture of at most 8192 × 4096 pixels (256 MB), or as large as the graphics card allows. It is used as a ring: the newest frame takes the place of the oldest. It holds 0.25, 0.5, 1, 2 or 5 seconds, whichever is just enough for Time. Up to 2 seconds it keeps 60 frames a second, beyond that 30. A frame is as large as the picture being drawn, but at most 1365 pixels wide for 0.25 s, 1024 for 0.5 s, 682 for 1 s, 512 for 2 s and 455 for 5 s.
+- **How far back:** an unwired Time is read as it is. A wired one is drawn at 16 × 16 every 10 frames, once per value of a diamond, and its highest value counts, falling off slowly. More room is made at once, less only after 90 frames of having too much. The frames already kept are copied into the new sheet.
+- **Reading:** each pixel works out its own Time, so it can look at its own moment, and mixes the two frames nearest to it. Moments before the start are black.
+- **Keeping:** once per drawn frame, before the first thing that reads it. A frame that comes a little early or late still counts as one. After a longer gap, for example while the picture was off screen, the missing frames are filled with the current one. Nothing is kept while paused. Reset clears it, and so does opening another patch.
+- In a Feedback Zone it gives echoes of a picture.
 
 ### 7.4a Spectrograms (`s2i`, `i2s`)
 
@@ -623,6 +641,7 @@ Many menu entries are **groups built from basic nodes** rather than code (Append
   - `cdist` (how far apart two colors are, used by Color Match);
   - `weigh` (X and Y times brightness) and `keep` (keeps the last place while nothing is found), used by Find Position;
   - `softc`, `hardc`, `wavef`, `tubec` (the four types of Distortion);
+  - `zpath` (one Mandelbrot step for the center), `zaway` (the same step for a pixel's distance from it) and `zback` (starts the center over when a pixel comes nearer to 0 than to it), used by Mandelbrot as groups;
   - `ecol` (a color for how fast a point escapes, used by Mandelbrot);
   - `thump` (a falling tone, used by Drum) and `kick`, `snare`, `hat`, `clap` (the four types of Drum).
 
@@ -740,14 +759,15 @@ Another model is added by opening the group and giving it an item with the same 
 **Moving:**
 - Nodes move after a 3 px threshold. The moved node is brought to the front.
 - A single unconnected node dragged over a wire highlights the wire; dropping inserts it, using the best matching input and output, preferring the same kind (`insertPlan`).
-- **Making room (`makeRoom`):** like Blender, the inserted node then moves right until it is 50 px clear of the node before it, and the node after it, with everything downstream of that at this level, moves right until it is 50 px clear of the inserted node. Nothing moves if there is already room, or if the wire ran backwards. A frame moves along when all its nodes do, and otherwise gets wider. The nodes glide there in 180 ms (`slide`). It is part of the same undo step as the drop.
+- **A zone on a wire (`zoneOn`):** a Repeat or Feedback zone with nothing wired to it takes the wire as a new value, never into a setting like Iterations. Either end can be dropped, or both while both are selected. The value goes through the whole zone: source to Start, Start to End, End to where the wire went, so the result stays the same until something is put inside. Feedback End gets it straight from the source instead, because through Feedback Start it would stand still at its first frame; Start then gives the frame before. Motion and menu wires are left alone. Curve and Particles zones can't be dropped on wires, since they have only settings to take one.
+- **Making room (`makeRoom`):** like Blender, the inserted node (or the whole zone) then moves right until it is 50 px clear of the node before it, and the node after it, with everything downstream of that at this level, moves right until it is 50 px clear of the inserted node. Nothing moves if there is already room, or if the wire ran backwards. A frame moves along when all its nodes do, and otherwise gets wider. The nodes glide there in 180 ms (`slide`). It is part of the same undo step as the drop.
 
 **Wiring:**
 - **Math puts any number of wires together in A** (7.3c): drop them all on it. B disappears then.
 - **Group sockets:** an output with `when:[input id,[values]]` shows only while that menu input has one of the values, or while it is wired. An input with `as:<input id>` has no field and uses that other input while nothing is wired into it (pictures only).
 - Drag from any socket. A temporary wire follows the pointer. Clicking a socket that can be either switches it between several values and one (7.3c).
 - Dropping on a compatible socket links it.
-- Dropping on a node body picks that node's first free compatible socket, or its first compatible one.
+- Dropping on a node body picks that node's first free compatible socket, or its first compatible one. On the ends of a Repeat or Feedback zone it picks a free value, or makes a new one, and never a setting.
 - Dropping on an input that already has a wire adds to it or replaces it (7.3c).
 - Dragging from a wired input detaches the wire plugged in last and lets you re-drop it.
 - Dropping a new wire on empty canvas opens the **add menu filtered to nodes that fit**; the chosen node is placed there and auto-wired. When the drag came from an input, the node is placed to the left of the pointer.
@@ -771,7 +791,7 @@ Another model is added by opening the group and giving it an item with the same 
 - New nodes appear at the menu's world position.
 
 **Main menu (☰, top-right):**
-- New patch, Open…, Save, Save as…, Projects folder…, Save group to Custom, Tidy, Reset.
+- New patch, Open…, Save, Save as…, Projects folder…, Save group to Custom, Tidy, Reset, Variations.
 - An **Examples** submenu where each example shows a name and a one-line description. It opens on the left, so its arrow (‹) is on the left of the word. The list starts level with the top of the menu and scrolls, always ending 12 px above the bottom of the window.
 - Loading an example replaces the patch, fits the view, resumes audio, and clicks the Start buttons of camera and mic nodes.
 
@@ -816,6 +836,140 @@ Another model is added by opening the group and giving it an item with the same 
 
 **Toasts:** short messages at the bottom center, 2.2 s.
 
+## 11b. Variations (V, or main menu → Variations)
+
+A screen over the editor with nine live versions of the patch in a 3 × 3 grid: the patch as it is in the middle, eight with some settings moved around it. Above them are a Strength slider and the buttons New, Cancel and Keep.
+
+- **Click a version:** it moves to the middle and eight new ones are made around it. A click on the middle one, or New, makes eight others around the same one.
+- **Keep** (Enter) puts the middle one into the patch as a single undo step. **Cancel** (Escape) puts everything back, including what loops, particles and delays had drawn.
+- **What changes (`varySlots`):** the numbers and colors that reach the picture as uniforms, found by following its shaders, and the numbers of the nodes that lead to Speakers. Colors of a Color Ramp count too. Menus, wires, text, files and the volume of Speakers stay. With nodes selected, only those and what is inside them. Each version changes about a third of them, at least 2 and at most 10 for the picture and the same for the sound.
+- **How far (`nudge`):** every version has fixed random numbers, so dragging Strength moves all eight along the same direction. A setting moves along its slider, less when it is close to 0, and stays inside its range. A color shifts its hue, and a little of its saturation and lightness. 0% changes nothing.
+- **Picture:** the one behind the nodes, otherwise a selected Image Output, otherwise the first one in view. All nine use the same shaders. For each, its values are put into the nodes, and `ZST`, `PAST`, `PARTS`, `PH` and `CT` (loops, delays, dots, phases, copies) are swapped for its own. New versions start with a copy of what the middle one has drawn (`memsFrom`).
+- **Sound:** the version under the pointer or the keyboard focus is heard, otherwise the middle one. A patch without a changeable picture shows the wave of what is heard.
+- **Speed:** versions are drawn at up to 512 × 512. When frames take longer than 30 ms they go down to 384 and 256, and then only four or two of the eight are drawn per frame. The middle one and the one that is heard are drawn every time.
+
+**Trying nodes on a wire (V with a wire selected):** the same screen without Strength and Keep. The middle is the patch as it is, and each of the eight others has another node on the selected wire, with its name in the corner.
+
+- **Which nodes (`TRY`):** a list for each kind of wire, with starting settings that make a visible or audible difference: pictures, numbers that reach a picture (number and picture nodes), numbers that only reach a sound, sounds, and Motion wires between particle nodes. The order is random, and the same node is not on the screen twice while others are left.
+- **Click one:** the screen closes, the node goes onto the wire with room made for it, and it is selected. That is one undo step. A click on the middle, or New, brings eight others. Escape or Cancel leaves the patch as it was.
+- **Picture:** a tile is built once per frame until all are there (`tryBuild`): its node is put on the wire, the shaders are made and kept with the tile (`v.B`), and the node is taken off again (`tryOff`). A tile that is one color, or looks the same as the middle after 8 frames, is replaced by another node, at most 24 times. The Image Output is the one the wire reaches, first the one behind the nodes.
+- **Sound:** the node of the tile under the pointer or the focus is on the wire for as long as it is heard.
+- A wire that reaches no Image Output and no Speakers shows a short message instead.
+
+```css
+#vary{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:max(10px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom));background:var(--bg)}#vary[hidden]{display:none}.vg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;width:min(100%,calc(100dvh - 66px))}.vb{display:flex;gap:6px;width:min(100%,460px);height:32px}.vb .fld{height:32px;touch-action:none}.vb .fld:focus-visible{outline:2px solid var(--acc)}.vb button{min-height:32px;padding:0 12px}.vt{display:block;min-height:0;padding:0;border:0;border-radius:6px;overflow:hidden;background:#000;aspect-ratio:1;cursor:pointer}.vt canvas{display:block;width:100%;height:100%}.vt.mid{box-shadow:0 0 0 2px var(--mute)}.vt{position:relative}.vt span{position:absolute;left:6px;bottom:6px;max-width:calc(100% - 12px);padding:2px 7px;border-radius:5px;background:#000b;color:#fff;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}.vt span:empty{display:none}.vt.wait canvas,.vt.wait span{opacity:0}.vt.off{visibility:hidden}#vary.try .fld,#vary.try [data-v=keep]{display:none}#vary.try .vb{justify-content:center}.vt.on{box-shadow:0 0 0 2px var(--ink)}
+```
+```html
+<div id="vary" hidden role="dialog" aria-label="Variations"><div class="vb"><div class="fld" tabindex="0" role="slider" aria-label="Strength" aria-valuemin="0" aria-valuemax="100"><b></b><span>Strength</span><em></em></div><button type="button" data-v="new">New</button><button type="button" data-v="cancel">Cancel</button><button type="button" data-v="keep">Keep</button></div><div class="vg"></div></div>
+```
+```js
+/* ---------- trying nodes on a wire ----------
+   Variations with a wire selected: the same nine tiles, and each one has another node on that wire. For a picture, every tile is built once: its node is put on the wire, the shaders are made and kept (B), and the node is taken off again before anything is shown. For a sound, the node is on the wire for as long as its tile is heard. TRY: [name, menu entry, settings, inputs that get the wire as well, colors of a ramp] */
+const TRYC=(op,b)=>['Math: '+capw(op),'Math',{type:'color',op,b,fac:facDef(op)}],TRYN=(op,b)=>['Math: '+capw(op)+(b==null?'':' '+b),'Math',{op,b:b??.5}],
+  TRY={col:[['Blur','Blur',{size:.05,sizey:.05}],['Blur: across','Blur',{size:.12,sizey:0}],['Sharpen','Sharpen',{amount:3,size:.01}],['Sort: Right','Sort',{dir:'right'}],['Sort: Up','Sort',{dir:'up'}],['Pixel Sort','Pixel Sort',{}],['Pixel Sort: Up','Pixel Sort',{i1:'up'}],['Emboss','Emboss',{}],['Tile','Tile',{}],['Tile: across','Tile',{i2:6,i3:1}],['Mirror','Mirror',{}],['Mirror: both ways','Mirror',{i2:1,i3:1}],['Kaleidoscope','Kaleidoscope',{}],['Kaleidoscope: 12','Kaleidoscope',{i2:12,i3:15}],['Transform: closer','Transform',{i5:3,i7:3}],['Transform: turned','Transform',{i4:45}],['Transform: stretched','Transform',{i5:6}],
+      ['Warp: Uphill','Warp',{i5:'Uphill',i3:.4},['i2']],['Warp: Around','Warp',{i5:'Around',i3:.4},['i2']],['Warp: By color','Warp',{i3:.3},['i2']],['Hue','Hue / Saturation / Value',{i1:.75}],['Hue: opposite','Hue / Saturation / Value',{i1:0}],['No color','Hue / Saturation / Value',{i2:0}],['More color','Hue / Saturation / Value',{i2:2}],['Color Ramp: Magma','Color Ramp',{},0,'Magma'],['Color Ramp: Rainbow','Color Ramp',{},0,'Rainbow'],['Color Ramp: Viridis','Color Ramp',{},0,'Viridis'],['Color Ramp: Cold to hot','Color Ramp',{},0,'Cold to hot'],['Color Match','Color Match',{i3:.6}],
+      TRYC('difference','#ffffff'),TRYC('difference','#3060ff'),TRYC('multiply','#ff8040'),TRYC('color dodge','#808080'),TRYC('color burn','#808080'),TRYC('overlay','#ff2080')],
+    flt:[TRYN('multiply',2),TRYN('multiply',4),TRYN('multiply',.5),TRYN('multiply',-1),TRYN('add',.5),TRYN('subtract',.5),TRYN('power',2),TRYN('power',.5),TRYN('modulo',.5),TRYN('greater than',.5),TRYN('minimum',.5),TRYN('maximum',.5),TRYN('sine'),TRYN('fraction'),TRYN('absolute'),['Map Range: turned around','Map Range',{i4:1,i5:0}]],
+    num:[TRYN('multiply',.5),TRYN('multiply',.75),TRYN('multiply',1.25),TRYN('multiply',1.5),TRYN('multiply',2),TRYN('multiply',3),TRYN('multiply',4),['Smooth','Smooth',{}],['Smooth: slow','Smooth',{i2:1}],['Delay','Delay',{time:.25}]],
+    sig:[['Filter: Lowpass','Filter',{type:'lowpass',cutoff:700,q:2}],['Filter: Highpass','Filter',{type:'highpass',cutoff:1200}],['Filter: Bandpass','Filter',{type:'bandpass',cutoff:900,q:4}],['Filter: Notch','Filter',{type:'notch',cutoff:900,q:1}],['Echo','Echo',{i3:.6,i4:.5}],['Echo: short','Echo',{i2:.03,i3:.8,i4:.5}],['Echo: long','Echo',{i2:.6,i3:.6,i4:.5}],['Reverb','Reverb',{mix:.5}],['Reverb: huge','Reverb',{size:7,mix:.7}],['Chorus','Chorus',{}],['Chorus: deep','Chorus',{i2:3,i3:.008,i4:.6}],['Distortion: Soft clip','Distortion',{i3:8,i5:.5}],['Distortion: Wavefold','Distortion',{i2:'Wavefold',i3:6,i5:.4}],['Distortion: Tube','Distortion',{i2:'Tube',i3:10,i5:.5}],['Compressor','Compressor',{}]],
+    vec:[['Follow','Follow',{}],['Follow: swirl','Follow',{swirl:1.5}],['Follow: away','Follow',{speed:-.6}],['Crowd','Crowd',{}],['Crowd: together','Crowd',{avoid:-1,copy:1}],['Wander','Wander',{}],['Wander: wild','Wander',{str:2.5,scale:12}],['Push: down','Push',{y:-1}],['Push: up','Push',{y:.8}],['Push: sideways','Push',{x:1,y:0}],['Collide','Collide',{with:'dots'}]]};
+const builtNow=()=>({progs,CACHE,PASSES,FLAT,zprogs}),useBuilt=B=>{({progs,CACHE,PASSES,FLAT,zprogs}=B)};
+/* puts one of them on the wire. Gives its id, or null when it doesn't fit there */
+function tryPut(c,l){const[,en,p,also,ramp]=c,e=ENTRIES.find(e=>e.l===en),A=node(l.from.n),B=node(l.to.n),x=A.x+els.get(A.id).offsetWidth+ROOM,y=(A.y+B.y)/2;let n;
+  if(e.tpl){const g=tplOf(e.tpl),t=g.nodes.find(n=>n.g==null&&n.type==='group');t.p={...t.p,...p};n=node(pasteGraph(g,x,y)[0])}else n=addNode(e.t,{...e.p,...p},x,y);
+  if(ramp){n.stops=rampSet(ramp);rebuildNode(n);rerender(n)}
+  const q=insertPlan(n.id,l);if(!q)return null;rmLink(l);const ok=addTyped(l.from,{n:n.id,s:q.i});for(const s of also||[])addTyped(l.from,{n:n.id,s});return ok&&addTyped({n:n.id,s:q.o},l.to)?n.id:null}
+/* takes it off again: the nodes and wires are the very same as before */
+function tryOff(){const K=VARY.keep,had=new Set(K.nodes);for(const l of[...G.links])if(!K.links.includes(l))rmLink(l);for(const n of[...G.nodes])if(!had.has(n)){const I=inst.get(n.id);if(I)killInst(I);inst.delete(n.id);els.get(n.id)?.remove();els.delete(n.id);SEL.delete(n.id)}
+  const back=K.links.filter(l=>!G.links.includes(l));G.nodes=[...K.nodes];G.links=[...K.links];back.forEach(l=>wire(l,true));G.nid=K.nid;G.lid=K.lid;
+  /* a Math after the wire can have turned to colors */for(const n of G.nodes)if(JSON.stringify(n.p)!==K.p.get(n)){n.p=JSON.parse(K.p.get(n));rebuildNode(n)}refresh()}
+function tryBuild(v){const V=VARY,was=builtNow(),live=memsNow(),dirty=imgDirty;let ok=false;try{if(tryPut(v.c,V.wire)!=null){refresh();useBuilt({progs:new Map(),CACHE:new Map(),PASSES:new Map(),FLAT:new Set(),zprogs:[]});useMems(v.M);buildPics([node(V.out)],false);ok=progs.has(V.out);
+    if(ok)v.B={...builtNow(),nodes:G.nodes,links:G.links,I:new Map(G.nodes.filter(n=>!V.keep.nodes.includes(n)).map(n=>[n.id,inst.get(n.id)]))}}}finally{useBuilt(was);useMems(live);tryOff();imgDirty=dirty}return ok}
+function tryNext(){const V=VARY;if(!V.pile.length){V.pile=[...V.all];for(let i=V.pile.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[V.pile[i],V.pile[j]]=[V.pile[j],V.pile[i]]}}
+  /* not twice the same node on the screen, unless there is nothing else */const on=new Set(V.L.map(v=>v.c?.[1])),names=new Set(V.L.map(v=>v.c?.[0])),i=[V.pile.findIndex(c=>!on.has(c[1])),V.pile.findIndex(c=>!names.has(c[0]))].find(i=>i>=0);return i==null?null:V.pile.splice(i,1)[0]}
+function trySet(j,c){const V=VARY,cell=V.cells[j],old=V.L[j];if(old)dropMems(old.M);V.L[j]=c?{c,M:newMems(),vals:[],at:0,n:0}:{off:1,M:newMems(),vals:[]};cell.classList.toggle('off',!c);cell.classList.toggle('wait',!V.snd);cell.lastChild.textContent=c?c[0]:'';cell.setAttribute('aria-label',c?c[0]:'');const x=cell.firstChild;x.getContext('2d').clearRect(0,0,x.width,x.height)}
+function tryFill(){const V=VARY;varyHear(0);for(let j=1;j<9;j++){if(V.L[j])dropMems(V.L[j].M);V.L[j]=undefined}V.L=V.L.map(v=>v||{M:newMems(),vals:[],off:1});V.tries=0;V.lv=Math.max(0,V.lv-1);V.slow=0;for(let j=1;j<9;j++)trySet(j,tryNext())}
+/* after a few frames: a picture that shows nothing, or no difference, makes way for another node */
+function tryJudge(j){const V=VARY,v=V.L[j],look=c=>{const g=V.tiny.getContext('2d',{willReadFrequently:true});g.drawImage(c,0,0,32,32);return g.getImageData(0,0,32,32).data},a=look(V.cells[0].firstChild).slice(),b=look(V.cells[j].firstChild);let d=0,flat=0,was=0;for(let i=0;i<a.length;i++){d+=Math.abs(a[i]-b[i]);flat=Math.max(flat,Math.abs(b[i]-b[i%4]));was=Math.max(was,Math.abs(a[i]-a[i%4]))}
+  if((d/3072<.8||flat<6&&was>=6)&&V.tries<24){V.tries++;const c=tryNext();if(c)return trySet(j,c)}V.cells[j].classList.remove('wait')}
+function tryOpen(l){const S=srcOf(l.to.n,l.to.s)||l,k=sdesc(l.from.n,l.from.s,'o').k,snd0=isSound(S.from.n,S.from.s),pics=G.nodes.filter(n=>n.type==='imgout'&&progs.has(n.id)&&(n.id===l.to.n||reaches(l.to.n,null,'imgout'))),o=pics.find(n=>n.id===l.to.n)||pics.find(n=>n.id===G.bg)||pics.find(vis)||pics[0],snd=snd0||!o&&(l.to.n!=null&&(node(l.to.n).type==='output'||reaches(l.to.n,null,'output'))),
+    all=k==='vec'?TRY.vec:snd0?TRY.sig:k==='col'?TRY.col:snd?TRY.num:picNum(S)?[...TRY.flt,...TRY.col]:TRY.flt;
+  if(k==='menu'||k==='trig'||!snd&&!o)return toast('Nothing to see or hear after this wire yet');
+  const was={vals:[],M:memsNow(),at:0};varyShell({T:[],was,out:snd?null:o.id,snd,wire:l,all,pile:[],tiny:Object.assign(document.createElement('canvas'),{width:32,height:32}),keep:{nodes:G.nodes,links:G.links,nid:G.nid,lid:G.lid}});VARY.keep.nodes=[...G.nodes];VARY.keep.links=[...G.links];VARY.keep.p=new Map(G.nodes.map(n=>[n,JSON.stringify(n.p)]));tryFill()}
+function tryPick(j){const V=VARY,v=V.L[j],l=V.wire;if(!j)return tryFill();if(!v?.c)return;varyClose(false);pushUndo();const id=tryPut(v.c,l);if(id==null)return undo();refresh();makeRoom([id],l.from.n,l.to.n);bridgeKinds(id);selL=null;SEL.clear();SEL.add(id);paintSel();drawWires();commit()}
+/* a sound: the node of the tile that is heard sits on the wire */
+function tryHear(j){const V=VARY;if(!V.snd||V.on===j)return;if(V.on)tryOff();V.on=0;if(j&&V.L[j].c){if(tryPut(V.L[j].c,V.wire)==null)tryOff();else{refresh();V.on=j}}}
+/* ---------- Variations ----------
+   Nine versions of the patch at once: the patch as it is in the middle, and eight with some of their numbers and colors moved. All nine share the same nodes and shaders. For each one its values are put in, its picture is drawn, and its own memories (loops, particles, delays, copies) are used. L: the versions, the middle one first. T: the settings that may change. hear: the version whose values the sound uses */
+let VARY=null;
+const memsNow=()=>({ZST,PAST,PARTS,PH,CT}),useMems=M=>{({ZST,PAST,PARTS,PH,CT}=M)},newMems=()=>({ZST:new Map(),PAST:new Map(),PARTS:new Map(),PH:new Map(),CT:new Map()});
+function dropMems(M){const was=memsNow();useMems(M);if(gl&&!GLOST){ZST.forEach(freeZ);PAST.forEach(dropPast);PARTS.forEach(freePart);for(const k of[...CT.keys()])freeC(k)}useMems(was)}
+/* a new version goes on from what the one in the middle has drawn, so a loop that grew from the mouse isn't empty */
+function memsFrom(A,size){for(const[k,a]of A.ZST){const z=zstate(k,FLAT.has(k)?1:Math.min(size,a.size));for(let i=0;i<2;i++)copyTo(z.fb[i],z.size,a.tex[i]);z.cur=a.cur;z.frames=a.frames;z.rs=a.rs;z.ran=a.ran}
+  for(const[k,a]of A.PAST){const R=pastSheet(Math.min(size,a.s),a.sec);pastInto(R,a);PAST.set(k,Object.assign(R,{at:a.at,on:a.on,T:a.T,ask:size}))}
+  for(const[k,a]of A.PH)PH.set(k,{...a});
+  for(const[id,a]of A.PARTS){const D=PARTS.get(id)||{};PARTS.set(id,D);if(!a.st||a.fresh)continue;const F=zfmt(),twin=(L,s=a.S)=>L.map(t=>{const u=target(s,F.type);copyTo(u.fb,s,t.tex);return u});D.S=a.S;D.shape=a.shape;D.rs=a.rs;D.cur=a.cur;D.mc=a.mc;D.wide=a.wide;D.fresh=false;D.st=twin(a.st);D.sd=twin(a.sd);D.look=target(a.S,cfmt().type);copyTo(D.look.fb,a.S,a.look.tex);D.field=target(128,cfmt().type,true);copyTo(D.field.fb,128,a.field.tex);
+    D.mem=new Map([...a.mem||[]].map(([k,L])=>[k,twin(L)]));D.buf=dotSpots(a.S)}
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null)}
+/* the settings that reach this picture as plain numbers or colors, or that the sound comes from. Menus, wires, text, files and how loud the speakers are stay */
+function varySlots(out){const T=[],by=new Map(),mine=n=>{if(!SEL.size)return true;for(let m=n;m;m=node(m.g))if(SEL.has(m.id))return true;return false},
+    add=(n,p,k)=>{if(!n||!p||p.sel||n.type==='output'||!mine(n))return;const id=n.id+'.'+p.id,t=by.get(id);if(t){t[k]=1;return}const v=n.p[p.id];if(p.col?!/^#/.test(v):!isFinite(v))return;const o={n,p,get:()=>n.p[p.id],set:v=>{n.p[p.id]=v},[k]:1};by.set(id,o);T.push(o)},
+    ramp=(id,i)=>{const n=node(id),s=n?.stops?.[i],k=id+'.stop'+i;if(!s||by.has(k)||!mine(n))return;const o={n,ramp:1,p:{id:'stop'+i,label:'Color '+(i+1),col:true},get:()=>n.stops[i].c,set:v=>{n.stops[i].c=v},pic:1};by.set(k,o);T.push(o)};
+  const seen=new Set(),q=[...out?.grid||[out]];while(q.length){const P=q.pop();if(!P||seen.has(P))continue;seen.add(P);for(const x of P.uni||[])if(x.p&&!x.samp&&!x.alive)add(x.n,x.p,'pic');
+    for(const x of P.smp||[]){if(x.kind==='cache')q.push(CACHE.get(x.key));else if(x.kind==='stop')(node(x.nid)?.stops||[]).forEach((_,i)=>ramp(x.nid,i));else if(x.kind==='phase'&&!x.src.samp)add(x.src.n,x.src.p,'pic');else if(x.kind==='dots'){const C=PARTS.get(node(x.nid)?.pair);if(C)q.push(...C.P,...C.M.values(),C.pic)}}
+    for(const z of P.zones||[])for(const Z of zprogs)if(Z.zid===z)q.push(Z.P);q.push(...P.tm||[],...P.first||[],...P.next||[],...(P.more||[]).flat())}
+  for(const n of G.nodes)if(DEFS[n.type].build&&!n.mute&&reaches(n.id,null,'output'))for(const p of paramsOf(n))if(!p.sel&&!p.col&&!p.int&&!isDriven(n.id,p.id)&&shown(n,p))add(n,p,'snd');
+  return T}
+/* moves a value by g (about -2 to 2) times s. A small number moves a little and a large one more, so each stays in the range it was used in */
+function nudge(p,v,g,s){if(!s)return v;if(p.col){const[r,b,c]=hex(v),mx=Math.max(r,b,c),mn=Math.min(r,b,c),d=mx-mn,l=(mx+mn)/2,sat=d?d/(1-Math.abs(2*l-1)||1):0;let h=d?(mx===r?((b-c)/d+6)%6:mx===b?(c-r)/d+2:(r-b)/d+4)/6:Math.abs(g*7.3)%1;h=(h+g*s*.35+1)%1;const S=clamp(sat+(sat<.05?.5:.2)*Math.abs(g)*s*(sat>.7?-1:1),0,1),L=clamp(l+(l>.5?-1:1)*Math.abs(g)*s*.12,0,1),
+      a=S*Math.min(L,1-L),f=k=>{const j=(k+h*12)%12;return Math.round(255*(L-a*Math.max(-1,Math.min(j-3,9-j,1)))).toString(16).padStart(2,'0')};return'#'+f(0)+f(8)+f(4)}
+  v=+v;const inside=v>=p.min&&v<=p.max;let w;if(!inside||p.sym||p.max-p.min>1e3&&!p.log&&!(p.curve>1))w=v*(1+.8*g*s)+(v?0:g*s*.12);else{const t=toT(p,v),z=p.log?0:toT(p,clamp(0,p.min,p.max));w=toV(p,t+g*s*(.05+.6*Math.min(p.log?.3:Math.abs(t-z),.4)))}
+  if(inside)w=clamp(w,p.min,p.max);if(p.int){w=Math.round(w);if(w===Math.round(v))w=clamp(v+Math.sign(g),p.min,p.max)}return w}
+const gauss=()=>{const r=Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(2*Math.PI*Math.random());return clamp(Math.abs(r)<.35?Math.sign(r||1)*.35:r,-2,2)};
+function varyNew(){const V=VARY,k=new Map();for(const w of['pic','snd']){const I=V.T.map((t,i)=>t[w]?i:-1).filter(i=>i>=0);for(let i=I.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[I[i],I[j]]=[I[j],I[i]]}I.slice(0,clamp(Math.ceil(I.length*.35),2,10)).forEach(i=>k.set(i,gauss()))}return{g:k,vals:null,M:newMems(),at:0}}
+function varyMix(){const V=VARY,m=V.L[0].vals;for(const v of V.L.slice(1))v.vals=m.map((x,i)=>v.g.has(i)?nudge(V.T[i].p,x,v.g.get(i),V.s):x);V.L.forEach((v,j)=>{const c=V.cells[j];c.title=j?V.T.map((t,i)=>v.vals[i]===m[i]?'':ttl(t.n)+' '+t.p.label+' '+(t.p.col?v.vals[i]:fmt(v.vals[i],t.p.u))).filter(Boolean).join('\n'):''});varyHear(V.hear)}
+const varyPut=v=>VARY.T.forEach((t,i)=>t.set(v.vals[i]));
+function varyHear(j){const V=VARY,v=V.L[j];V.hear=V.wire&&!V.snd?0:j;V.cells.forEach((c,i)=>c.classList.toggle('on',i===j));if(V.wire)return tryHear(j);varyPut(v);varySnd(v.vals)}
+/* puts values in as if their sliders were dragged there */
+const varySnd=vals=>VARY.T.forEach((t,i)=>{const I=t.snd&&inst.get(t.n.id);if(I)setP(t.n,I,t.p,vals[i])});
+function varyFill(){const V=VARY;for(const v of V.L.slice(1))dropMems(v.M);V.L.length=1;for(let i=0;i<8;i++)V.L.push(varyNew());V.cells.forEach(c=>{const x=c.firstChild;x.getContext('2d').clearRect(0,0,x.width,x.height)});V.lv=Math.max(0,V.lv-1);V.slow=0;varyMix()}
+/* the memories of a version that is left behind go, except the ones the patch came with */
+const varyLeave=v=>{if(v.M!==VARY.was.M)dropMems(v.M)};
+function varyPick(j){const V=VARY,v=V.L[j];if(V.wire)return tryPick(j);if(j){V.back.push(V.L[0].vals);varyLeave(V.L[0]);V.L[0]=v;V.L[j]={M:newMems()};useMems(v.M);v.M.PAST.forEach(R=>{R.full=0})}V.hear=0;V.hold=true;varyFill();V.cells[0].animate?.([{transform:'scale(.92)'},{transform:'none'}],{duration:160,easing:'ease-out'})}
+function varyBack(){const V=VARY;if(!V.back.length)return;const vals=V.back.pop();varyLeave(V.L[0]);V.L[0]=V.back.length?{vals,M:newMems()}:V.was;useMems(V.L[0].M);V.hear=0;varyFill()}
+function varyOpen(){if(VARY)return;if(LOOK)closeLook();if(imgDirty)renderImages();const w=selL!=null&&G.links.find(l=>l.id===selL);if(w)return tryOpen(w);const outs=G.nodes.filter(n=>n.type==='imgout'&&progs.has(n.id)),o=outs.find(n=>n.id===G.bg)||outs.find(n=>SEL.has(n.id))||outs.find(vis)||outs[0],T=varySlots(progs.get(o?.id));if(!T.length)return toast('There are no numbers or colors here to change');
+  varyShell({T,was:{vals:T.map(t=>t.get()),M:memsNow(),at:0},out:T.some(t=>t.pic)?o.id:null});varyFill()}
+function varyShell(more){const el=$('#vary');el.hidden=false;el.classList.toggle('try',!!more.wire);el.setAttribute('aria-label',more.wire?'Try nodes':'Variations');const box=el.querySelector('.vg');box.innerHTML='<button type="button" class="vt"><canvas></canvas><span></span></button>'.repeat(9);const B=[...box.children],cells=[4,0,1,2,3,5,6,7,8].map(i=>B[i]);cells.forEach((c,i)=>{c.dataset.i=i;c.setAttribute('aria-label',i?'Variation '+i:'Current version')});cells[0].classList.add('mid');
+  VARY={...more,L:[more.was],cells,s:.5,lv:0,slow:0,next:1,hear:0,back:[],an:null,focus:document.activeElement};if(VARY.out==null){VARY.an=ctx.createAnalyser();VARY.an.fftSize=1024;master.connect(VARY.an)}varyBar();cells[0].focus({preventScroll:true})}
+function varyClose(keep){const V=VARY;if(!V)return;if(V.on)tryOff();const v=V.L[0],end=keep?v:V.was,changed=keep&&v!==V.was;V.T.forEach((t,i)=>t.set(V.was.vals[i]));if(changed)pushUndo();
+  if(keep!==null){V.T.forEach((t,i)=>t.set(end.vals[i]));varySnd(end.vals)}
+  const all=new Set([V.was.M,...V.L.map(v=>v.M)]);all.delete(end.M);useMems(end.M);all.forEach(dropMems);if(V.an)try{master.disconnect(V.an)}catch(e){}
+  VARY=null;$('#vary').hidden=true;$('#vary .vg').innerHTML='';imgDirty=true;if(keep===null)return;commit();
+  if(changed){for(const t of V.T){if(t.ramp)RAMPS.get(t.n.id)?.();else if(t.p.col){const c=els.get(t.n.id)?.querySelector(`input[data-c="${t.p.id}"]`);if(c)c.value=t.get()}else showP(t.n,t.p)}refresh();commit()}V.focus?.focus?.({preventScroll:true})}
+const varyBar=()=>{const f=$('#vary .fld');f.querySelector('b').style.width=VARY.s*100+'%';f.querySelector('em').textContent=Math.round(VARY.s*100)+'%';f.setAttribute('aria-valuenow',Math.round(VARY.s*100))};
+/* When nine take too long they get smaller first, and then take turns. The one in the middle and the one that is heard are drawn every time */
+const VLV=[[512,8],[384,8],[256,8],[256,4],[256,2]];
+function varyDraw(need,step,feel){const V=VARY,P=V.out!=null&&progs.get(V.out),ms=(lastT-(V.t||lastT));V.t=lastT;if(ms>0&&ms<250){V.slow=V.slow*.95+(ms>30?1:0)*.05;if(V.slow>.6&&V.lv<VLV.length-1){V.lv++;V.slow=0}}
+  if(!P){feel();const c=V.cells[V.hear].firstChild;varyWave(c);return}
+  const[px,n]=VLV[V.lv],css=Math.ceil(V.cells[0].clientWidth*(devicePixelRatio||1)),Z=Math.max(64,Math.min(px,Math.ceil(css/32)*32)),dt0=DT,live=V.L[0].M,todo=new Set([0,V.hear]);for(let i=0;i<n;i++){todo.add(V.next);V.next=V.next%8+1}
+  let judge=0;const base=V.wire&&{...builtNow(),nodes:G.nodes,links:G.links};
+  for(const i of todo){const v=V.L[i],W=i?v.B:null;if(V.wire&&i&&!W)continue;useMems(v.M);varyPut(v);if(W){useBuilt(W);G.nodes=W.nodes;G.links=W.links;W.I.forEach((I,k)=>inst.set(k,I));if(!v.at)memsFrom(live,px)}else if(i){if(!v.at)memsFrom(live,px);/* the same particle programs, with dots of their own */for(const[id,C]of live.PARTS){const D=PARTS.get(id)||{};PARTS.set(id,D);for(const k of['P','M','on','sees','steps','near','pic'])D[k]=C[k]}for(const[id,D]of PARTS)if(!live.PARTS.has(id)){freePart(D);PARTS.delete(id)}for(const[k,t]of CT)if(FRAME-t.used>30)freeC(k)}
+    DT=v.at?Math.min(.1,Math.max(.001,(lastT-v.at)/1000)):dt0;v.at=lastT;step(i?px:need);if(i===V.hear)feel();drawOut(W?progs.get(V.out):P,Z);const c=V.cells[i].firstChild;if(c.width!==Z)c.width=c.height=Z;c.getContext('2d').drawImage(glc,0,glc.height-Z,Z,Z,0,0,Z,Z);if(W){useBuilt(base);G.nodes=base.nodes;G.links=base.links;W.I.forEach((_,k)=>inst.delete(k));if(++v.n===8)judge=i}}
+  if(judge)tryJudge(judge);DT=dt0;useMems(live);varyPut(V.L[V.hear]);if(V.wire){const i=V.L.findIndex(v=>v.c&&!v.B);if(i>0&&!tryBuild(V.L[i]))trySet(i,V.tries++<24?tryNext():null)}}
+/* a patch without a picture shows the sound that is heard */
+function varyWave(c){const W=Math.max(64,Math.round(c.clientWidth*dpr)),g=c.getContext('2d'),b=new Float32Array(1024);if(c.width!==W)c.width=c.height=W;VARY.an.getFloatTimeDomainData(b);let z=0;while(z<500&&!(b[z]<=0&&b[z+1]>0))z++;if(z===500)z=0;g.clearRect(0,0,W,W);g.beginPath();for(let i=0;i<512;i++)g.lineTo(i/511*W,W/2-clamp(b[z+i],-1,1)*W*.42);g.strokeStyle='#6fd3a8';g.lineWidth=2*dpr;g.stroke()}
+{const el=$('#vary'),f=el.querySelector('.fld'),cell=e=>{const c=e.target.closest?.('.vt');return c?+c.dataset.i:-1},set=s=>{VARY.s=clamp(s,0,1);varyBar();varyMix()};
+  el.addEventListener('pointerover',e=>{const i=cell(e);if(VARY&&!VARY.hold&&i!==VARY.hear)varyHear(Math.max(0,i))});el.addEventListener('pointermove',e=>{if(!VARY?.hold||Math.abs(e.movementX)+Math.abs(e.movementY)<2)return;VARY.hold=false;const i=Math.max(0,cell(e));if(i!==VARY.hear)varyHear(i)});el.addEventListener('focusin',e=>{const i=cell(e);if(VARY&&i>=0&&e.target.matches(':focus-visible'))varyHear(i)});
+  el.addEventListener('click',e=>{const i=cell(e),b=e.target.closest('[data-v]')?.dataset.v;if(b==='keep'||b==='cancel')return varyClose(b==='keep');if(i<0&&!b)return;varyPick(Math.max(0,i));/* after a click, Enter keeps */if(e.detail&&VARY)VARY.cells[0].focus({preventScroll:true})});
+  f.addEventListener('pointerdown',e=>{if(e.button)return;e.preventDefault();f.focus();f.setPointerCapture(e.pointerId);const x0=e.clientX,s0=VARY.s,w=f.clientWidth,mv=ev=>set(s0+(ev.clientX-x0)/w*(ev.shiftKey?.1:1)),up=()=>{f.removeEventListener('pointermove',mv);f.removeEventListener('pointerup',up);f.removeEventListener('pointercancel',up)};f.addEventListener('pointermove',mv);f.addEventListener('pointerup',up);f.addEventListener('pointercancel',up)});
+  addEventListener('keydown',e=>{const V=VARY;if(!V)return;const k=e.key.toLowerCase(),mod=e.metaKey||e.ctrlKey,a=document.activeElement;if(!mod&&k===' '&&!a?.closest('#vary button:focus-visible')){e.preventDefault();a?.blur?.();return}e.stopImmediatePropagation();if(k==='tab')return;
+    const at=[...el.querySelectorAll('.vt')],i=at.indexOf(a),d={arrowleft:-1,arrowright:1,arrowup:-3,arrowdown:3}[k];
+    if(mod){if(k==='z'){e.preventDefault();varyBack()}else if(k==='s'||k==='o')e.preventDefault();return}
+    if(a===f&&d){e.preventDefault();set(VARY.s+(d===1||d===-3?.05:-.05))}else if(d&&i>=0){e.preventDefault();at[clamp(i+d,0,8)].focus({focusVisible:true})}
+    else if(k==='r'){for(const v of V.L.slice(1)){v.M.PAST.forEach(dropPast);v.M.PAST.clear()}resetTime()}else if(k==='escape'||k==='v'){e.preventDefault();varyClose(false)}else if(k==='enter'&&!(a?.matches('#vary button:focus-visible')&&+a.dataset.i!==0)){e.preventDefault();varyClose(true)}},true);
+  for(const t of['copy','cut','paste'])addEventListener(t,e=>{if(VARY)e.stopImmediatePropagation()},true)}
+```
+
 ## 12. Keyboard and mouse shortcuts
 
 | Key | Action |
@@ -838,6 +992,8 @@ Another model is added by opening the group and giving it an item with the same 
 | Ctrl S / Ctrl Shift S / Ctrl O | Save project / save as / open project |
 | Space | Pause or play sound and visuals |
 | R | Reset |
+| V, with a wire selected | Try nodes on that wire (section 11b) |
+| V | Open Variations. Inside it: arrow keys move, Enter keeps, Escape or V cancels, Ctrl/Cmd Z goes back one pick, R resets, Space pauses |
 | Home | Fit view |
 | Double-click a Timeline graph, or the bar above a Piano Roll's grid | Zoom into it, and back (11) |
 | Escape | Close the shortcuts panel, or clear the selection |
@@ -869,7 +1025,7 @@ On a Mac, Cmd works wherever Ctrl is listed, except Cmd H. Shortcuts are ignored
   - Loading an example or a new patch forgets the current file.
 - **Images and sounds:** dropping an image file on the editor creates an Image Texture node at that spot; dropping a sound file creates a Sound File node.
 - **Sound files:** `SNDS` maps a name (a hash of the file) to the file as a data URL, and `SBUF` maps it to the decoded sound. Nodes, undo steps and the in-app clipboard hold only the name, so a long song does not slow anything down. Autosave, project files, saved groups and copied text add `sounds: {name: dataURL}` for the names they use, and loading or pasting puts those back into `SNDS`.
-- **First visit:** with no saved patch, or one that holds nothing but Speakers, the app opens the Sunrise example. Any other patch comes back as it was.
+- **First visit:** with no saved patch, the app opens blank. A saved patch comes back as it was.
 
 ## 14. Sensors and inputs
 
@@ -941,7 +1097,7 @@ They are in [RULES.md](RULES.md).
 - Kaleidoscope, Transform, Mirror and Mandelbrot produce stable images.
 - An LFO wired into a Number shows a moving value.
 - The Mouse into a Number shows 0.5 at the center.
-- All examples load with no console errors. Node counts after loading, dots, frames and group insides included: talk 109, vocoder 77, spectro 49, swarm 121, cloth 29, curve 19, words 11, synth 97, dawn 85, round 35, drums 464, gen 114, hands 105, paint 55, neon 81, julia 56, marble 75, melt 16, hole 342, pendulum 726, ink 489, rd 24.
+- All examples load with no console errors. Node counts after loading, dots, frames and group insides included: talk 109, vocoder 77, spectro 49, swarm 121, cloth 29, words 11, synth 97, drums 464, gen 114, hands 105, paint 55, neon 81, julia 56, mandel 148, melt 16, hole 342, pendulum 726, ink 489, rd 24.
 - In every example and group: no overlapping nodes, no wire running right to left.
 - A Repeat Zone of 4 with Oscillator (220 · (Iteration + 1)) × 0.1 added onto a carried value plays 220, 440, 660 and 880 Hz at 0.1 each; Iterations 2 leaves the first two. In the Talking Piano, a speech recognizer hears "what your country can do for you".
 - A Repeat Zone of 8 that moves a picture 1/64 to the side each time gives exactly the picture moved by 1/8, also as a zone of 4 inside a zone of 2. Blur in a zone of 3 gives exactly three Blurs in a row.
@@ -1041,7 +1197,7 @@ Categories in order, with header colors: Input `#b4553e`, Signal `#2b8790`, Text
 - **Pixel Sort** — group template `pixsort`. "Sorts neighboring pixels from dark to bright. Only pixels with a brightness between Min and Max move." _(search words: glitch streaks smear melt databend order brightness)_
 - **Emboss** — group template `emboss`. "Lights a picture as if it had bumps. Without a Height, its own brightness is the height." _(search words: emboss bump relief light lighting shade shadow height map 3d gloss shiny)_
 - **Filter** — node `filter`. "Shapes a sound: lowpass, highpass, bandpass, notch and more." _(search words: lowpass highpass bandpass notch lpf hpf bpf vcf eq)_
-- **Delay** — node `delayline`. "Plays its input back after a set time." _(search words: delay line time shift later wait)_
+- **Delay** — node `delayline`. "Gives back a number, sound or picture as it was a set time ago." _(search words: delay line time shift later wait past slit scan echo)_
 - **Echo** — group template `delay`. "Repeats its input with fading echoes." _(search words: echo delay feedback repeat)_
 - **Reverb** — node `reverb`. "Room and hall ambience." _(search words: room hall space ambience)_
 - **Chorus** — group template `chorus`. "Adds three slightly delayed copies that drift in and out of tune, spread from left to right." _(search words: chorus ensemble voices detune wide thick flanger double)_
@@ -1063,6 +1219,7 @@ Categories in order, with header colors: Input `#b4553e`, Signal `#2b8790`, Text
 - **Springs** — node `psprings`. "Ties dots that spawn in a grid to their neighbors, like cloth, rope or jelly, and squeezes, stretches or bends them." _(search words: springs spring cloth rope jelly soft body string thread rubber tie muscles squeeze stretch contract bend flex swim creature worm eel jellyfish)_
 - **Wander** — node `pwander`. "Makes dots drift in slowly changing directions." _(search words: wander noise turbulence drift random curl)_
 - **Push** — node `ppush`. "Pushes dots by an amount across and an amount up." _(search words: push force gravity wind add custom)_
+- **Collide** — node `pcollide`. "Makes dots bounce off the bright parts of a picture, off each other, or both. Hit is 1 while a dot touches something." _(search words: collide collision bounce wall solid obstacle floor ground hit land rain sand heap pile)_
 - **Climb** — node `pclimb`. "Steers dots toward the brighter parts of a picture." _(search words: climb gradient attract picture bright trail slime edges)_
 
 ### Transform
@@ -1120,15 +1277,24 @@ build(n,R){const g=R.gain(0.7);let src=null;
 
 ### `delayline` — Delay  (category: Effects, width 200px)
 - Flags: audio build
-- Outputs: `out` Audio (sig)
-- Inputs: `in` Audio (sig)
+- Its sockets are called Value (flt) until a sound is wired in, then Audio (sig). `delaySnd` asks `isSound` about what is wired in. The delay itself is the same for both, and exact to the sample.
+- Outputs: `out` Value (flt) or Audio (sig)
+- Inputs: `in` Value (flt) or Audio (sig)
 - Params:
   - `time` Time: 0 … 5, default 0.3 s [curve 3], wireable (ctl)
-- Menu description: Plays its input back after a set time.
+- Menu description: Gives back a number, sound or picture as it was a set time ago.
 - Audio build source:
 ```js
 build(n,R){const d=R.add(ctx.createDelay(5));return{ins:{in:d},ap:{time:d.delayTime},outs:{out:d}}}
 ```
+
+### `delaypic` — Delay  (category: Effects, width 200px)
+- What Delay becomes while a picture is wired in (see 7.4b). Not in the menu.
+- Flags: GLSL
+- Outputs: `out` Color (col), or Value (flt) while a number is wired in
+- Inputs: `in`, of the same kind
+- Params:
+  - `time` Time: 0 … 5, default 0.3 [curve 3, s], wireable (flt)
 
 ### `filter` — Filter  (category: Effects, width 200px)
 - Flags: audio build
@@ -2088,6 +2254,22 @@ c=>({m:co(`(${c.in('m','col')}+vec3(${c.in('x','flt')},${c.in('y','flt')},0.))`)
 - GLSL source:
 ```js
 glsl(c){const M=c.in('m','col');if(c.dot==null)return{m:co(M)};const L=c.v('flt',c.in('look','flt')).e,A=(x,y)=>c.at('pic',`uv.x+${x}*${L}`,`uv.y+${y}*${L}`),g=c.v('v2',`vec2(${A('1.','0.')}-${A('-1.','0.')},${A('0.','1.')}-${A('0.','-1.')})`).e;return{m:co(`(${M}+vec3(${g}/(length(${g})+.03)*${c.in('str','flt')}*2.,0.))`)}}
+```
+
+### `pcollide` — Collide  (category: Particles, width 200px)
+- Flags: GLSL
+- Outputs: `m` Motion (vec), `hit` Hit (flt)
+- Inputs: `m` Motion (vec)
+- Params:
+  - `with` With: menu: picture / dots / both (default both)
+  - `pic` Picture: color (default #000000), wireable, hidden when With is dots
+  - `thr` Threshold: 0 … 1, default 0.5, wireable (flt), hidden when With is dots
+  - `bounce` Bounce: 0 … 1, default 0.4, wireable (flt)
+  - `rub` Friction: 0 … 1, default 0.5, wireable (flt)
+- Menu description: Makes dots bounce off the bright parts of a picture, off each other, or both. Hit is 1 while a dot touches something.
+- GLSL source:
+```js
+glsl(c){return{get m(){const M=c.in('m','col');if(c.dot!=null)c.wall();return co(M)},get hit(){return fl(c.dot==null?'0.':c.touch())}}}
 ```
 
 ### `camera` — Camera  (category: Input, width 220px)
@@ -3423,8 +3605,8 @@ compressor:()=>TB('Compressor',{ins:[mx(1,'Audio',2),{...mx(6,'Sidechain',2),as:
 ### `zsq` — Square + C
 - Inputs: i1 `flt` X = 0 (-4…4); i2 `flt` Y = 0 (-4…4); i3 `flt` C real = 0 (-2…2); i4 `flt` C imaginary = 0 (-2…2)
 - Outputs: o5 `flt` X; o6 `flt` Y; o7 `flt` Length²
-- #4 `math` “X²” {"op":"power","b":2}
-- #5 `math` “Y²” {"op":"power","b":2}
+- #4 `math` “X²” {"op":"multiply"}
+- #5 `math` “Y²” {"op":"multiply"}
 - #6 `math` {"op":"subtract"}
 - #7 `math` {"op":"add"}
 - #8 `math` “X × Y” {"op":"multiply"}
@@ -3436,7 +3618,36 @@ compressor:()=>TB('Compressor',{ins:[mx(1,'Audio',2),{...mx(6,'Sidechain',2),as:
 - #14 `reroute`
 - #15 `reroute`
 - #16 `reroute`
-- Links: IN.i1→#4.a, IN.i2→#5.a, #4.value→#6.a, #5.value→#6.b, #6.value→#7.a, #13.out→#7.b, IN.i1→#8.a, IN.i2→#8.b, #8.value→#9.a, #9.value→#10.a, #15.out→#10.b, #4.value→#11.a, #5.value→#11.b, #7.value→OUT.o5, #10.value→OUT.o6, #16.out→OUT.o7, IN.i3→#12.in, #12.out→#13.in, IN.i4→#14.in, #14.out→#15.in, #11.value→#16.in
+- Links: IN.i1→#4.a, IN.i1→#4.b, IN.i2→#5.a, IN.i2→#5.b, #4.value→#6.a, #5.value→#6.b, #6.value→#7.a, #13.out→#7.b, IN.i1→#8.a, IN.i2→#8.b, #8.value→#9.a, #9.value→#10.a, #15.out→#10.b, #4.value→#11.a, #5.value→#11.b, #7.value→OUT.o5, #10.value→OUT.o6, #16.out→OUT.o7, IN.i3→#12.in, #12.out→#13.in, IN.i4→#14.in, #14.out→#15.in, #11.value→#16.in
+
+### `zaway` — Step Away from the Center
+One step of the Mandelbrot formula for a pixel, worked out as its distance from the center, which takes the same step: Away × (2 × Center + Away) + Start. Used by Mandelbrot Fractal, not in the Add menu.
+
+```js
+zaway:()=>TB('Step Away from the Center',{ins:[fr(1,'Center X',0,-4,4),fr(2,'Center Y',0,-4,4),fr(3,'Away X',0,-4,4),fr(4,'Away Y',0,-4,4),fr(5,'Start X',0,-4,4),fr(6,'Start Y',0,-4,4),fr(7,'Count',0,0,256)],outs:[fo(8,'Away X'),fo(9,'Away Y'),fo(10,'Count')]},{
+  px:op('add',{},'Pixel X'),py:op('add',{},'Pixel Y'),x2:op('multiply',{},'X²'),y2:op('multiply',{},'Y²'),l:op('add'),n:op('less than',{b:4},'Still inside?'),c:op('add',{},'Count'),bx:op('add'),by:op('add'),xx:op('multiply'),yy:op('multiply'),xy:op('multiply'),yx:op('multiply'),s:op('subtract'),d:op('add'),ox:op('add'),oy:op('add')},`
+  I.i1>px.a I.i3>px.b I.i2>py.a I.i4>py.b px.value>x2.a px.value>x2.b py.value>y2.a py.value>y2.b x2.value>l.a y2.value>l.b l.value>n.a I.i7>c.a n.value>c.b c.value>O.o10 px.value>bx.a I.i1>bx.b py.value>by.a I.i2>by.b
+  I.i3>xx.a bx.value>xx.b I.i4>yy.a by.value>yy.b xx.value>s.a yy.value>s.b I.i3>xy.a by.value>xy.b I.i4>yx.a bx.value>yx.b xy.value>d.a yx.value>d.b s.value>ox.a I.i5>ox.b d.value>oy.a I.i6>oy.b ox.value>O.o8 oy.value>O.o9`),
+```
+
+### `zpath` — Center Path
+One step of the Mandelbrot formula for the center. A center that moves less than 0.0001 stays where it is, so rounding can't push it away from a point it should rest on. Used by Mandelbrot Fractal, not in the Add menu.
+
+```js
+zpath:()=>TB('Center Path',{ins:[fr(1,'X',0,-4,4),fr(2,'Y',0,-4,4),fr(3,'Center X',0,-4,4),fr(4,'Center Y',0,-4,4)],outs:[fo(5,'X'),fo(6,'Y')]},{
+  q:{type:'group'},dx:op('subtract'),dy:op('subtract'),di:op('distance'),st:op('less than',{b:0.0001},'Standing still?'),x:{type:'idxsw',p:{type:'value'},items:zi(['1'],['2']),label:'Move or stay X'},y:{type:'idxsw',p:{type:'value'},items:zi(['1'],['2']),label:'Move or stay Y'}},`
+  I.i1>q.i1 I.i2>q.i2 I.i3>q.i3 I.i4>q.i4 q.o5>dx.a I.i1>dx.b q.o6>dy.a I.i2>dy.b dx.value>di.a dy.value>di.b di.value>st.a st.value>x.index st.value>y.index q.o5>x.i1 I.i1>x.i2 q.o6>y.i1 I.i2>y.i2 x.out>O.o5 y.out>O.o6`,[['q','F:zsq']]),
+```
+
+### `zback` — Back to the Start
+When a pixel is nearer to 0 than to the center, the center starts over at 0 and the pixel's distance is counted from there. The pixel itself stays in the same place. Without this, pixels that stay inside longer than the center come out wrong. Used by Mandelbrot Fractal, not in the Add menu.
+
+```js
+zback:()=>TB('Back to the Start',{ins:[fr(1,'Center X',0,-4,4),fr(2,'Center Y',0,-4,4),fr(3,'Away X',0,-4,4),fr(4,'Away Y',0,-4,4)],outs:[fo(5,'Center X'),fo(6,'Center Y'),fo(7,'Away X'),fo(8,'Away Y')]},{
+  px:op('add',{},'Pixel X'),py:op('add',{},'Pixel Y'),p:op('distance',{},'Pixel to start'),a:op('distance',{},'Pixel to center'),n:op('less than',{},'Closer to the start?'),mx:op('multiply'),my:op('multiply'),cx:op('subtract'),cy:op('subtract'),ax:op('add'),ay:op('add')},`
+  I.i1>px.a I.i3>px.b I.i2>py.a I.i4>py.b px.value>p.a py.value>p.b I.i3>a.a I.i4>a.b p.value>n.a a.value>n.b I.i1>mx.a n.value>mx.b I.i2>my.a n.value>my.b
+  I.i1>cx.a mx.value>cx.b I.i2>cy.a my.value>cy.b I.i3>ax.a mx.value>ax.b I.i4>ay.a my.value>ay.b cx.value>O.o5 cy.value>O.o6 ax.value>O.o7 ay.value>O.o8`),
+```
 
 ### `zoom` — Zoom
 - Inputs: i1 `flt` Center X = 0 (-2…2); i2 `flt` Center Y = 0 (-2…2); i3 `flt` Size = 1 (0.0001…10, curve 3)
@@ -3463,22 +3674,19 @@ compressor:()=>TB('Compressor',{ins:[mx(1,'Audio',2),{...mx(6,'Sidechain',2),as:
 - Links: IN.i1→#4.fac, #4.color→#6.i5, #5.o5→#6.i1, #6.o6→#8.a, IN.i1→#7.a, #7.value→#8.fac, #8.value→OUT.o2
 
 ### `mandel` — Mandelbrot Fractal
-- Inputs: i1 `flt` Center X = -0.6; i2 `flt` Center Y = 0; i3 `flt` Size = 3 (0.00001…10, log); i6 `flt` Iterations = 80 (1…256, integer)
-- Outputs: o4 `col` Color; o5 `flt` Factor
-- #4 frame “Zoom” = template `zoom`, opened up
-- #5 `rstart` {"iters":80} items [{"id":1,"name":"X","k":"flt"},{"id":2,"name":"Y","k":"flt"},{"id":3,"name":"Count","k":"flt"}] pair #6
-- #6 `rend` pair #5
-- #7 frame “Square + C” = template `zsq`, opened up
-- #8 `math` “Still inside?” {"op":"less than","b":4}
-- #9 `math` “Count” {"op":"add"}
-- #10 `math` “Count ÷ Iterations” {"op":"divide"}
-- #11 `math` {"op":"square root"}
-- #12 frame “Escape Colors” = template `ecol`, opened up
-- #83 `reroute`
-- #84 `reroute`
-- #85 `reroute`
-- #86 `reroute`
-- Links: IN.i1→#4.i1, IN.i2→#4.i2, IN.i3→#4.i3, IN.i6→#5.iters, #5.v1→#7.i1, #5.v2→#7.i2, #4.o4→#7.i3, #4.o5→#7.i4, #7.o5→#6.n1, #85.out→#6.n2, #7.o7→#8.a, #86.out→#9.a, #8.value→#9.b, #9.value→#6.n3, #6.v3→#10.a, #84.out→#10.b, #10.value→#11.a, #11.value→#12.i1, #12.o2→OUT.o4, #11.value→OUT.o5, IN.i6→#83.in, #83.out→#84.in, #7.o6→#85.in, #5.v3→#86.in
+- Inputs: i1 `flt` Center X = -0.6; i2 `flt` Center Y = 0; i3 `flt` Size = 3 (0.000001…10, log); i6 `flt` Iterations = 80 (1…256, integer)
+- Outputs: o4 `col` Color; o5 `flt` Factor (the square root of Count ÷ Iterations)
+
+Each pixel carries its distance from the center instead of its place, because a place has too few digits once Size is under about 0.0002.
+
+```js
+mandel:()=>TB('Mandelbrot Fractal',{ins:[fi(1,'Center X',-0.6),fi(2,'Center Y',0),fr(3,'Size',3,0.000001,10,{log:1}),{id:6,name:'Iterations',k:'flt',v:80,min:1,max:256,int:1,u:'int'}],outs:[co_(4,'Color'),fo(5,'Factor')]},{
+  z:{type:'group',p:{i1:0,i2:0}},S:{type:'rstart',p:{iters:80},items:zi(['Center X'],['Center Y'],['Away X'],['Away Y'],['Count']),pair:'E'},E:{type:'rend',pair:'S'},c:{type:'group'},a:{type:'group'},b:{type:'group'},
+  d:op('divide',{},'Count ÷ Iterations'),p:op('square root'),e:{type:'group'}},`
+  I.i3>z.i3 I.i6>S.iters S.v1>c.i1 S.v2>c.i2 I.i1>c.i3 I.i2>c.i4 S.v1>a.i1 S.v2>a.i2 S.v3>a.i3 S.v4>a.i4 z.o4>a.i5 z.o5>a.i6 S.v5>a.i7
+  c.o5>b.i1 c.o6>b.i2 a.o8>b.i3 a.o9>b.i4 b.o5>E.n1 b.o6>E.n2 b.o7>E.n3 b.o8>E.n4 a.o10>E.n5 E.v5>d.a I.i6>d.b d.value>p.a p.value>e.i1 e.o2>O.o4 p.value>O.o5`,
+  [['z','F:zoom'],['c','zpath'],['a','zaway'],['b','zback'],['e','F:ecol']])
+```
 
 ### `keypitch` — Key Pitch
 - Inputs: i1 `flt` Lowest note = 110 (20…1000, log, Hz); i2 `flt` Iteration = 0 (0…31)
@@ -4093,30 +4301,6 @@ vocoder:()=>EB({sf:{type:'sfile',fr:'Voice',snd:'asknot'},mi:{type:'mic',fr:'Voi
   sf.out>vo.i1 mi.out>vo.i2 ch.row>qu.value qu.freq>os.freq os.out>sy.a no.out>sy.b vo.out>fv.in S.v2>fv.cutoff fv.out>le.i1 sy.value>fs.in S.v2>fs.cutoff fs.out>mu.a le.o3>mu.b S.v1>ad.a mu.value>ad.b ad.value>E.n1 S.v2>nx.a nx.value>E.n2 E.v1>ho.i1 ho.o5>co.i1 co.o7>out.in`),
 ```
 
-### `dawn` — Sunrise
-"One Timeline runs a whole piece: a chord opens up and fades out while the sun climbs and the sky turns from night to day." The app opens with it when nothing is saved.
-
-```js
-dawn:()=>EB({tl:{type:'timeline',p:{len:40},items:[{id:1,name:'Loudness',lo:0,hi:1,m:'ease',pts:[[0,0],[0.2,0.6],[0.65,1],[0.8,1],[1,0]]},{id:2,name:'Cutoff',lo:150,hi:3000,m:'ease',pts:[[0,0],[0.3,0.1],[0.7,1],[1,0.15]]},{id:3,name:'Sun',lo:0,hi:0.72,m:'ease',pts:[[0,0],[0.2,0.05],[0.8,1]]},{id:4,name:'Daylight',lo:0.24,hi:0.75,m:'linear',pts:[[0,0],[0.25,0.2],[0.8,1]]}],nw:380},
-  ch:{type:'number',p:{value:110,i1:164.8,i2:220,i3:277.2,i4:329.6},items:[{id:1},{id:2},{id:3},{id:4}],label:'Chord'},os:{type:'osc',p:{wave:'sawtooth'}},fi:{type:'filter',p:{q:0.7}},lo:op('multiply',{},'Fade'),rv:{type:'reverb',p:{size:4,mix:0.35}},out:{type:'output',p:{vol:0.12}},
-  co:{type:'coords'},he:op('multiply',{b:0.25},'Lighter below'),sb:op('subtract'),sk:{type:'ramp',stops:[{p:0,c:'#050914'},{p:0.25,c:'#2a2350'},{p:0.45,c:'#c2566a'},{p:0.6,c:'#f2a65e'},{p:1,c:'#6fb4e8'}],label:'Sky'},
-  sh:{type:'T:shape',p:{i4:0.1,i8:0.08},label:'Sun'},su:{type:'math',p:{type:'color',op:'mix',b:'#ffe9a8'},label:'Sky and sun'},im:{type:'imgout'}},`
-  ch.value>os.freq os.out>fi.in tl.v2>fi.cutoff fi.out>lo.a tl.v1>lo.b lo.value>rv.in rv.out>out.in
-  co.y>he.a tl.v4>sb.a he.value>sb.b sb.value>sk.fac tl.v3>sh.i3 sk.color>su.a sh.o9>su.fac su.value>im.color`,'im'),
-```
-
-### `round` — Piano Round
-"Two Piano Rolls play one piano. The melody is 16 steps long and the low notes 12, so they line up differently every time around."
-
-Written with `EB` (Appendix F):
-
-```js
-round:()=>EB({hi:{type:'roll',fr:'Melody',p:{bpm:100},items:[[],[[12,2]],[[0,3],[14,1]],[[3,1],[10,2]],[[4,2],[8,2]],[[6,2]]].map(on=>({on}))},qh:{type:'quant',fr:'Melody',p:{scale:'minor pentatonic',root:'A',oct:4,range:1}},
-  lo:{type:'roll',fr:'Low notes',p:{bpm:100,steps:12},items:[[[6,2]],[],[[4,2]],[],[[8,4]],[[0,4]]].map(on=>({on}))},ql:{type:'quant',fr:'Low notes',p:{scale:'minor pentatonic',root:'A',oct:2,range:1}},
-  pi:{type:'T:piano'},re:{type:'reverb',p:{size:3,mix:0.25}},out:{type:'output'}},`
-  hi.row>qh.value qh.freq>pi.i1 hi.gate>pi.i2 lo.row>ql.value ql.freq>pi.i1 lo.gate>pi.i2 pi.o9>re.in re.out>out.in`),
-```
-
 ### `drums` — Drum Loop
 "A Piano Roll holds the beat and a Timeline turns each drum on and off over four bars. A buzzing bass gets quieter on every kick, and everything is crunched together at the end."
 
@@ -4240,6 +4424,17 @@ neon:()=>EB({m:{type:'mouse'},t:{type:'time',p:{speed:0.08},label:'Color changes
 - #72 `reroute`
 - Links: #1.o4→#5.i1, #1.o5→#5.i2, #2.t→#3.a, #3.value→#4.i2, #64.out→#6.i1, #65.out→#6.i2, #4.o5→#6.i3, #4.o6→#6.i4, #6.o7→#7.a, #67.out→#8.a, #7.value→#8.b, #6.o5→#9.n1, #6.o6→#9.n2, #8.value→#9.n3, #9.v3→#10.a, #10.value→#11.a, #11.value→#12.a, #2.t→#13.a, #12.value→#14.a, #70.out→#14.b, #14.value→#15.a, #15.value→#16.r, #68.out→#16.b, #10.value→#17.a, #16.color→#18.a, #72.out→#18.fac, #18.value→#19.color, #5.v1→#64.in, #5.v2→#65.in, #5.v3→#66.in, #66.out→#67.in, #11.value→#68.in, #13.value→#69.in, #69.out→#70.in, #17.value→#71.in, #71.out→#72.in
 
+### `mandel` — Mandelbrot Zoom
+"Dives from the whole Mandelbrot set into a spiral that never ends."
+
+It is the Mandelbrot Fractal group with a moving Size. The center is the spot −0.571819545989996, 0.540989052626748. The nearer you get to it, the more exactly the picture repeats: 11.7819 times smaller, it is the same picture without any turning, and every pixel escapes 39 steps later. So Size gets 11.7819 times smaller every 9 seconds. After 5 of these `minimum(time, 5 + fraction(time))` goes over the last one again and again, which can't be seen, because the edges move by about one pixel at the border of the screen and less inside. Factor² × 6 is the count ÷ 39, since Iterations is 234 = 6 × 39, so the colors repeat every 39 steps too.
+
+```js
+mandel:()=>EB({t:{type:'time',p:{speed:0.11}},lo:op('fraction'),de:op('add',{b:5}),st:op('minimum',{},'Steps down'),pw:op('power',{a:0.084876}),sz:op('multiply',{b:3},'Size'),m:{type:'T:mandel',p:{i1:-0.571819545989996,i2:0.540989052626748,i6:234}},
+  sq:op('power',{b:2}),u:op('multiply',{b:6},'Color bands'),f:op('fraction'),r:{type:'ramp',stops:[{p:0,c:'#06041a'},{p:0.25,c:'#1b4b9b'},{p:0.5,c:'#e9f6ff'},{p:0.72,c:'#ffae35'},{p:0.88,c:'#7a1f2b'},{p:1,c:'#06041a'}]},img:{type:'imgout'}},`
+  t.t>lo.a lo.value>de.a t.t>st.a de.value>st.b st.value>pw.b pw.value>sz.a sz.value>m.i3 m.o5>sq.a sq.value>u.a u.value>f.a f.value>r.fac r.color>img.color`,'img'),
+```
+
 ### `spectro` — Spectrogram
 "A piano is turned into a picture of its pitches, blurred sideways so the notes run together, and turned back into sound."
 
@@ -4253,16 +4448,6 @@ neon:()=>EB({m:{type:'mouse'},t:{type:'time',p:{speed:0.08},label:'Color changes
 - #8 `imgout` “Before”
 - #9 `imgout` “After”
 - Links: #1.freq→#2.i1, #1.gate→#2.i2, #2.o9→#3.in, #3.color→#4.i1, #4.o3→#5.color, #5.color→#6.color, #6.out→#7.in, #4.o3→#8.color, #5.color→#9.color
-
-### `marble` — Marble
-"Straight stripes warped by a noise texture turn into slowly flowing marble."
-
-Written with `EB` (Appendix F):
-```js
-marble:()=>EB({c:{type:'coords'},t:{type:'time',p:{speed:0.08}},n:{type:'noisetex',p:{scale:2.5,detail:5}},f:op('multiply',{b:28},'How many stripes'),s:op('sine',{},'Stripes'),h:op('multiply',{b:0.5}),o:op('add',{b:0.5},'0 to 1'),
-  col:{type:'ramp',stops:[{p:0,c:'#0d1b2a'},{p:0.45,c:'#2a6f77'},{p:0.75,c:'#e8d9b5'},{p:1,c:'#fffaf0'}]},w:{type:'T:warp',p:{i3:0.45}},img:{type:'imgout'}},`
-  c.x>f.a f.value>s.a s.value>h.a h.value>o.a o.value>col.fac t.t>n.w col.color>w.i1 n.color>w.i2 w.o4>img.color`,'img'),
-```
 
 ### `melt` — Melting Clouds
 "Glowing clouds that melt into long streaks. Pixel Sort lines up the pixels of every column from dark to bright."
@@ -4347,30 +4532,6 @@ ink:()=>EB({m:{type:'mouse'},nt:{type:'noisetex',p:{scale:4,detail:3,rough:0.55}
 - #12 `number` {"value":0,"dec":3} at (222, 1007)
 - #13 `group` “Map Range” = template `maprange` {"i1":0.5,"i2":0,"i3":1,"i4":0.2,"i5":1.7} at (561, 1248)
 - Links: #1.m→#5.i1, #5.o10→#2.m, #4.x→#5.i2, #1.rnd→#6.fac, #6.color→#2.color, #2.color→#3.color, #7.o9→#1.where, #4.y→#8.i1, #8.o3→#7.i3, #4.x→#9.i1, #9.o3→#7.i2, #10.value→#8.i2, #10.value→#9.i2, #4.y→#5.i3, #4.down→#11.gate, #11.value→#12.value, #12.value→#13.i1, #13.o6→#5.i7
-
-### `curve` — Lissajous Curve
-"A line drawn by two equations: X is a cosine, Y is a sine. It slowly turns, and its color runs along the line."
-
-- Shown as background: #16
-- #1 `cstart` pair #2
-- #2 `cend` {"th":0.012} pair #1
-- #3 `time` {"speed":0.4}
-- #4 `math` “T × 3” {"op":"multiply","b":3}
-- #5 `math` “Turn over time” {"op":"add"}
-- #6 `math` {"op":"cosine"}
-- #7 `math` “Width” {"op":"multiply","b":0.4}
-- #8 `math` “Center X” {"op":"add","b":0.5}
-- #9 `math` “T × 2” {"op":"multiply","b":2}
-- #10 `math` {"op":"sine"}
-- #11 `math` “Height” {"op":"multiply","b":0.4}
-- #12 `math` “Center Y” {"op":"add","b":0.5}
-- #13 `math` “T, 0 to 1” {"op":"divide","b":6.2832}
-- #14 `combcol` {"mode":"hsv","g":0.65,"b":1}
-- #15 `math` {"type":"color","op":"mix","a":"#0b0d14"}
-- #16 `imgout`
-- #17 `reroute`
-- #18 `reroute`
-- Links: #1.t→#4.a, #4.value→#5.a, #3.t→#5.b, #5.value→#6.a, #6.value→#7.a, #7.value→#8.a, #8.value→#2.x, #1.t→#9.a, #9.value→#10.a, #10.value→#11.a, #11.value→#12.a, #17.out→#2.y, #2.t→#13.a, #13.value→#14.r, #14.color→#15.b, #18.out→#15.fac, #15.value→#16.color, #12.value→#17.in, #2.fac→#18.in
 
 ### `words` — Touch the Words
 "Words made of thousands of dots. Sweep the mouse through them and they scatter, then find their way back."
@@ -4482,6 +4643,8 @@ vec3 hsv2rgb(vec3 c){vec3 p=abs(fract(c.xxx+vec3(1.,2./3.,1./3.))*6.-3.);return 
 float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 void keep(inout vec4 a,inout vec4 b,float x){float s;if(x>=b.w)return;b.w=x;if(b.w<b.z){s=b.z;b.z=b.w;b.w=s;}if(b.z<b.y){s=b.y;b.y=b.z;b.z=s;}if(b.y<b.x){s=b.x;b.x=b.y;b.y=s;}if(b.x<a.w){s=a.w;a.w=b.x;b.x=s;}if(a.w<a.z){s=a.z;a.z=a.w;a.w=s;}if(a.z<a.y){s=a.y;a.y=a.z;a.z=s;}if(a.y<a.x){s=a.x;a.x=a.y;a.y=s;}}
 float th(float x){x=clamp(x,-15.,15.);float e=exp(2.*x);return (e-1.)/(e+1.);}
+/* one frame out of Delay's sheet: a = columns, rows, newest frame, how many; s = half a pixel of a frame */
+vec3 past(sampler2D t,vec4 a,float s,vec2 p,float i){i=mod(a.z-i+a.w,a.w);return texture2D(t,(vec2(mod(i,a.x),floor(i/a.x))+clamp(p,s,1.-s))/a.xy).rgb;}
 vec4 packF(float v){float s=v<0.?1.:0.;v=abs(v);if(v<1e-30)return vec4(0.);float e=floor(log2(v)),m=v/exp2(e);if(m>=2.){m*=.5;e+=1.;}if(m<1.){m*=2.;e-=1.;}m-=1.;e=clamp(e+127.,1.,254.);float a=floor(m*256.),r=m*256.-a,b=floor(r*256.),c=floor((r*256.-b)*128.);return vec4(e,a,b,c*2.+s)/255.;}
 
 ```
@@ -5030,7 +5193,7 @@ const ser=()=>JSON.stringify({nodes:G.nodes,links:G.links,nid:G.nid,lid:G.lid,bg
 const KEY='procstudio.patch.v1';
 let saveT,fullSaid=false;
 const sndsOf=N=>{const o={};for(const n of N)if(n.snd&&SNDS.has(n.snd))o[n.snd]=SNDS.get(n.snd);return Object.keys(o).length?{sounds:o}:{}};
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({...JSON.parse(ser()),...sndsOf(G.nodes),view:cur==null?G.view:(G.rootVw||G.view)}));fullSaid=false}catch(e){if(!fullSaid){fullSaid=true;toast('Autosave is full. Save the project to a file to keep it.')}}};
+const save=()=>{if(VARY)return;try{localStorage.setItem(KEY,JSON.stringify({...JSON.parse(ser()),...sndsOf(G.nodes),view:cur==null?G.view:(G.rootVw||G.view)}));fullSaid=false}catch(e){if(!fullSaid){fullSaid=true;toast('Autosave is full. Save the project to a file to keep it.')}}};
 const commit=()=>{clearTimeout(saveT);saveT=setTimeout(save,250)};
 let U=[],RD=[];
 let DIRTY=false;const pushUndo=()=>{U.push(ser());if(U.length>150)U.shift();RD=[];setDirty(true)};
@@ -5043,7 +5206,7 @@ const helpShow=on=>{$('#hint').classList.toggle('show',on);$('[data-fab=help]').
 {const K=s=>s.split(/ ([/,]) /).map((x,i)=>i%2?`<i>${x==='/'?'or':''}</i>`:x.split(' ').map(k=>`<kbd>${k}</kbd>`).join('')).join(''),T=[
   ['Nodes',[['Shift A / Right-click','Add'],['X','Delete'],['Shift X','Delete, keep wires'],['M','Mute'],[MOD+' D / Shift D','Duplicate'],[`${MOD} C , ${MOD} X , ${MOD} V`,'Copy, cut, paste'],['F2 / Double-click','Rename'],[MOD+' G','Group'],[MOD+' Shift Click','Show a node\'s output'],['Tab / Double-click','Open or close a group']]],
   ['Layout',[['L','Tidy'],['H','Collapse'],['Shift H / Ctrl H','Hide unused sockets'],['Drag down, then sideways','Change several values'],['Home','Fit view'],['Double-click','Zoom into a Timeline or Piano Roll, and back'],['Shift Drag','Box select'],['Ctrl Drag','Cut wires'],[(MAC?'Option':'Alt')+' Drag','Add reroutes'],[MOD+' A','Select all']]],
-  ['Play',[['Space','Pause or play'],['R','Reset'],['A … K','Piano keys, once the Keyboard node is clicked'],['Z , X','Piano octave down, up']]],
+  ['Play',[['Space','Pause or play'],['R','Reset'],['V','Variations'],['V on a wire','Try nodes there'],['A … K','Piano keys, once the Keyboard node is clicked'],['Z , X','Piano octave down, up']]],
   ['Project',[[MOD+' Z','Undo'],[MOD+' Shift Z','Redo'],[MOD+' S','Save'],[MOD+' Shift S','Save as'],[MOD+' O','Open']]]];
   $('#hint').innerHTML=T.map(([h,L])=>`<section><h4>${h}</h4>${L.map(([k,t])=>`<div><span>${t}</span><b>${K(k)}</b></div>`).join('')}</section>`).join('');
   document.querySelectorAll('#fab [title]').forEach(b=>b.title=b.title.replace('Ctrl',MOD));
@@ -5289,7 +5452,11 @@ const RESTS=new Set();function restWebs(){RESTS.clear();if(!G.nodes.some(n=>n.ty
   const on=(id,s,seen)=>{const L=G.links.filter(l=>l.from.n===id&&(s==null||l.from.s===s));return!L.length||L.some(l=>{const n=node(l.to.n),k=l.to.n+'.'+l.to.s;if(!n||seen.has(k))return false;seen.add(k);if(n.type==='menusw')return l.to.s===pickedIn(n)&&on(n.id,null,seen);if(n.type==='number')return true;
     if(n.type==='gout')return on(n.g,l.to.s,seen);if(n.type==='group'){const g=G.nodes.find(x=>x.type==='gin'&&x.g===n.id);return!g||on(g.id,l.to.s,seen)}return on(n.id,null,seen)})};
   for(const n of G.nodes)if((n.url||isWeb(n))&&!on(n.id,null,new Set()))RESTS.add(n.id)}
-function retype(){for(let pass=0;pass<40;pass++){let ch=false;for(const n of G.nodes)if((n.type==='idxsw'||n.type==='menusw')&&!n.any&&switchType(n))ch=true;for(const g of [...G.nodes]){
+/* does a number differ over a picture, or is it one value? */
+const picNum=l=>{const o=n=>!!n&&!!DEFS[n.type].glsl&&!DEFS[n.type].build&&!['gin','group','reroute','delaypic','fstart','fend','rstart','rend','menusw','idxsw'].includes(n.type);return o(node(l.from.n))||reach(id=>o(node(id))||null,[l.from.n])};
+function delaySnd(n){const l=node(n.id)===n&&srcOf(n.id,'in');return!!l&&isSound(l.from.n,l.from.s)}
+function delayType(n){const l=srcOf(n.id,'in'),t=l&&(srcKind(n.id,'in')==='col'||srcKind(n.id,'in')==='flt'&&picNum(l))?'delaypic':'delayline',so=els.get(n.id)?.querySelector('.sock');/* the sockets on screen have to match too */if(n.type===t&&(!so||so.classList.contains(outsOf(n)[0][2])))return false;n.type=t;fillDefaults(n);rebuildNode(n);return true}
+function retype(){for(let pass=0;pass<40;pass++){let ch=false;for(const n of G.nodes)if((n.type==='delayline'||n.type==='delaypic')&&delayType(n))ch=true;for(const n of G.nodes)if((n.type==='idxsw'||n.type==='menusw')&&!n.any&&switchType(n))ch=true;for(const g of [...G.nodes]){
     if(g.type==='group'){const i=g.io?.ins.find(i=>i.snd);if(i){const l=srcOf(g.id,'i'+i.id),snd=!!l&&srcKind(g.id,'i'+i.id)!=='col'&&isSound(l.from.n,l.from.s);const[P,Q]=SWAP[g.base]||SWAP.Hold;if(snd!==(i.k==='sig')&&plain(g,snd?P:Q)){swapIn(g,snd?Q:P);ch=true}if(g.io.ins.find(i=>i.snd).k==='sig')continue}}if(g.type!=='group'||!g.io?.ins.some(i=>i.any))continue;
     const k=g.io.ins.some(i=>i.any&&srcKind(g.id,'i'+i.id)==='col')?'col':'flt',L=[...g.io.ins,...g.io.outs].filter(i=>i.any),t=k==='col'?'color':'value';if(L.every(i=>i.k===k))continue;
     ch=true;L.forEach(i=>i.k=k);for(const n of G.nodes.filter(n=>n.g===g.id)){if(n.any){n.p.type=t;rebuildNode(n)}else if(n.type==='fstart'&&n.items?.some(i=>i.any)){n.items.forEach(i=>{if(i.any)i.k=k});rebuildNode(n);if(node(n.pair))rebuildNode(node(n.pair))}}
@@ -5377,7 +5544,7 @@ const inSeq=(N,g)=>N.filter(n=>n.g===g&&!['gin','gout','reroute'].includes(n.typ
 const seqOf=L=>L.map(n=>n.type+(n.type==='math'?':'+n.p?.op:'')).join(' ');
 /* sounds travel inside a patch, a saved group or a copied piece */
 function takeSounds(g){for(const k in g?.sounds||{})if(!SNDS.has(k))SNDS.set(k,g.sounds[k]);return g}
-function load(g,keepView){closeLook();takeSounds(g);SLOTN.clear();RAMPS.clear();closePresets();if(!keepView){RSEL.clear();LSEL.clear();LINEX.clear();ZOOMED=null}
+function load(g,keepView){closeLook();varyClose(null);takeSounds(g);SLOTN.clear();RAMPS.clear();closePresets();if(!keepView){RSEL.clear();LSEL.clear();LINEX.clear();ZOOMED=null}
   zoneKill();inst.forEach(killInst);inst.clear();els.forEach(e=>e.remove());els.clear();SEL.clear();selL=null;SH.forEach(x=>{try{x.disconnect()}catch(e){}});SH.clear();ASW.clear();
   G.nodes=(g.nodes||[]).filter(n=>n&&DEFS[n.type]&&n.id!=null&&isFinite(n.x)&&isFinite(n.y));const ids=new Set(G.nodes.map(n=>n.id));
   G.links=(g.links||[]).filter(l=>l?.from&&l.to&&ids.has(l.from.n)&&ids.has(l.to.n));if(!keepView)freshState();
@@ -5692,7 +5859,7 @@ for(const k of Object.keys(TPL)){const f=TPL[k];TPL[k]=(...a)=>tidy(f(...a))}
 ### Shader compiler
 ```js
 /* for particles: a dot's place in the grid, and the pull of a spring to another dot. uG = columns, dots, texture side; uR = rows; uH = distance between dots */
-const PLIB=`uniform sampler2D uSt,uSd,uField;uniform float uNew,uNorm,uR,uH;uniform vec3 uG;
+const PLIB=`uniform sampler2D uSt,uSd,uField,uGrid;uniform vec3 uGc;uniform float uNew,uNorm,uR,uH;uniform vec3 uG;
 vec2 tie(vec2 p,vec2 v,float c,float r,float len,float base,float k,float q){float j=r*uG.x+c;if(c<0.||c>uG.x-.5||r<0.||j>uG.y-.5)return vec2(0.);float y=floor((j+.5)/uG.z);vec4 n=texture2D(uSt,vec2(j-y*uG.z+.5,y+.5)/uG.z);if(n.x>5.)return vec2(0.);vec2 d=n.xy-p;float l=length(d)+1e-6;d/=l;/* a shortened tie draws in gently, or a sudden change would fold the body through itself */if(len<base)len=max(len,min(base,l*.9));return d*((l-len)*k+dot(n.zw-v,d)*q);}
 vec2 spot(vec2 p,float c,float r){float j=r*uG.x+c;if(c<-.5||c>uG.x-.5||r<-.5||j>uG.y-.5)return p;float y=floor((j+.5)/uG.z);vec4 n=texture2D(uSt,vec2(j-y*uG.z+.5,y+.5)/uG.z);return n.x>5.?p:n.xy;}`;
 /* is a Curve Zone the same curve for every pixel? Not when its X or Y also depend on where the pixel is */
@@ -5706,7 +5873,7 @@ function reach(hit,...at){const seen=new Set(),into=(id,s)=>G.links.some(l=>l.to
     if(n.type==='pstart'||n.type==='pend'||(d.percept&&n.type!=='sampleat'&&n.type!=='number'&&(!d.pon||d.pon(n))))return false;if(n.type==='gin')return into(n.g,s);if(n.type==='group'){const o=G.nodes.find(x=>x.type==='gout'&&x.g===id);return!!o&&into(o.id,s)}return into(id)||(n.pair!=null&&into(n.pair))};
   return at.some(a=>into(...a))}
 /* a Repeat Zone runs as one loop for each pixel, unless its nodes look at a carried value in another place (Sample, Blur and the like). Then every pass is drawn as a picture, so the next one can see all of the last */
-const PASSES=new Map();
+let PASSES=new Map();
 function passes(S){if(PASSES.has(S.id))return PASSES.get(S.id);PASSES.set(S.id,false);const E=node(S.pair);if(!E||S.mute||E.mute||zoned(S)||!zfmt().full)return false;
   const seen=new Set(),val=(id,s)=>id===S.id?s[0]==='v':null;reach(id=>{if(id===S.id)return false;seen.add(id);return null},[E.id]);
   const r=[...seen].map(node).some(n=>!n.mute&&(n.type==='rend'?passes(node(n.pair))&&reach(id=>id===S.id||null,[n.id],[n.pair]):(n.type==='sampleat'&&n.p.mode!=='average'||['blur','sharpen','sort'].includes(n.type))&&reach(val,n.type==='sort'?[n.id]:[n.id,'color'])));PASSES.set(S.id,r);return r}
@@ -5714,9 +5881,9 @@ function passes(S){if(PASSES.has(S.id))return PASSES.get(S.id);PASSES.set(S.id,f
 let RKB=false;
 function repeatSteady(E,S,s){if(RKB||!zfmt().full||!(fixedNum(S,'iters')>=12))return false;RKB=true;try{const c=compileImg(null,null,null,{n:E.id,s,rz:1});return!c.smp.length&&!c.zones.length&&!c.uni.some(([,x])=>x.samp||x.alive)&&!/\bu(Time|Dt|AT|Mouse|Px)\b/.test(c.body.join('\n'))}finally{RKB=false}}
 /* a picture that a Blur or Sharpen already keeps a copy of is read from there, or everything before it would be drawn twice */
-const NOCOPY=new Set(['fstart','fend','blur','sharpen','sort','imgtex','camera','text','icolor','reroute','gin','group']),copied=l=>!NOCOPY.has(node(l.from.n)?.type)&&G.links.some(m=>m.from.n===l.from.n&&m.from.s===l.from.s&&m.to.s==='color'&&['blur','sharpen'].includes(node(m.to.n)?.type)&&!node(m.to.n).mute);
+const NOCOPY=new Set(['delaypic','fstart','fend','blur','sharpen','sort','imgtex','camera','text','icolor','reroute','gin','group']),copied=l=>!NOCOPY.has(node(l.from.n)?.type)&&G.links.some(m=>m.from.n===l.from.n&&m.from.s===l.from.s&&m.to.s==='color'&&['blur','sharpen'].includes(node(m.to.n)?.type)&&!node(m.to.n).mute);
 const TY={col:'vec3',flt:'float',v2:'vec2',v3:'vec3',v4:'vec4'};
-function compileImg(out,val,st,cc){const smp=new Map(),zones=new Set(),lines=[],uni=new Map(),memo=new Map(),busy=new Set(),loops=new Map();let deep=(cc?.many||1)-1,lane=cc?.ln||0,k=0,bsize=null,moved=0,sharp=cc?.part!=null?1:0;
+function compileImg(out,val,st,cc){const smp=new Map(),zones=new Set(),lines=[],uni=new Map(),memo=new Map(),busy=new Set(),loops=new Map(),walls=new Map();let deep=(cc?.many||1)-1,lane=cc?.ln||0,k=0,bsize=null,moved=0,sharp=cc?.part!=null?1:0;
   /* a copy only fits where each pixel looks at its own place */
   const inPlace=()=>!loops.size&&!moved&&!sharp&&cc?.part==null&&cc?.cv==null&&cc?.snd==null;
   const mk=id=>lane&&!loops.has(id)?id+'@'+lane:id,at=(v,f)=>{const was=lane;lane=v;try{return f()}finally{lane=was}},RS=cc?.R?.length?'R'+cc.R.join('_'):'',sfx=()=>(lane?'L'+lane:'')+RS,laneOf=l=>lane&&pw(l)?lane:0;
@@ -5734,9 +5901,9 @@ function compileImg(out,val,st,cc){const smp=new Map(),zones=new Set(),lines=[],
     return`(${mn}+(${mx}-${mn})*${v})`};
   const emit=n=>{if(memo.has(mk(n.id)))return memo.get(mk(n.id));if(busy.has(n.id)||!DEFS[n.type].glsl)return null;busy.add(n.id);
     const goM=n.type==='group'&&!n.mute&&G.nodes.some(x=>x.type==='gout'&&x.g===n.id&&x.mute);
-    const o=goM?Object.fromEntries(sockList(n,'out').map(s=>{const c=KK(s.k);return[s.id,{e:c==='col'?'vec3(0.)':'0.',k:c}]})):n.mute&&canMute(n)&&n.type!=='rend'&&n.type!=='cend'?Object.fromEntries(sockList(n,'out').map(s=>{const c=KK(s.k),src=n.type==='s2i'?null:passSock(n,s);return[s.id,{e:src?inp(n,src.id,c):(c==='col'?'vec3(0.)':'0.'),k:c}]})):n.type==='rend'?repeat(n):n.type==='rstart'&&cc?.R?.includes(n.id)?passS(n):n.type==='cend'?curve(n):n.type==='fstart'?fzS(n):n.type==='fend'?fzE(n):n.type==='sampleat'?sampleAt(n):n.type==='blur'?blur(n):n.type==='sharpen'?sharpen(n):n.type==='sort'?sort(n):DEFS[n.type].glsl({n,p:n.p,t:nid=>{const nm='uImg'+nid;smp.set(nm,{kind:'img',nid});return nm},rep:()=>{const nm='uRep'+n.id;smp.set(nm,{kind:'rep',nid:n.id});return nm},rnd:()=>rnd(n),spec:()=>{const a='uSp'+n.id,h='uSh'+n.id;smp.set(a,{kind:'spec',nid:n.id});smp.set(h,{kind:'spech',nid:n.id});return[a,h]},mdl:i=>{const nm='uMd'+n.id+'_'+i;smp.set(nm,{kind:'mdl',nid:n.id,i});return nm},cam:nid=>{const nm='uCam'+nid;smp.set(nm,{kind:'cam',nid});return nm},pv:k=>{const nm='uP'+n.id+'_'+k;smp.set(nm,{kind:'val',nid:n.id,k});return nm},in:(pid,to)=>inp(n,pid,to),ch:(pid,i,nil,to='flt')=>{const l=G.links.find(l=>l.to.n===n.id&&l.to.s===pid);if(inPic(l)&&!endless(l.from.n)){const e=at(i,()=>inp(n,pid,to)),D=nil==null?[]:readsOf(l,i);if(!D.length)return e;const a=`ua${n.id}_${pid}_${i}`,z=Math.abs(nil)>9?String(nil).replace('+',''):nil+'.';uni.set(a,{alive:D});return`(${a}>.5?${e}:${to==='col'?`vec3(${z})`:z})`}const q=tapOf(l),u=`s${l.from.n}_${q}_${i}${nil?(nil>0?'_h':'_l')+(nil===1?1:''):''}`;uni.set(u,{samp:[l.from.n,q,i],nil});return conv(u,'flt',to)},stage:(N,f,join,to)=>{/* one step can read 16 pictures at most, so many of them are worked out a few at a time, each group into a copy */if(cc?.fd&&cc.n===n.id)return{e:f(...cc.fd),part:1};
+    const o=goM?Object.fromEntries(sockList(n,'out').map(s=>{const c=KK(s.k);return[s.id,{e:c==='col'?'vec3(0.)':'0.',k:c}]})):n.mute&&canMute(n)&&n.type!=='rend'&&n.type!=='cend'?Object.fromEntries(sockList(n,'out').map(s=>{const c=KK(s.k),src=n.type==='s2i'?null:passSock(n,s);return[s.id,{e:src?inp(n,src.id,c):(c==='col'?'vec3(0.)':'0.'),k:c}]})):n.type==='rend'?repeat(n):n.type==='rstart'&&cc?.R?.includes(n.id)?passS(n):n.type==='cend'?curve(n):n.type==='fstart'?fzS(n):n.type==='fend'?fzE(n):n.type==='sampleat'?sampleAt(n):n.type==='blur'?blur(n):n.type==='sharpen'?sharpen(n):n.type==='sort'?sort(n):n.type==='delaypic'?past(n):DEFS[n.type].glsl({n,p:n.p,t:nid=>{const nm='uImg'+nid;smp.set(nm,{kind:'img',nid});return nm},rep:()=>{const nm='uRep'+n.id;smp.set(nm,{kind:'rep',nid:n.id});return nm},rnd:()=>rnd(n),spec:()=>{const a='uSp'+n.id,h='uSh'+n.id;smp.set(a,{kind:'spec',nid:n.id});smp.set(h,{kind:'spech',nid:n.id});return[a,h]},mdl:i=>{const nm='uMd'+n.id+'_'+i;smp.set(nm,{kind:'mdl',nid:n.id,i});return nm},cam:nid=>{const nm='uCam'+nid;smp.set(nm,{kind:'cam',nid});return nm},pv:k=>{const nm='uP'+n.id+'_'+k;smp.set(nm,{kind:'val',nid:n.id,k});return nm},in:(pid,to)=>inp(n,pid,to),ch:(pid,i,nil,to='flt')=>{const l=G.links.find(l=>l.to.n===n.id&&l.to.s===pid);if(inPic(l)&&!endless(l.from.n)){const e=at(i,()=>inp(n,pid,to)),D=nil==null?[]:readsOf(l,i);if(!D.length)return e;const a=`ua${n.id}_${pid}_${i}`,z=Math.abs(nil)>9?String(nil).replace('+',''):nil+'.';uni.set(a,{alive:D});return`(${a}>.5?${e}:${to==='col'?`vec3(${z})`:z})`}const q=tapOf(l),u=`s${l.from.n}_${q}_${i}${nil?(nil>0?'_h':'_l')+(nil===1?1:''):''}`;uni.set(u,{samp:[l.from.n,q,i],nil});return conv(u,'flt',to)},stage:(N,f,join,to)=>{/* one step can read 16 pictures at most, so many of them are worked out a few at a time, each group into a copy */if(cc?.fd&&cc.n===n.id)return{e:f(...cc.fd),part:1};
       const keep=[smp,uni,memo].map(m=>[m,[...m]]),nl=lines.length,e=f(0,N);if(N<7||smp.size<14||!inPlace()||cfmt().type===gl.UNSIGNED_BYTE)return{e};
-      keep.forEach(([m,L])=>{m.clear();L.forEach(([a,b])=>m.set(a,b))});lines.length=nl;const s=outsOf(n)[0][0],T=[];for(let a=0;a<N;a+=6){const key='fd'+n.id+'_'+a+sfx();smp.set('uC'+key,{kind:'cache',key,src:{n:n.id,s,fd:[a,Math.min(N,a+6)],ln:lane}});T.push(`texture2D(uC${key},uv).${to==='col'?'rgb':'r'}`)}return{e:T.reduce(join)}},pick:(ids,to)=>{if(!lane)return inp(n,ids.at(-1),to);let c=0;for(const i of ids){const w=pwIn(n.id,i);if(lane<=c+(w||1))return at(w?lane-c:0,()=>inp(n,i,to));c+=w||1}return conv('0.','flt',to)},from:(m,pid,to)=>inp(m,pid,to),u:pid=>U(n,pid),stop:(i,ln)=>{const nm='uRs'+n.id+'_'+(ln?ln+'_':'')+i;smp.set(nm,{kind:'stop',nid:n.id,i,ln});return nm},dot:cc?.part??null,sharp,at:(pid,x,y,kd='flt')=>{const sv='q'+(k++),o='q'+(k++),b=new Map(memo);lines.push(`vec2 ${sv}=uv;uv=vec2(${x},${y});`);memo.clear();loops.forEach((v,key)=>memo.set(key,v));sharp++;lines.push(`${TY[kd]} ${o}=${inp(n,pid,kd)};uv=${sv};`);sharp--;memo.clear();b.forEach((v,key)=>memo.set(key,v));return o},nb:(pid,x,y)=>{const q='q'+(k++),b=new Map(memo),at0=lines.length;lines.push(`vec4 ${q}s=st,${q}d=sd;float ${q}c=gc,${q}r=gr,${q}j=(gr+${y}.)*uG.x+gc+${x}.;if(gc+${x}.>-.5&&gc+${x}.<uG.x-.5&&gr+${y}.>-.5&&${q}j<uG.y-.5){vec2 ${q}p=vec2(${q}j-floor((${q}j+.5)/uG.z)*uG.z+.5,floor((${q}j+.5)/uG.z)+.5)/uG.z;me=${q}p;st=texture2D(uSt,${q}p);sd=texture2D(uSd,${q}p);gc+=${x}.;gr+=${y}.;}uv=st.xy;`);memo.clear();loops.forEach((v,key)=>memo.set(key,v));const os=pid.map(p=>{const o='q'+(k++),e=inp(n,p,'flt');lines.push(`${o}=${e};`);return o});lines.splice(at0,0,`float ${os.join(',')};`);lines.push(`st=${q}s;sd=${q}d;gc=${q}c;gr=${q}r;me=vUV;uv=st.xy;`);memo.clear();b.forEach((v,key)=>memo.set(key,v));return os},k:kind=>{const nm='uK'+n.id+'_'+kind;smp.set(nm,{kind,nid:n.id});return nm},phase:f=>{if(!/^[us]\d+_\w+$/.test(f))return null;const nm='uH'+n.id+sfx();smp.set(nm,{kind:'phase',nid:n.id,src:uni.get(f)});return nm},v:(t,e)=>{const nm='v'+(k++);lines.push(`${TY[t]} ${nm}=${e};`);return{e:nm,k:t}}});
+      keep.forEach(([m,L])=>{m.clear();L.forEach(([a,b])=>m.set(a,b))});lines.length=nl;const s=outsOf(n)[0][0],T=[];for(let a=0;a<N;a+=6){const key='fd'+n.id+'_'+a+sfx();smp.set('uC'+key,{kind:'cache',key,src:{n:n.id,s,fd:[a,Math.min(N,a+6)],ln:lane}});T.push(`texture2D(uC${key},uv).${to==='col'?'rgb':'r'}`)}return{e:T.reduce(join)}},pick:(ids,to)=>{if(!lane)return inp(n,ids.at(-1),to);let c=0;for(const i of ids){const w=pwIn(n.id,i);if(lane<=c+(w||1))return at(w?lane-c:0,()=>inp(n,i,to));c+=w||1}return conv('0.','flt',to)},from:(m,pid,to)=>inp(m,pid,to),u:pid=>U(n,pid),stop:(i,ln)=>{const nm='uRs'+n.id+'_'+(ln?ln+'_':'')+i;smp.set(nm,{kind:'stop',nid:n.id,i,ln});return nm},dot:cc?.part??null,sharp,wall(){walls.set(n.id,this)},touch(){return touch(this)},/* how bright Picture is at a point; there is nothing outside the frame */solid(q){const v='q'+(k++);lines.push(`vec2 ${v}=${q};`);return`(${v}==clamp(${v},0.,1.)?${this.at('pic',v+'.x',v+'.y')}:0.)`},at:(pid,x,y,kd='flt')=>{const sv='q'+(k++),o='q'+(k++),b=new Map(memo);lines.push(`vec2 ${sv}=uv;uv=vec2(${x},${y});`);memo.clear();loops.forEach((v,key)=>memo.set(key,v));sharp++;lines.push(`${TY[kd]} ${o}=${inp(n,pid,kd)};uv=${sv};`);sharp--;memo.clear();b.forEach((v,key)=>memo.set(key,v));return o},nb:(pid,x,y)=>{const q='q'+(k++),b=new Map(memo),at0=lines.length;lines.push(`vec4 ${q}s=st,${q}d=sd;float ${q}c=gc,${q}r=gr,${q}j=(gr+${y}.)*uG.x+gc+${x}.;if(gc+${x}.>-.5&&gc+${x}.<uG.x-.5&&gr+${y}.>-.5&&${q}j<uG.y-.5){vec2 ${q}p=vec2(${q}j-floor((${q}j+.5)/uG.z)*uG.z+.5,floor((${q}j+.5)/uG.z)+.5)/uG.z;me=${q}p;st=texture2D(uSt,${q}p);sd=texture2D(uSd,${q}p);gc+=${x}.;gr+=${y}.;}uv=st.xy;`);memo.clear();loops.forEach((v,key)=>memo.set(key,v));const os=pid.map(p=>{const o='q'+(k++),e=inp(n,p,'flt');lines.push(`${o}=${e};`);return o});lines.splice(at0,0,`float ${os.join(',')};`);lines.push(`st=${q}s;sd=${q}d;gc=${q}c;gr=${q}r;me=vUV;uv=st.xy;`);memo.clear();b.forEach((v,key)=>memo.set(key,v));return os},k:kind=>{const nm='uK'+n.id+'_'+kind;smp.set(nm,{kind,nid:n.id});return nm},phase:f=>{if(!/^[us]\d+_\w+$/.test(f))return null;const nm='uH'+n.id+sfx();smp.set(nm,{kind:'phase',nid:n.id,src:uni.get(f)});return nm},v:(t,e)=>{const nm='v'+(k++);lines.push(`${TY[t]} ${nm}=${e};`);return{e:nm,k:t}}});
     busy.delete(n.id);memo.set(mk(n.id),o);return o};
   function sampleAt(n){if(n.p.mode==='average'){/* the average over one dot is its own value */if(cc?.part!=null&&onDots(cc.part,[n.id,'color']))return{color:co(inp(n,'color','col'))};const P=k=>{const nm='uP'+n.id+'_'+k;smp.set(nm,{kind:'val',nid:n.id,k});return nm};return{color:co(`vec3(${P('r')},${P('g')},${P('b')})`)}}const X=inp(n,'x','flt'),Y=inp(n,'y','flt'),sv='q'+(k++),r='q'+(k++),before=new Map(memo);
     lines.push(`vec2 ${sv}=uv;uv=vec2(${X},${Y});`);memo.clear();loops.forEach((v,key)=>memo.set(key,v));
@@ -5750,6 +5917,9 @@ function compileImg(out,val,st,cc){const smp=new Map(),zones=new Set(),lines=[],
   function vpass(n){const key='bv'+n.id+sfx(),nm='uC'+key;smp.set(nm,{kind:'cache',key,src:{bv:n.id,ln:lane}});return nm}
   function blur(n){if(!G.links.some(l=>l.to.n===n.id&&l.to.s==='color'))return{color:co(inp(n,'color','col'))};return{color:co(`texture2D(${vpass(n)},uv).rgb`)}}
   function sort(n){if(!G.links.some(l=>l.to.n===n.id&&l.to.s==='color'))return{color:co(inp(n,'color','col'))};const key='ps'+n.id+sfx(),nm='uC'+key;smp.set(nm,{kind:'cache',key,src:{ps:n.id,ln:lane}});return{color:co(`texture2D(${nm},uv).rgb`)}}
+  /* Delay: every pixel looks up its own moment, between the two frames nearest to it */
+  function past(n){const l=G.links.find(l=>l.to.n===n.id&&l.to.s==='in');if(!l)return{out:co(inp(n,'in','col'))};const ln=laneOf(l),key='dl'+n.id+(ln?'L'+ln:'')+RS,nm='uC'+key,f='q'+(k++);smp.set(nm,{kind:'cache',key,src:{dl:n.id,ln}});for(const q of['a','s','r'])smp.set(nm+q,{kind:'dl'+q,key});
+    lines.push(`float ${f}=clamp(${inp(n,'time','flt')}*${nm}r,0.,${nm}a.w-2.);`);const at=i=>`past(${nm},${nm}a,${nm}s,uv,floor(${f})+${i})`;const e=`mix(${at('0.')},${at('1.')},fract(${f}))`;return{out:outsOf(n)[0][2]==='flt'?fl(`(${e}).r`):co(e)}}
   function sharpen(n){const C=cacheRead(n,'color');if(!C)return{color:co(inp(n,'color','col'))};const b=`texture2D(${vpass(n)},uv).rgb`,A=inp(n,'amount','flt'),o='q'+(k++),r='q'+(k++);
     lines.push(`vec3 ${o}=texture2D(${C},uv).rgb;vec3 ${r}=clamp(${o}+(${o}-${b})*${A},0.,1.);`);return{color:co(r)}}
   const zs=(S,id,role)=>{const key=S.id+'_'+id,nm='uZ'+key+role;smp.set(nm,{key,role,kind:'tex'});return nm};
@@ -5791,8 +5961,11 @@ function compileImg(out,val,st,cc){const smp=new Map(),zones=new Set(),lines=[],
   function passS(S){const nm='uRi'+S.id,own=cc.pn!=null&&cc.R.at(-1)===S.id,D=own?deep:0,got={},o={get i(){smp.set(nm,{kind:'pi',sid:S.id});return fl(D?`(${nm}+${D}.)`:nm)}};for(const it of itemsOf(S)){const kk=KK(it.k),t='uR'+S.id+'_'+it.id;Object.defineProperty(o,'v'+it.id,{enumerable:true,get(){if(D){if(got[it.id])return got[it.id];/* several repeats in one pass: the one before is worked out here, at the place being looked at */const was=new Map(memo),on=[...busy],v='q'+(k++);memo.clear();busy.clear();deep=D-1;const e=inp(node(S.pair),'n'+it.id,kk);deep=D;lines.push(`${TY[kk]} ${v}=${e};`);memo.clear();was.forEach((x,key)=>memo.set(key,x));on.forEach(x=>busy.add(x));return got[it.id]={e:v,k:kk}}smp.set(t,{kind:'pv',sid:S.id,item:it.id});return{e:`texture2D(${t},uv)${kk==='col'?'.rgb':'.r'}`,k:kk}}})}return o}
   function repeat(E){const S=G.nodes.find(x=>x.id===E.pair&&x.type==='rstart');if(!S)return{};const R=itemsOf(S).map(i=>i.id),kd=itemsOf(S).map(i=>KK(i.k)),val=(e,j)=>({e,k:kd[j]});if(S.mute||E.mute)return Object.fromEntries(R.map((i,j)=>['v'+i,val(inp(S,'i'+i,kd[j]),j)]));
     if(passes(S)&&[...loops.keys()].every(z=>!reach(id=>id===z||null,[E.id],[S.id])))return Object.fromEntries(R.map((i,j)=>['v'+i,{k:kd[j],get e(){const key='rp'+E.id+sfx(),nm='uC'+key+'_'+i;smp.set(nm,{kind:'cache',key,item:i,src:{rp:E.id,ln:lane}});return`texture2D(${nm},uv)${kd[j]==='col'?'.rgb':'.r'}`}}]));
-    if(!(cc?.rz&&cc.n===E.id)&&inPlace()&&repeatSteady(E,S,'v'+R[0]))return Object.fromEntries(R.map((i,j)=>['v'+i,{k:kd[j],get e(){const key='rz'+E.id+'_v'+i+sfx(),nm='uC'+key;smp.set(nm,{kind:'cache',key,src:{n:E.id,s:'v'+i,rz:1,ln:lane}});return`texture2D(${nm},uv)${kd[j]==='col'?'.rgb':'.r'}`}}]));
+    if(!cc?.rz&&inPlace()&&repeatSteady(E,S,'v'+R[0]))return Object.fromEntries(R.map((i,j)=>['v'+i,{k:kd[j],get e(){const key='rz'+E.id+'_v'+i+sfx(),nm='uC'+key;smp.set(nm,{kind:'cache',key,src:{n:E.id,s:'v'+i,rz:1,ln:lane}});return`texture2D(${nm},uv)${kd[j]==='col'?'.rgb':'.r'}`}}]));
     const st=R.map((i,j)=>{const nm='r'+(k++);lines.push(`${TY[kd[j]]} ${nm}=${inp(S,'i'+i,kd[j])};`);return nm});
+    /* math that comes out the same every time around is worked out once, before the loop */
+    if(!lane&&!(cc?.many>1)){const ids=new Set();reach(id=>{const n=node(id);if(!n||PICT.has(n.type))return false;ids.add(id);return null},[E.id]);
+      for(const id of ids){const n=node(id);if(n.type==='math'&&!n.mute&&!reach(z=>['rstart','cstart'].includes(node(z)?.type)||endless(z)||null,[id]))emit(n)}}
     const it=inp(S,'iters','flt'),iv='i'+(k++),before=new Map(memo);
     const so={i:fl(`float(${iv})`)};R.forEach((id,j)=>so['v'+id]=val(st[j],j));memo.set(S.id,so);loops.set(S.id,so);
     lines.push(`for(int ${iv}=0;${iv}<256;${iv}++){if(float(${iv})>=${it})break;`);
@@ -5800,29 +5973,56 @@ function compileImg(out,val,st,cc){const smp=new Map(),zones=new Set(),lines=[],
     nx.forEach((t,i)=>lines.push(`${st[i]}=${t};`));lines.push('}');loops.delete(S.id);
     memo.clear();before.forEach((v,key)=>memo.set(key,v));
     const eo={};R.forEach((id,j)=>eo['v'+id]=val(st[j],j));return eo}
+  /* Collide. A dot is a disc as wide as its Size. V makes a variable, ring looks at the middle of the disc (z) and at 8 places on its edge: n counts how many are solid, xy is which way they are */
+  const V=(t,e)=>{const v='w'+(k++);lines.push(`${t} ${v}=${e};`);return v},turn=(i,d)=>`${d}=vec2(cos(float(${i})*.7854),sin(float(${i})*.7854));`,rim=()=>Number.isFinite(fixedNum(node(node(cc.part).pair),'size'))?0:1;
+  function ring(c,T,q,w){const o=V('vec4','vec4(0.)'),d=V('vec2','vec2(0.)'),i='i'+(k++);lines.push(`for(int ${i}=0;${i}<9;${i}++){if(${i}>0){if(${w}<=0.)break;${turn(i,d)}}`);lines.push(`if(${c.solid(`${q}+${d}*${w}`)}>${T}){${o}+=vec4(${d},${i}==0?1.:0.,1.);}}`);return o}
+  /* the dots around this one. uGrid is a table of squares that says which dot is where: x and y are its place in uSt, z is its Size. b runs for each of them, with o its place and speed, w half its Size and e the way from it to q */
+  function around(q,b){const s=rim(),x='i'+(k++),y='i'+(k++),g=V('vec2',`floor((st.xy+.5)/uGc.x)*${s?4:1}.`),[a,z]=s?[-4,7]:[-2,2];
+    lines.push(`for(int ${y}=${a};${y}<=${z};${y}++)for(int ${x}=${a};${x}<=${z};${x}++){vec4 o=texture2D(uGrid,(${g}+vec2(float(${x}),float(${y}))+.5)/uGc.y);if(o.w<.5||all(lessThan(abs(o.xy-me),vec2(.25/uG.z))))continue;float w=o.z*.5;o=texture2D(uSt,o.xy);vec2 e=${q};${b}}`)}
+  /* Hit. Size may itself depend on Hit; then the dot counts as a point here */
+  function touch(c){const E=node(node(cc.part).pair),h=V('float','0.'),z=V('float',reach(id=>id===c.n.id||null,[E.id,'size'])?'0.':`clamp(${inp(E,'size','flt')},0.,1.)*.5`),m=V('float','.002+length(st.zw)*min(uDt,.05)');
+    if(c.p.with!=='dots'){const o=ring(c,V('float',c.in('thr','flt')),'st.xy',V('float',`${z}+.002+${m}`));lines.push(`if(${o}.w>0.)${h}=1.;`)}
+    if(c.p.with!=='picture')around('st.xy-o.xy',`if(length(e)<(${z}+w)*1.02+length(st.zw-o.zw)*min(uDt,.05))${h}=1.;`);if(E.p.edge==='bounce')lines.push(`vec2 ${h}b=min(st.xy,1.-st.xy);if(min(${h}b.x,${h}b.y)<${z}+${m})${h}=1.;`);return h}
+  /* p is where the dot wants to go. It is followed there in short steps, so fast dots do not skip thin walls. A dot already inside, because the wall moved, is pushed out the shortest way */
+  function hitPic(c){const T=V('float',c.in('thr','flt')),B=V('float',`clamp(${c.in('bounce','flt')},0.,1.)`),R=V('float',`max(${c.in('rub','flt')},0.)`),a=V('vec2','st.xy'),m=V('vec2',`p-${a}`),l=V('float',`length(${m})`),n=V('vec2','vec2(0.)'),i='i'+(k++),ang=V('float','0.'),d=V('vec2','vec2(0.)'),A=ring(c,T,a,'gz');
+    lines.push(`if(${A}.z>0.){`);const f=V('float','0.');lines.push(`for(int ${i}=0;${i}<48;${i}++){float ${f}r=floor(float(${i})/8.);if(${f}>0.&&mod(float(${i}),8.)<.5)break;${ang}=float(${i})*.7854+${f}r*.39;${d}=vec2(cos(${ang}),sin(${ang}));${f}r=.004*pow(2.,${f}r);`);
+    lines.push(`if(${c.solid(`${a}+${d}*${f}r`)}<=${T}){${f}=${f}r;${n}+=${d};}}`,`if(${f}>0.){${n}=length(${n})>.01?normalize(${n}):${d};${f}=min(${f},.05);p=${a}+${n}*${f};v+=${n}*max(min(${f}/max(dt,1e-3)*.5,2.)-dot(v,${n}),0.);}else{p=${a};v=vec2(0.);}}`);
+    /* only the edge is inside: a small push */
+    lines.push(`else if(${A}.w>0.){${n}=length(${A}.xy)>.01?-normalize(${A}.xy):vec2(0.);v-=${n}*min(dot(v,${n}),0.);p=${a}+${n}*(gz*.25+.0005)+v*dt;}else if(${l}>1e-7){`);
+    const N=V('float',`clamp(ceil(${l}/.008),1.,24.)`),q=V('vec2',a),z=V('vec2',a),h=V('float','0.'),H=V('vec4','vec4(0.)');
+    lines.push(`for(int ${i}=1;${i}<=24;${i}++){if(float(${i})>${N})break;${z}=${a}+${m}*float(${i})/${N};`);let o=ring(c,T,z,'gz');lines.push(`if(${o}.w>0.){${h}=1.;${H}=${o};break;}${q}=${z};}`,`if(${h}>.5){for(int ${i}=0;${i}<4;${i}++){vec2 ${h}m=(${q}+${z})*.5;`);
+    o=ring(c,T,h+'m','gz');lines.push(`if(${o}.w>0.){${z}=${h}m;${H}=${o};}else ${q}=${h}m;}`,`vec2 ${h}c=${q}+(length(${H}.xy)>.01?normalize(${H}.xy):${m}/${l})*gz;for(int ${i}=0;${i}<8;${i}++){${turn(i,d)}`);
+    lines.push(`${n}-=${d}*${c.solid(`${h}c+${d}*.006`)};}`,`${n}=length(${n})>1e-3&&dot(${n},${m})<0.?normalize(${n}):-${m}/${l};float ${h}n=min(dot(v,${n}),0.);vec2 ${h}t=v-${n}*dot(v,${n});v=${h}t*max(1.+${R}*(1.+${B})*${h}n/(length(${h}t)+1e-6),0.)-${n}*${h}n*${B};p=${q}+${n}*1e-4+v*dt*(1.-min(length(${q}-${a})/${l},1.));`);
+    o=ring(c,T,'p','gz');lines.push(`if(${o}.w>0.)p=${q};}}`)}
+  /* two dots that overlap both move half of it, and friction holds back sliding along each other. They part slowly, so dots that start in the same spot do not explode */
+  function hitDots(c){const B=V('float',`clamp(${c.in('bounce','flt')},0.,1.)`),R=V('float',`max(${c.in('rub','flt')},0.)`),a=V('vec2','vec2(0.)'),b=V('vec2','vec2(0.)'),n=V('float','0.');lines.push('if(gz>0.){');
+    around('p-o.xy-o.zw*dt',`float l=length(e),L=gz+w-l;if(L>0.){vec2 q=l>1e-6?e/l:vec2(cos(sd.y*6.28),sin(sd.y*6.28)),m=(v-o.zw)*dt;float u=dot(m,q),h=max(-u,0.),s=clamp(.1*dt-u,0.,L),C=clamp(.4*dt-u,0.,L);vec2 t=m-q*u;t*=min(1.,${R}*L/(length(t)+1e-9));${a}+=q*C-t;${b}+=q*(s+(h>.2*dt?h*${B}:0.))-t;${n}+=1.;}`);
+    lines.push(`if(${n}>.5){float w=.75/max(${n},1.5);p+=${a}*w;v+=${b}*w/max(dt,1e-5);}}`)}
   let fin;if(cc?.part!=null){const Z=node(cc.part),E=node(Z.pair),z=(id,k='flt')=>inp(Z,id,k),g=(id,k='flt')=>inp(E,id,k);lines.push('vec2 me=vUV;vec4 st=texture2D(uSt,vUV),sd=texture2D(uSd,vUV);uv=st.xy;',`float lf=${z('life')};lf*=.6+.8*sd.y;float ix=floor(vUV.y*uG.z)*uG.z+floor(vUV.x*uG.z),gr=floor((ix+.5)/uG.x),gc=ix-gr*uG.x;`);const grid=Z.p.layout==='grid',mask=G.links.some(l=>l.to.n===Z.id&&l.to.s==='where');
     if(cc.pass==='look')fin=`gl_FragColor=vec4(clamp(${g('color','col')},0.,1.),clamp(${g('size')},0.,1.));`;
-    else{lines.push(`bool nu=uNew>.5||${grid?'':'sd.x<0.||'}(lf>0.&&sd.x>lf)||${g('die')}>.5;vec3 hs=vec3(vUV*311.7,fract(uTime*.731)*17.);vec2 bp=vec2(0.);`,...(grid?[`bp=vec2(${z('bx')},${z('by')})+vec2(uG.x>1.5?gc-(uG.x-1.)*.5:0.,(uR-1.)*.5-gr)*uH;`]:[`if(nu){vec2 bc=vec2(${z('bx')},${z('by')});float bs=max(${z('spread')},0.);bp=bc+(vec2(h3(hs),h3(hs+7.7))-.5)*bs;`]));
+    else{lines.push(`bool nu=uNew>.5||${grid?'':'sd.x<0.||'}(lf>0.&&sd.x>lf)||${g('die')}>.5;vec3 hs=vec3(vUV*vec2(311.7,197.3),fract(uTime*.731)*17.);vec2 bp=vec2(0.);`,...(grid?[`bp=vec2(${z('bx')},${z('by')})+vec2(uG.x>1.5?gc-(uG.x-1.)*.5:0.,(uR-1.)*.5-gr)*uH;`]:[`if(nu){vec2 bc=vec2(${z('bx')},${z('by')});float bs=max(${z('spread')},0.);bp=bc+(vec2(h3(hs),h3(hs+7.7))-.5)*bs;`]));
       /* born where a picture is bright: try some spots and keep a bright one. A dot that finds none stays hidden and tries again next frame; in a grid each place is decided once, at the start */
       if(grid){if(mask){const before=new Map(memo);lines.push('vec2 bq=bp;if(nu){uv=bp;');memo.clear();lines.push(`if(${z('where')}<.5)bq=vec2(9.);uv=st.xy;}if(nu)bp=bq;`);memo.clear();before.forEach((v,key)=>memo.set(key,v))}}
       else if(mask){const before=new Map(memo);lines.push('float bb=-1.;for(int bi=0;bi<24;bi++){vec3 hb=hs+float(bi)*1.37;vec2 cq=bc+(vec2(h3(hb+3.1),h3(hb+5.3))-.5)*bs;uv=cq;');memo.clear();lines.push(`float bw=${z('where')}*(.25+.75*h3(hb+9.1));if(bw>bb){bb=bw;bp=cq;}}uv=st.xy;if(bb<.02)bp=vec2(9.);`);memo.clear();before.forEach((v,key)=>memo.set(key,v))}
       if(!grid)lines.push('}');
       if(cc.pass==='mem'){const[z,i]=cc.mem.split('_').map(Number),S=node(z),kk=itemsOf(S).find(x=>x.id===i)?.k==='col'?'col':'flt',e=inp(node(S.pair),'n'+i,kk),e0=inp(S,'i'+i,kk);fin=`gl_FragColor=vec4(nu?${e0}:${e}${kk==='col'?'':',0.,0.'},1.);`}
       else if(cc.pass==='seed')fin='gl_FragColor=nu?vec4(bp.x>8.?-1.:uNew>.5&&lf>0.?h3(hs+2.2)*lf:0.,h3(hs+11.3),bp):vec4(sd.x+min(uDt,.05),sd.yzw);';
-      else{lines.push(`vec3 F=${g('m','col')};float dt=min(uDt,.05);vec2 p=st.xy,v=st.zw+F.xy*dt,al=vec2(0.);${grid?`al=spot(p,gc,gr-1.)-spot(p,gc,gr+1.);al/=length(al)+1e-6;al*=dot(v,al)*clamp(${g('side')},0.,1.);`:''}v=al+(v-al)*exp(-max(${g('drag')},0.)*dt);v*=min(1.,max(${g('max')},0.)/(length(v)+1e-5));p+=v*dt;`,`if(${g('hold')}>.5&&!nu){vec2 hp=${grid?'bp':'sd.zw'};v=vec2(0.);p=hp;}`,...(grid?['bool gone=st.x>5.&&!nu;']:[]));
-        lines.push(E.p.edge==='bounce'?'if(p.x<0.||p.x>1.)v.x=p.x<0.?abs(v.x):-abs(v.x);if(p.y<0.||p.y>1.)v.y=p.y<0.?abs(v.y):-abs(v.y);p=clamp(p,0.,1.);':E.p.edge==='wrap'?'p=fract(p);':'p=clamp(p,-1.,2.);');
+      else{lines.push(`vec3 F=${g('m','col')};float dt=min(uDt,.05);vec2 p=st.xy,v=st.zw+F.xy*dt,al=vec2(0.);${grid?`al=spot(p,gc,gr-1.)-spot(p,gc,gr+1.);al/=length(al)+1e-6;al*=dot(v,al)*clamp(${g('side')},0.,1.);`:''}v=al+(v-al)*exp(-max(${g('drag')},0.)*dt);v*=min(1.,max(${g('max')},0.)/(length(v)+1e-5));p+=v*dt;`);if(walls.size)lines.push(`float gz=clamp(${g('size')},0.,1.)*.5;`);walls.forEach(c=>{if(c.p.with!=='picture')hitDots(c)});walls.forEach(c=>{if(c.p.with!=='dots')hitPic(c)});lines.push(`if(${g('hold')}>.5&&!nu){vec2 hp=${grid?'bp':'sd.zw'};v=vec2(0.);p=hp;}`,...(grid?['bool gone=st.x>5.&&!nu;']:[]));
+        const W=E.p.edge==='bounce'&&[...walls.values()][0];if(W){/* with Collide, the edges of the frame are a wall like any other */lines.push(`float eb=clamp(${W.in('bounce','flt')},0.,1.),er=max(${W.in('rub','flt')},0.)*(1.+eb);if(p.x<gz||p.x>1.-gz){float h=(p.x<gz?-1.:1.)*v.x;if(h>0.){v.y*=max(1.-er*h/(abs(v.y)+1e-6),0.);v.x*=-eb;}}if(p.y<gz||p.y>1.-gz){float h=(p.y<gz?-1.:1.)*v.y;if(h>0.){v.x*=max(1.-er*h/(abs(v.x)+1e-6),0.);v.y*=-eb;}}p=clamp(p,gz,1.-gz);`)}else lines.push(E.p.edge==='bounce'?'if(p.x<0.||p.x>1.)v.x=p.x<0.?abs(v.x):-abs(v.x);if(p.y<0.||p.y>1.)v.y=p.y<0.?abs(v.y):-abs(v.y);p=clamp(p,0.,1.);':E.p.edge==='wrap'?'p=fract(p);':'p=clamp(p,-1.,2.);');
         fin=`float an=h3(hs+4.4)*6.2832;gl_FragColor=${grid?'gone?vec4(9.,9.,0.,0.):':''}nu?vec4(bp,vec2(cos(an),sin(an))*(${z('kick')})*(.4+.8*h3(hs+6.6))):vec4(p,v);`}}}
   else if(cc?.cv!=null){const o=curve(node(cc.cv));fin=o.d?`gl_FragColor=vec4(${o.d},${o.t},0.,1.);`:'gl_FragColor=vec4(1.,0.,0.,1.);'}
-  else if(cc&&cc.bh!=null){const n=node(cc.bh),C=n&&cacheRead(n,'color');fin=`gl_FragColor=vec4(${C?blurPass(n,C,'vec2(1.,0.)'):'vec3(0.)'},1.);`}else if(cc&&cc.bv!=null){const n=node(cc.bv);fin=n?`gl_FragColor=vec4(${blurPass(n,hpass(n),'vec2(0.,1.)')},1.);`:'gl_FragColor=vec4(0.);'}else if(cc&&cc.ps!=null){/* the picture, and in alpha the value to sort by, or 0 for a pixel that stays */const n=node(cc.ps);if(n){const c='q'+(k++),v='q'+(k++);lines.push(`vec3 ${c}=${inp(n,'color','col')};float ${v}=${isDriven(n.id,'by')?inp(n,'by','flt'):`lum(${c})`};`);fin=`gl_FragColor=vec4(${c},${inp(n,'mask','flt')}<.5?0.:(1.+clamp(${v},0.,1.)*254.)/255.);`}else fin='gl_FragColor=vec4(0.);'}else if(cc&&cc.snd!=null){const n=node(cc.snd);lines.push(`uv=vec2(${inp(n,'pos','flt')},uv.y);`);memo.clear();fin=`gl_FragColor=packF(lum(${inp(n,'color','col')}));`}else if(cc&&cc.pn!=null){const E=node(cc.pn),S=node(E.pair),kk=KK(itemsOf(S).find(i=>i.id===cc.item)?.k);if(!cc.item)fin=`gl_FragColor=packF(${inp(S,cc.step,'flt')});`;else{let e=cc.step==='first'?inp(S,'i'+cc.item,kk):inp(E,'n'+cc.item,kk);if(cc.vary)e=`(${passS(S).i.e}<${inp(S,'iters','flt')}?${e}:${passS(S)['v'+cc.item].e})`;fin=`gl_FragColor=vec4(${e}${kk==='col'?'':',0.,0.'},1.);`}}else if(cc&&cc.inp){const m=node(cc.inp[0]);fin=cc.k==='val'?`gl_FragColor=packF(${inp(m,cc.inp[1],'flt')});`:`gl_FragColor=vec4(clamp(${inp(m,cc.inp[1],'col')},0.,1.),1.);`}else if(cc){const o=emit(node(cc.n))?.[cc.s];fin=`gl_FragColor=vec4(${o?conv(o.e,o.k,'col'):'vec3(0.)'},1.);`}else if(st)fin=st.col?`gl_FragColor=vec4(${inp(st.E,'n'+st.id,'col')},1.);`:`gl_FragColor=vec4(${inp(st.E,'n'+st.id,'flt')},0.,0.,1.);`;else if(val){const o=emit(node(val.n))?.[val.s];fin=`gl_FragColor=packF(${o?conv(o.e,o.k,'flt'):'0.'});`}else fin=out.mute?'gl_FragColor=vec4(0.,0.,0.,1.);':`gl_FragColor=vec4(clamp(${inp(out,'color','col')},0.,1.),1.);`;
+  else if(cc&&cc.bh!=null){const n=node(cc.bh),C=n&&cacheRead(n,'color');fin=`gl_FragColor=vec4(${C?blurPass(n,C,'vec2(1.,0.)'):'vec3(0.)'},1.);`}else if(cc&&cc.bv!=null){const n=node(cc.bv);fin=n?`gl_FragColor=vec4(${blurPass(n,hpass(n),'vec2(0.,1.)')},1.);`:'gl_FragColor=vec4(0.);'}else if(cc&&cc.dl!=null){const n=node(cc.dl);fin=`gl_FragColor=vec4(${n?inp(n,'in','col'):'vec3(0.)'},1.);`}else if(cc&&cc.ps!=null){/* the picture, and in alpha the value to sort by, or 0 for a pixel that stays */const n=node(cc.ps);if(n){const c='q'+(k++),v='q'+(k++);lines.push(`vec3 ${c}=${inp(n,'color','col')};float ${v}=${isDriven(n.id,'by')?inp(n,'by','flt'):`lum(${c})`};`);fin=`gl_FragColor=vec4(${c},${inp(n,'mask','flt')}<.5?0.:(1.+clamp(${v},0.,1.)*254.)/255.);`}else fin='gl_FragColor=vec4(0.);'}else if(cc&&cc.snd!=null){const n=node(cc.snd);lines.push(`uv=vec2(${inp(n,'pos','flt')},uv.y);`);memo.clear();fin=`gl_FragColor=packF(lum(${inp(n,'color','col')}));`}else if(cc&&cc.pn!=null){const E=node(cc.pn),S=node(E.pair),kk=KK(itemsOf(S).find(i=>i.id===cc.item)?.k);if(!cc.item)fin=`gl_FragColor=packF(${inp(S,cc.step,'flt')});`;else{let e=cc.step==='first'?inp(S,'i'+cc.item,kk):inp(E,'n'+cc.item,kk);if(cc.vary)e=`(${passS(S).i.e}<${inp(S,'iters','flt')}?${e}:${passS(S)['v'+cc.item].e})`;fin=`gl_FragColor=vec4(${e}${kk==='col'?'':',0.,0.'},1.);`}}else if(cc&&cc.inp){const m=node(cc.inp[0]);fin=cc.k==='val'?`gl_FragColor=packF(${inp(m,cc.inp[1],'flt')});`:`gl_FragColor=vec4(clamp(${inp(m,cc.inp[1],'col')},0.,1.),1.);`}else if(cc){const o=emit(node(cc.n))?.[cc.s];fin=`gl_FragColor=vec4(${o?conv(o.e,o.k,'col'):'vec3(0.)'},1.);`}else if(st)fin=st.col?`gl_FragColor=vec4(${inp(st.E,'n'+st.id,'col')},1.);`:`gl_FragColor=vec4(${inp(st.E,'n'+st.id,'flt')},0.,0.,1.);`;else if(val){const o=emit(node(val.n))?.[val.s];fin=`gl_FragColor=packF(${o?conv(o.e,o.k,'flt'):'0.'});`}else fin=out.mute?'gl_FragColor=vec4(0.,0.,0.,1.);':`gl_FragColor=vec4(clamp(${inp(out,'color','col')},0.,1.),1.);`;
   if(cc?.R)for(const x of smp.values())if(x.src&&x.kind==='cache')x.src.R=cc.R;
-  return{fs:LIB+[...uni].map(([u,x])=>`uniform ${x.p?.col?'vec3':'float'} ${u};`).join('\n')+[...smp].map(([u,x])=>`\nuniform ${['tex','img','cache','cam','txt','dots','mem','spec','mdl','pv'].includes(x.kind)?'sampler2D':x.kind==='stop'?'vec4':'float'} ${u};`).join('')+`\nuniform float uPx;${cc?.part!=null?PLIB:''}\nvoid main(){\nvec2 uv=vUV;\n${lines.join('\n')}\n${fin}}`,body:[...lines,fin],uni:[...uni],smp:[...smp],zones:[...zones],bsize}}
+  return{fs:LIB+[...uni].map(([u,x])=>`uniform ${x.p?.col?'vec3':'float'} ${u};`).join('\n')+[...smp].map(([u,x])=>`\nuniform ${['tex','img','cache','cam','txt','dots','mem','spec','mdl','pv'].includes(x.kind)?'sampler2D':x.kind==='stop'||x.kind==='dla'?'vec4':'float'} ${u};`).join('')+`\nuniform float uPx;${cc?.part!=null?PLIB:''}\nvoid main(){\nvec2 uv=vUV;\n${lines.join('\n')}\n${fin}}`,body:[...lines,fin],uni:[...uni],smp:[...smp],zones:[...zones],bsize}}
 ```
 
 ### Drawing: programs, zones, caches, bridges, frame loop
 ```js
-const glc=document.createElement('canvas');glc.width=glc.height=512;
-const gl=glc.getContext('webgl',{preserveDrawingBuffer:true,antialias:false});
-let imgDirty=true,vsh=null;const progs=new Map(),samps=new Map(),sink=ctx.createGain();sink.gain.value=0;sink.connect(ctx.destination);
+let glc,gl=null;
+function openGl(){const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('webgl',{preserveDrawingBuffer:true,antialias:false});if(!g||g.isContextLost())return false;glc=c;gl=g;
+  c.addEventListener('webglcontextlost',e=>{e.preventDefault();if(c!==glc)return;GLOST=true;setTimeout(reviveGl,1500)});c.addEventListener('webglcontextrestored',()=>{if(c===glc)freshGl()});return true}
+openGl();
+let imgDirty=true,vsh=null,progs=new Map();const samps=new Map(),sink=ctx.createGain();sink.gain.value=0;sink.connect(ctx.destination);
 const sampled=(nid,s,ch)=>{ch??=wdAll(nid,s)?0:null;const key=nid+'.'+s+(ch==null?'':'/'+ch);let S=samps.get(key);if(!S){const o=inst.get(nid)?.outs[s];if(!o||!o.connect)return 0;const an=ctx.createAnalyser();an.fftSize=32;if(ch!=null){const k=nid+'.'+s+'/',Q=samps.get(k)||{an:ctx.createChannelSplitter(32),o};if(!samps.has(k)){o.connect(Q.an);samps.set(k,Q)}Q.an.connect(an,ch)}else o.connect(an);an.connect(sink);S={an,b:new Float32Array(32)};samps.set(key,S)}
   S.an.getFloatTimeDomainData(S.b);return S.b[31]};
 const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
@@ -5830,7 +6030,7 @@ function shd(type,src){const x=gl.createShader(type);gl.shaderSource(x,src);gl.c
 /* shaders are kept by their source, so an edit only builds the ones it changed */
 const PC=new Map();let PGEN=0;
 function mkProg(fs){let c=PC.get(fs);if(!c){c={p:linkP(fs)};PC.set(fs,c)}c.g=PGEN;return c.p}
-function sweepProgs(){for(const[k,c]of PC)if(c.g<PGEN-12){if(c.p)gl.deleteProgram(c.p);PC.delete(k)}}
+function sweepProgs(){if(!VARY)for(const[k,c]of PC)if(c.g<PGEN-12){if(c.p)gl.deleteProgram(c.p);PC.delete(k)}}
 const build=(...a)=>{try{const r=compileImg(...a),p=mkProg(r.fs);return p?mkP(p,r):null}catch(e){console.warn(e);return null}};
 function linkP(fs,vs){vsh=vsh||shd(gl.VERTEX_SHADER,VS);const f=shd(gl.FRAGMENT_SHADER,fs);if(!f)return null;const p=gl.createProgram();gl.attachShader(p,vs||vsh);gl.attachShader(p,f);gl.linkProgram(p);gl.deleteShader(f);return gl.getProgramParameter(p,gl.LINK_STATUS)?p:null}
 /* a texture's filter and edges, a picture to draw into, and drawing one program over a whole picture */
@@ -5840,13 +6040,16 @@ const target=(size,type,lin)=>{const tex=gl.createTexture();gl.bindTexture(gl.TE
 const useP=P=>{gl.useProgram(P.prog);gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.enableVertexAttribArray(P.a);gl.vertexAttribPointer(P.a,2,gl.FLOAT,false,0,0)};
 const paint=(P,mode,fb,px,x=0,y=0,w=px,h=px,more)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(x,y,w,h);PXS=px;useP(P);setUni(P,mode);more?.();gl.drawArrays(gl.TRIANGLE_STRIP,0,4)};
 let quad=null,GLOST=false;const mkQuad=()=>{quad=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW)};if(gl)mkQuad();
-glc.addEventListener('webglcontextlost',e=>{e.preventDefault();GLOST=true});
-glc.addEventListener('webglcontextrestored',()=>{[PC,ZST,CT,CACHE,PFB,IMGT,CAMT,TXT,progs].forEach(m=>m.clear());bridges=[];zprogs=[];ZF=CF=vsh=cpyP=CP=NP=BLK=null;for(const k in SORTP)delete SORTP[k];PARTS.clear();AIM.forEach(M=>M.tex={});PERC.forEach(E=>E.Ps=null);mkQuad();GLOST=false;imgDirty=true});
-let bridges=[],zprogs=[],ZF=null,lastT=performance.now(),DT=1/60,ATF=0,cpyP=null;const ZST=new Map(),ZRS=new Map();
+/* everything drawn so far is gone, so it is all made again */
+function freshGl(){[PC,ZST,CT,CACHE,PAST,PFB,IMGT,CAMT,TXT,progs].forEach(m=>m.clear());bridges=[];zprogs=[];ZF=CF=vsh=cpyP=tileP=CP=NP=BLK=null;for(const k in SORTP)delete SORTP[k];PARTS.clear();if(VARY)for(const v of[VARY.was,...VARY.L]){for(const k in v.M)if(k!=='PH')v.M[k].clear();delete v.B}AIM.forEach(M=>M.tex={});PERC.forEach(E=>E.Ps=null);mkQuad();GLOST=false;imgDirty=true}
+/* a browser that drops the graphics card does not always give it back. Then a new canvas asks for it again */
+let glTry=0;function reviveGl(){if(gl&&!GLOST){glTry=0;return}if(openGl()){freshGl();glTry=0;toast('Pictures are back');return}if(++glTry===3)toast('The browser has stopped drawing pictures. Restart it to get them back.',1e8);setTimeout(reviveGl,3000)}
+if(!gl)setTimeout(reviveGl,1500);
+let bridges=[],zprogs=[],ZF=null,lastT=performance.now(),DT=1/60,ATF=0,cpyP=null,ZST=new Map();const ZRS=new Map();
 const mkP=(prog,r)=>({prog,a:gl.getAttribLocation(prog,'p'),px:gl.getUniformLocation(prog,'uPx'),t:gl.getUniformLocation(prog,'uTime'),dt:gl.getUniformLocation(prog,'uDt'),at:gl.getUniformLocation(prog,'uAT'),ms:gl.getUniformLocation(prog,'uMouse'),
   uni:r.uni.map(([u,x])=>({...x,loc:gl.getUniformLocation(prog,u)})),smp:(r.smp||[]).map(([u,x])=>({...x,loc:gl.getUniformLocation(prog,u)})),zones:r.zones||[],body:r.body,bsize:r.bsize});
-const CACHE=new Map(),CT=new Map();let DTDIV=1,PXS=512;
-function ensC(P){const zs=[];for(const x of P.smp)if(x.kind==='cache'&&!CACHE.has(x.key)){CACHE.set(x.key,null);const P2=x.src.rp!=null?buildPass(x.src):build(null,null,null,x.src);if(P2){CACHE.set(x.key,P2);zs.push(...P2.zones,...ensC(P2))}}return zs}
+let CACHE=new Map(),CT=new Map(),DTDIV=1,PXS=512;
+function ensC(P){const zs=[];for(const x of P.smp)if(x.kind==='cache'&&!CACHE.has(x.key)){CACHE.set(x.key,null);const P2=x.src.rp!=null?buildPass(x.src):build(null,null,null,x.src);if(P2){CACHE.set(x.key,P2);zs.push(...P2.zones,...ensC(P2));if(x.src.dl!=null){/* a wired Time is measured, to know how far back to keep */const d=x.src.dl,w=pwIn(d,'time');P2.tm=!isDriven(d,'time')?[]:(w?Array.from({length:w},(_,i)=>i+1):[0]).map(ln=>build(null,null,null,{inp:[d,'time'],k:'val',ln})).filter(Boolean);for(const Q of P2.tm)zs.push(...Q.zones,...ensC(Q))}}}return zs}
 /* the programs of a Repeat Zone that is drawn in passes: the first values, one pass, and how many */
 function buildPass({rp,ln,R=[]}){const S=node(node(rp).pair),its=itemsOf(S).map(i=>i.id),mk=(step,item,R,vary,many)=>build(null,null,null,{pn:rp,step,item,ln,R,vary,many}),count=mk('iters',null,R),size=isDriven(S.id,'res')?mk('res',null,R):null,by=new Set(),vary=!!count&&(readsUv(count.body.map(L=>L.replace(/\buPx\b/g,'1.')),by)||by.size>0),
   C={S,its,vary,count,size,first:its.map(i=>mk('first',i,R)),next:its.map(i=>mk('next',i,[...R,S.id],vary)),more:[]},L=[count,...(size?[size]:[]),...C.first,...C.next];if(L.includes(null))return null;C.smp=L.flatMap(P=>P.smp.filter(x=>x.kind==='cache'));C.zones=L.flatMap(P=>P.zones);C.all=L;
@@ -5868,7 +6071,7 @@ function runPass(x,C,whole,mode){const full=passSize(C,whole,mode),tx=(i,h)=>cte
 function ctex(key,size,F=cfmt()){const k=key+'@'+size;let t=CT.get(k);if(t){t.used=FRAME;return t}t=target(size,F.type,F.lin&&!key.startsWith('rz'));CT.set(k,t);t.used=FRAME;return t}
 /* each copy is drawn once per pass, however many nodes read it: without that, every Sharpen would draw everything before it twice */
 let PASS=0,STEP=false;
-function prepC(P,full,mode,sub,skip){if(!sub&&!STEP)PASS++;for(const x of P.smp){if(x.kind!=='cache'||x===skip)continue;const C=CACHE.get(x.key);if(!C)continue;x.size=full;if(x.src.rp!=null){runPass(x,C,full,mode);continue}
+function prepC(P,full,mode,sub,skip){if(!sub&&!STEP)PASS++;for(const x of P.smp){if(x.kind!=='cache'||x===skip)continue;const C=CACHE.get(x.key);if(!C)continue;x.size=full;if(x.src.rp!=null){runPass(x,C,full,mode);continue}if(x.src.dl!=null){keepPast(x,C,full,mode);continue}
     /* a Blur's result is already a picture of its own */const bl=node(x.src.n)?.type==='blur'&&C.smp.find(y=>y.src?.bv===x.src.n);if(bl){prepC(C,full,mode,1);x.cur=bl.cur;x.size=bl.size;continue}
     if(x.src.rz){/* drawn again only when a setting changed, and small while it is still being dragged */const sig=C.uni.map(z=>z.n.p[z.p.id]).join();if(C.sg!==sig){C.sgAt=C.sg==null?-99:FRAME;C.sg=sig}
       const size=FRAME-C.sgAt<10?Math.min(512,full):full,t=ctex(x.key,size,zfmt());x.cur=t.tex;x.size=size;if(t.sig!==sig||t.by!==C.prog){t.sig=sig;t.by=C.prog;paint(C,mode,t.fb,size)}continue}
@@ -5877,6 +6080,28 @@ function prepC(P,full,mode,sub,skip){if(!sub&&!STEP)PASS++;for(const x of P.smp)
     const own=lv&&x.src.bh!=null?loopTex(C,x.src.bh,full,mode):null;prepC(C,cv?CVS:full,mode,1,own);t.pass=tag;t.mode=mode;if(cv&&!C.zones.length){if(t.f===FRAME)continue;t.f=FRAME}
     if(lv&&x.src.bh!=null)shrink(C,x.src.bh,full,lv);
     paint(C,mode,t.fb,size);if(so)sortPic(t.tex,so.fb,size,node(x.src.ps)?.p.dir)}}
+/* Delay for pictures. The last frames lie side by side in one large sheet, which goes around: the newest one takes the place of the oldest. It holds as many seconds as Time needs (PASTS), so a short delay keeps every pixel and a long one gets smaller frames. Up to 2 seconds it keeps 60 frames a second, beyond that 30 */
+let PAST=new Map(),tileP=null;const PASTS=[.25,.5,1,2,5];
+const dropPast=R=>{gl.deleteTexture(R.tex);gl.deleteFramebuffer(R.fb)};
+function pastSheet(full,sec){const rate=sec>2?30:60,n=Math.ceil(sec*rate)+2,m=Math.min(VARY&&VARY.L[0].M.PAST!==PAST?3072:8192,gl.getParameter(gl.MAX_TEXTURE_SIZE)),F=cfmt();let s=Math.min(full,m);while(Math.floor(m/s)*Math.floor(m/2/s)<n)s--;
+  for(gl.getError();;s=s>>1){const c=Math.min(n,Math.floor(m/s)),r=Math.ceil(n/c),tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,c*s,r*s,0,gl.RGBA,F.type,null);texSet(F.lin?gl.LINEAR:gl.NEAREST);
+    const fb=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);const R={tex,fb,c,r,s,n,rate,sec,full,head:0,acc:0};if(!gl.getError()||s<64)return R;/* not enough memory */dropPast(R)}}
+/* draws frame i of a sheet, or a whole picture, into frame j of another */
+function tileTo(R,j,tex,A,i){tileP??=(()=>{const p=linkP('precision highp float;varying vec2 vUV;uniform sampler2D t;uniform vec4 a;uniform float s;void main(){gl_FragColor=texture2D(t,(a.zw+clamp(vUV,s,1.-s))/a.xy);}');return p&&{prog:p,a:gl.getAttribLocation(p,'p'),u:['t','a','s'].map(x=>gl.getUniformLocation(p,x))}})();if(!tileP)return;
+  useP(tileP);gl.bindFramebuffer(gl.FRAMEBUFFER,R.fb);gl.viewport(j%R.c*R.s,Math.floor(j/R.c)*R.s,R.s,R.s);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);gl.uniform1i(tileP.u[0],0);if(A)gl.uniform4f(tileP.u[1],A.c,A.r,i%A.c,Math.floor(i/A.c));else gl.uniform4f(tileP.u[1],1,1,0,0);gl.uniform1f(tileP.u[2],A?.5/A.s:0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
+/* what one sheet holds goes into another, which may have a different size */
+function pastInto(Q,R){for(let j=0;j<Q.n;j++){const i=Math.round(j/Q.rate*R.rate);if(i<R.n)tileTo(Q,(Q.n-j)%Q.n,R.tex,R,(R.head-i+R.n)%R.n)}}
+function pastTime(C,n,full,mode){if(!C.tm.length)return+n.p.time||0;const t=percTarget(16);let m=0;for(const P of C.tm){prepC(P,full,mode,1);paint(P,mode,t.fb,16);gl.readPixels(0,0,16,16,gl.RGBA,gl.UNSIGNED_BYTE,t.buf);for(let i=0;i<256;i++){const v=unpackF(t.buf.subarray(i*4,i*4+4));if(v>m)m=v}}return m}
+function keepPast(x,C,full,mode){let R=PAST.get(x.key);if(R?.f===FRAME){R.ask=Math.max(R.ask,full);x.cur=R.tex;return}
+  const n=node(x.src.dl);if(!n)return;const T=!R||!C.tm.length||FRAME%10===0?Math.max(pastTime(C,n,full,mode),C.tm.length?(R?.T||0)*.97:0):R.T,big=Math.max(full,R?.ask||0),sec=PASTS.find(s=>s>=T-1e-6)||5;
+  /* more room at once, less only when it has been too much for a while */
+  if(R&&(sec<R.sec||big<R.full))R.idle=(R.idle||0)+1;else if(R)R.idle=0;
+  if(!R||sec>R.sec||big>R.full||R.idle>90){const Q=pastSheet(big,sec);if(R){pastInto(Q,R);dropPast(R)}Q.at=R?.at??lastT;R=Q;PAST.set(x.key,R)}
+  R.T=T;R.f=FRAME;R.ask=full;x.cur=R.tex;const el=(lastT-R.at)/1000;R.at=lastT;if(paused&&R.on)return;
+  /* a frame that comes a little early or late still counts as one */
+  R.acc+=R.on?el*R.rate:0;const k=R.acc>.3&&R.acc<1.7?1:Math.max(0,Math.round(R.acc));R.acc-=k;R.on=1;prepC(C,full,mode,1);
+  if(k>4){const t=ctex(x.key,full);paint(C,mode,t.fb,full);for(let i=0,m=Math.min(k,R.n);i<m;i++){R.head=(R.head+1)%R.n;tileTo(R,R.head,t.tex)}return}
+  for(let i=0;i<Math.max(1,k);i++){if(k)R.head=(R.head+1)%R.n;paint(C,mode,R.fb,R.s,R.head%R.c*R.s,Math.floor(R.head/R.c)*R.s,R.s,R.s)}}
 /* Sort. Every pixel gets a number of 32 bits, kept as the four parts of a color: where its stretch begins (10), its value (12) and its own place (10). Sorting a whole row by that number keeps each stretch where it is. It is a bitonic sort, three steps to a pass. A picture larger than 1024 is sorted in blocks of pixels, which keep their detail */
 const SORTP={},SORTG=`precision highp float;varying vec2 vUV;uniform sampler2D t;uniform float n;uniform vec2 a,b,c;uniform vec3 d;/* d.z: how large the picture is. Alpha is read at the middle of one of its pixels */vec2 mid(vec2 p){return(floor(p*d.z)+.5)/d.z;}vec2 turn(vec2 p){p=d.x>.5?p.yx:p;if(d.y>.5){if(d.x>.5)p.y=1.-p.y;else p.x=1.-p.x;}return p;}vec4 at(float i){return i>=n?vec4(2.):texture2D(t,vec2((i+.5)/n,vUV.y));}\n`;
 function sortPic(src,fb,full,dir){const N=Math.min(1024,full),F={type:gl.UNSIGNED_BYTE,lin:false},T=[ctex('rzsortA',N,F),ctex('rzsortB',N,F)],D=[dir==='up'||dir==='down'?1:0,dir==='left'||dir==='down'?1:0];let k=0;
@@ -5911,10 +6136,11 @@ function zfmt(){if(ZF)return ZF;const f=gl.getExtension('OES_texture_float'),fl_
 const freeZ=z=>{z.tex.forEach(t=>gl.deleteTexture(t));z.fb.forEach(f=>gl.deleteFramebuffer(f))};
 function freeC(k){const t=CT.get(k);if(t){gl.deleteTexture(t.tex);gl.deleteFramebuffer(t.fb);CT.delete(k)}}
 function freeUnused(){for(const[k,z]of ZST){const[zid,it]=k.split('_'),S=node(+zid);if(S?.type!=='fstart'||!itemsOf(S).some(i=>i.id===+it)){freeZ(z);ZST.delete(k)}}
+  for(const[k,R]of PAST)if(!CACHE.get(k)){dropPast(R);PAST.delete(k)}
   for(const k of[...CT.keys()])if(!CACHE.get(k.slice(0,k.lastIndexOf('@')).replace(/~.*/,'').replace(/^dn(\d+)_\d+$/,'bh$1')))freeC(k);
   for(const[M,...ty]of[[IMGT,'imgtex'],[CAMT,'camera'],[TXT,'text']])for(const[id,e]of M)if(!ty.includes(node(id)?.type)){gl.deleteTexture(e.tex);M.delete(id)}}
 /* a different patch starts with empty loops and memories; undo keeps them */
-function freshState(){PERC.clear();aiSweep(true);if(gl){PARTS.forEach(freePart);PARTS.clear()}if(gl)for(const[k,z]of ZST){freeZ(z);ZST.delete(k)}}
+function freshState(){PERC.clear();aiSweep(true);if(gl){PARTS.forEach(freePart);PARTS.clear()}if(gl){for(const[k,z]of ZST){freeZ(z);ZST.delete(k)}PAST.forEach(dropPast);PAST.clear()}}
 /* blur copies: half float is twice as fast to read and far finer than the screen; loops keep full precision */
 let CF=null;function cfmt(){if(CF)return CF;const h=gl.getExtension('OES_texture_half_float'),l=gl.getExtension('OES_texture_half_float_linear');gl.getExtension('EXT_color_buffer_half_float');return CF=h&&l&&fmtOk(h.HALF_FLOAT_OES)?{type:h.HALF_FLOAT_OES,lin:true}:zfmt()}
 function zclear(z){z.fb.forEach(f=>{gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT)});gl.bindFramebuffer(gl.FRAMEBUFFER,null);z.frames=0}
@@ -5957,11 +6183,12 @@ function camTex(nid){let e=CAMT.get(nid);if(!e){e={tex:gl.createTexture(),f:-1};
   if(e.f!==FRAME){e.f=FRAME;const C=CAMS.get(nid);if(C?.ok){gl.bindTexture(gl.TEXTURE_2D,e.tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,C.cv);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false)}}
   return e.tex}
 /* where an Oscillator is in its cycle, moved on once per frame by its frequency, so changing the frequency never jumps */
-const PH=new Map();
+let PH=new Map();
 function phaseOf(id,f){const t0=inst.get(id)?.t0||0;let h=PH.get(id);if(!h||h.t0!==t0||ATF<h.at)PH.set(id,h={t0,at:ATF,v:(f*(ATF-t0))%1});else if(h.at!==ATF){h.v=(h.v+f*(ATF-h.at))%1;h.at=ATF}return h.v}
 function setUni(P,mode){gl.uniform1f(P.t,VT);if(P.dt)gl.uniform1f(P.dt,DT/DTDIV);if(P.px)gl.uniform1f(P.px,1/PXS);if(P.at)gl.uniform1f(P.at,ATF);if(P.ms)gl.uniform3f(P.ms,MOUSE.x,MOUSE.y,MOUSE.d);
   for(const x of P.uni){if(x.alive){gl.uniform1f(x.loc,x.alive.every(a=>sampled(...a)!==NIL)?1:0);continue}if(x.samp){const v=sampled(...x.samp);gl.uniform1f(x.loc,x.nil&&v===NIL?x.nil:v);continue}const v=x.n.p[x.p.id];if(x.p.col)gl.uniform3f(x.loc,...hex(v));else gl.uniform1f(x.loc,+v)}
   let u=1;for(const x of P.smp||[]){if(x.kind==='txw'||x.kind==='txh'){gl.activeTexture(gl.TEXTURE0+u);const e=txtTex(x.nid);gl.uniform1f(x.loc,x.kind==='txw'?e.w:e.h);continue}
+    if(x.kind==='dla'||x.kind==='dls'||x.kind==='dlr'){const R=PAST.get(x.key);if(x.kind==='dla')gl.uniform4f(x.loc,R?.c||1,R?.r||1,R?.head||0,R?.n||2);else gl.uniform1f(x.loc,!R?0:x.kind==='dls'?.5/R.s:R.rate);continue}
     if(x.kind==='spech'){gl.uniform1f(x.loc,((SPEC.get(x.nid)?.head||0)+511.5)%512/512);continue}
     if(x.kind==='mdl'||x.kind==='spec'||x.kind==='img'||x.kind==='cache'||x.kind==='cam'||x.kind==='txt'||x.kind==='dots'||x.kind==='mem'){gl.activeTexture(gl.TEXTURE0+u);gl.bindTexture(gl.TEXTURE_2D,x.kind==='mdl'?aiTex(x.nid,x.i):x.kind==='spec'?specTex(x.nid):x.kind==='img'?imgTex(x.nid):x.kind==='cam'?camTex(x.nid):x.kind==='txt'?txtTex(x.nid).tex:x.kind==='mem'?MEM?.get(x.key)?.[MEMC].tex||blackTex():x.kind==='dots'?PARTS.get(node(x.nid)?.pair)?.out?.tex||blackTex():x.cur||null);gl.uniform1i(x.loc,u);u++;continue}const z=ZST.get(x.key);
     if(x.kind==='val'){gl.uniform1f(x.loc,PERC.get(x.nid)?.vals[x.k]??0);continue}
@@ -5996,7 +6223,7 @@ function readsUv(body,by){let here=true,back=[],on=false;for(let L of body){cons
     if(here){L=L.replace(/texture2D\(uZ(\d+_\d+)[SE],uv\)/g,(_,z)=>{by.add(z);return''});if(/\buv\b/.test(L))on=true}if(/\buPx\b/.test(L))on=true;
     if(m){back.push(here);here=false}else if(L.endsWith('@'))here=back.pop()??true}return on}
 /* a loop value that is the same all over the picture (a smoothed number, a counter) needs one pixel, not a screenful */
-const FLAT=new Set();
+let FLAT=new Set();
 function flatZones(){const use=new Map();for(const Z of zprogs){const by=new Set();use.set(Z.key,{on:!readsUv(Z.P.body,by),by})}
   for(let ch=true;ch;){ch=false;for(const u of use.values())if(u.on&&[...u.by].some(z=>!use.get(z)?.on)){u.on=false;ch=true}}
   FLAT.clear();for(const[z,u]of use)if(u.on)FLAT.add(z)}
@@ -6019,13 +6246,13 @@ function findBridges(){const audible=audibles();
 /* ---------- particles ----------
    Each dot is one pixel of two small textures: where it is and how it moves (uSt), and its age, random number and birthplace (uSd). One pass moves them all, one keeps the second texture, one works out color and size, and then they are drawn as points.
    To notice each other they are first drawn, blurry, into a 128 x 128 field of how many are nearby and which way those go, so the cost grows with their number and not with every pair */
-const PARTS=new Map();let CP=null,BLK=null,MEM=null,MEMC=0;
+let PARTS=new Map(),CP=null,BLK=null,MEM=null,MEMC=0;
 const blackTex=()=>{if(BLK)return BLK;BLK=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,BLK);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));return BLK};
-const freeT=t=>{if(t){gl.deleteTexture(t.tex);gl.deleteFramebuffer(t.fb)}},freePart=C=>{[...C.st||[],...C.sd||[],C.look,C.field,C.out,...[...C.mem?.values()||[]].flat()].forEach(freeT);C.mem=null;for(const b of[C.buf,C.net?.v,C.net?.i])if(b)gl.deleteBuffer(b);C.net=null;C.st=C.sd=C.look=C.field=C.out=C.buf=null};
-function dotProgs(){if(CP)return CP;const vs=body=>shd(gl.VERTEX_SHADER,'attribute vec2 p;uniform sampler2D uSt,uLook;uniform float uS,uMin,uFace;varying vec4 vC;varying vec2 vD;void main(){vec4 s=texture2D(uSt,p),l=texture2D(uLook,p);vD=uFace>.5&&length(s.zw)>1e-4?normalize(s.zw):vec2(1.,0.);gl_Position=vec4(s.xy*2.-1.,0.,1.);'+body+'}'),
-    dot=vs('float z=l.a*uS*(uFace>-.5?1.42:1.);gl_PointSize=max(z,uMin);vC=vec4(l.rgb,min(1.,z*z/(uMin*uMin)));if(l.a<=0.)gl_Position=vec4(9.,9.,9.,1.);'),fld=vs('gl_PointSize=14.;vC=vec4(s.zw,1.,1.);'),H='precision highp float;varying vec4 vC;varying vec2 vD;uniform float uLk;uniform sampler2D uPic;void main(){vec2 c=gl_PointCoord-.5;float d=length(c)*2.;if(d>1.)discard;';
-  const mk=(v,b)=>{const g=linkP(H+b+'}',v),o={g};for(const u of['uSt','uLook','uS','uMin','uLk','uFace','uPic'])o[u]=gl.getUniformLocation(g,u);o.p=gl.getAttribLocation(g,'p');return o};
-  return CP={dot:mk(dot,'if(uLk>1.5){vec2 q=vec2(c.x,-c.y)*1.42;q=vec2(dot(q,vD),dot(q,vec2(-vD.y,vD.x)))+.5;if(q!=clamp(q,0.,1.))discard;vec3 t=texture2D(uPic,q).rgb;float a=clamp(max(t.r,max(t.g,t.b)),0.,1.);gl_FragColor=vec4(t*vC.rgb,a)*vC.a;}else{float a=uLk>.5?smoothstep(1.,.8,d):(exp(-d*d*4.)-.018)*.9;gl_FragColor=vec4(vC.rgb*a*vC.a,a*vC.a);}'),fld:mk(fld,'float w=exp(-d*d*3.);gl_FragColor=vec4(vC.rgb*w,w);')}}
+const freeT=t=>{if(t){gl.deleteTexture(t.tex);gl.deleteFramebuffer(t.fb)}},freePart=C=>{[...C.st||[],...C.sd||[],C.look,C.field,C.out,C.cell,...[...C.mem?.values()||[]].flat()].forEach(freeT);C.mem=null;C.cell=null;for(const b of[C.buf,C.back,C.net?.v,C.net?.i])if(b)gl.deleteBuffer(b);C.net=C.back=null;C.st=C.sd=C.look=C.field=C.out=C.buf=null};
+function dotProgs(){if(CP)return CP;const vs=body=>shd(gl.VERTEX_SHADER,'attribute vec2 p;uniform sampler2D uSt,uLook;uniform float uS,uMin,uFace;uniform vec3 uIx;varying vec4 vC;varying vec2 vD;void main(){vec4 s=texture2D(uSt,p),l=texture2D(uLook,p);vD=uFace>.5&&length(s.zw)>1e-4?normalize(s.zw):vec2(1.,0.);gl_Position=vec4(s.xy*2.-1.,0.,1.);'+body+'}'),
+    dot=vs('float z=l.a*uS*(uFace>-.5?1.42:1.);gl_PointSize=max(z,uMin);vC=vec4(l.rgb,min(1.,z*z/(uMin*uMin)));if(l.a<=0.)gl_Position=vec4(9.,9.,9.,1.);'),fld=vs('gl_PointSize=14.;vC=vec4(s.zw,1.,1.);'),cell=vs('float i=floor(p.y*uIx.x)*uIx.x+floor(p.x*uIx.x),j=mod(floor(i/uIx.y),16.);vec2 g=floor((s.xy+.5)/uS)*uIx.z+(uIx.z>1.5?vec2(mod(j,4.),floor(j*.25)):vec2(0.));gl_PointSize=1.;vC=vec4(p,l.a,1.);gl_Position=l.a>0.?vec4((g+.5)/uMin*2.-1.,0.,1.):vec4(9.);'),H='precision highp float;varying vec4 vC;varying vec2 vD;uniform float uLk;uniform sampler2D uPic;void main(){vec2 c=gl_PointCoord-.5;float d=length(c)*2.;if(d>1.)discard;';
+  const mk=(v,b)=>{const g=linkP(H+b+'}',v),o={g};for(const u of['uSt','uLook','uS','uMin','uLk','uFace','uPic','uIx'])o[u]=gl.getUniformLocation(g,u);o.p=gl.getAttribLocation(g,'p');return o};
+  return CP={dot:mk(dot,'if(uLk>1.5){vec2 q=vec2(c.x,-c.y)*1.42;q=vec2(dot(q,vD),dot(q,vec2(-vD.y,vD.x)))+.5;if(q!=clamp(q,0.,1.))discard;vec3 t=texture2D(uPic,q).rgb;float a=clamp(max(t.r,max(t.g,t.b)),0.,1.);gl_FragColor=vec4(t*vC.rgb,a)*vC.a;}else{float a=uLk>.5?smoothstep(1.,.8,d):(exp(-d*d*4.)-.018)*.9;gl_FragColor=vec4(vC.rgb*a*vC.a,a*vC.a);}'),fld:mk(fld,'float w=exp(-d*d*3.);gl_FragColor=vec4(vC.rgb*w,w);'),cell:mk(cell,'gl_FragColor=vC;')}}
 /* dots in a grid drawn as threads, or as one surface with a picture stretched over it */
 let NP=null;
 function netProgs(){if(NP)return NP;const mk=(v,f,at,us)=>{const g=linkP('precision highp float;varying vec4 vC;varying vec3 vT;uniform sampler2D uPic;uniform float uHas;void main(){if(vT.z>.001)discard;'+f+'}',shd(gl.VERTEX_SHADER,'uniform sampler2D uSt,uLook;uniform float uS;uniform vec3 uG;uniform float uR;varying vec4 vC;varying vec3 vT;'+v)),o={g};for(const a of at)o[a]=gl.getAttribLocation(g,a);for(const u of us)o[u]=gl.getUniformLocation(g,u);return o},U=['uSt','uLook','uS','uG','uR','uPic','uHas'];
@@ -6041,21 +6268,29 @@ function drawNet(C,look,cols,rows,count,size){const S=C.S,threads=G.nodes.some(n
   else{gl.bindBuffer(gl.ARRAY_BUFFER,C.net.v);gl.enableVertexAttribArray(Q.ab);gl.vertexAttribPointer(Q.ab,4,gl.FLOAT,false,24,0);gl.enableVertexAttribArray(Q.e);gl.vertexAttribPointer(Q.e,2,gl.FLOAT,false,24,16);gl.drawArrays(gl.TRIANGLES,0,C.net.n);gl.disableVertexAttribArray(Q.ab);gl.disableVertexAttribArray(Q.e)}
   gl.disable(gl.BLEND)}
 function buildParts(){const zs=[];for(const n of G.nodes){const E=n.type==='pstart'&&node(n.pair);if(!E||n.mute||E.mute||!G.links.some(l=>l.from.n===E.id))continue;const C=PARTS.get(n.id)||{};PARTS.set(n.id,C);C.P=['move','seed','look'].map(pass=>build(null,null,null,{part:n.id,pass}));C.M=new Map();for(let L=[...C.P];L.length;){const P=L.shift();for(const x of P?.smp||[])if(x.kind==='mem'&&!C.M.has(x.key)){const Q=build(null,null,null,{part:n.id,pass:'mem',mem:x.key});C.M.set(x.key,Q);L.push(Q)}}C.on=C.P.every(Boolean);
-    for(const P of[...C.P,...C.M.values()])if(P){zs.push(...P.zones,...ensC(P));P.u={};for(const u of['uSt','uSd','uField','uNew','uNorm','uG','uR','uH'])P.u[u]=gl.getUniformLocation(P.prog,u)}C.sees=[...C.P,...C.M.values()].some(P=>P?.body.join('').includes('uField'));C.steps=C.P[0]?.body.join('').includes('tie(')?12:1;
+    for(const P of[...C.P,...C.M.values()])if(P){zs.push(...P.zones,...ensC(P));P.u={};for(const u of['uSt','uSd','uField','uGrid','uGc','uNew','uNorm','uG','uR','uH'])P.u[u]=gl.getUniformLocation(P.prog,u)}C.sees=[...C.P,...C.M.values()].some(P=>P?.body.join('').includes('uField'));C.steps=C.P[0]?.body.join('').match(/tie\(|uGrid/)?12:1;C.near=C.steps>1&&[...C.P,...C.M.values()].some(P=>P?.body.join('').includes('uGrid'));
     const l=(E.p.look==='picture'||E.p.look==='surface')&&G.links.find(l=>l.to.n===E.id&&l.to.s==='pic');C.pic=l?{smp:[{kind:'cache',key:l.from.n+'_'+l.from.s,src:{n:l.from.n,s:l.from.s}}]}:null;if(C.pic)zs.push(...ensC(C.pic))}
   for(const[id,C]of PARTS){const n=node(id),E=n&&node(n.pair);if(n?.type!=='pstart'){freePart(C);PARTS.delete(id)}else if(!E||n.mute||E.mute||!G.links.some(l=>l.from.n===E.id))C.on=false}return zs}
+/* the widest dot. When Size differs from dot to dot, it is looked up twice a second */
+function widest(C,E,S){const v=fixedNum(E,'size');if(isFinite(v))return v;if(C.fresh)C.wideAt=0;if(FRAME-(C.wideAt||-99)>=30&&!C.fresh){C.wideAt=FRAME;const a=new Float32Array(S*S*4);gl.bindFramebuffer(gl.FRAMEBUFFER,C.look.fb);gl.readPixels(0,0,S,S,gl.RGBA,gl.FLOAT,a);let m=0;for(let i=3;i<a.length;i+=4)if(a[i]>m)m=a[i];gl.bindFramebuffer(gl.FRAMEBUFFER,null);if(!gl.getError()&&m>0)C.wide=m}return C.wide||.012}
+/* the place of every dot in the small textures */
+function dotSpots(S){const a=new Float32Array(S*S*2),b=gl.createBuffer();for(let i=0;i<S*S;i++){a[i*2]=(i%S+.5)/S;a[i*2+1]=(Math.floor(i/S)+.5)/S}gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,a,gl.STATIC_DRAW);return b}
 function runParts(size){const F=zfmt(),H=cfmt();if(!F.full)return;
   for(const[id,C]of PARTS){const n=node(id),E=n&&node(n.pair);if(!C.on||!E)continue;const fc=fixedNum(n,'count'),count=Math.max(1,Math.min(50000,Math.round(isFinite(fc)?fc:4000))),S=count<=1024?32:count<=4096?64:count<=16384?128:256,rs=ZRS.get('c'+id)||0,grid=n.p.layout==='grid',num=(k,f)=>{const v=fixedNum(n,k);return isFinite(v)?v:f},cols=grid?Math.max(1,Math.min(250,Math.round(num('cols',40)))):S,rows=Math.max(1,Math.ceil(count/cols)),gap=num('spread',1)/Math.max(1,(cols>1?cols:rows)-1),shape=[grid,cols,count].join();
-    if(C.shape!==shape){C.shape=shape;C.fresh=true}
-    if(!C.st||C.S!==S){freePart(C);C.S=S;C.st=[target(S,F.type),target(S,F.type)];C.sd=[target(S,F.type),target(S,F.type)];C.look=target(S,H.type);C.field=target(128,H.type,true);C.cur=0;C.fresh=true;const a=new Float32Array(S*S*2);for(let i=0;i<S*S;i++){a[i*2]=(i%S+.5)/S;a[i*2+1]=(Math.floor(i/S)+.5)/S}C.buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,C.buf);gl.bufferData(gl.ARRAY_BUFFER,a,gl.STATIC_DRAW)}
+    if(C.shape!==shape){C.shape=shape;if(C.back){gl.deleteBuffer(C.back);C.back=null}C.fresh=true}
+    if(!C.st||C.S!==S){freePart(C);C.S=S;C.st=[target(S,F.type),target(S,F.type)];C.sd=[target(S,F.type),target(S,F.type)];C.look=target(S,H.type);C.field=target(128,H.type,true);C.cur=0;C.fresh=true;C.buf=dotSpots(S)}
     C.mem=C.mem||new Map();for(const[k,L]of C.mem)if(!C.M.has(k)){L.forEach(freeT);C.mem.delete(k)}for(const k of C.M.keys())if(!C.mem.has(k))C.mem.set(k,[target(S,F.type),target(S,F.type)]);MEM=C.mem;MEMC=C.mc=C.mc||0;
     if(C.rs!==rs){C.rs=rs;C.fresh=true}if(!C.out||C.out.size!==size){freeT(C.out);C.out=target(size,H.type,true)}
     const bind=(u,t,loc)=>{gl.activeTexture(gl.TEXTURE0+u);gl.bindTexture(gl.TEXTURE_2D,t);gl.uniform1i(loc,u)},
       pass=(P,to)=>{prepC(P,512,'out');paint(P,'out',to.fb,512,0,0,S,S,()=>{
-        bind(13,C.sd[C.cur].tex,P.u.uSd);bind(14,C.st[C.cur].tex,P.u.uSt);bind(15,C.field.tex,P.u.uField);gl.activeTexture(gl.TEXTURE0);gl.uniform1f(P.u.uNew,C.fresh?1:0);gl.uniform1f(P.u.uNorm,128*128/(count*40));gl.uniform3f(P.u.uG,cols,count,S);gl.uniform1f(P.u.uR,rows);gl.uniform1f(P.u.uH,gap)})},
+        bind(13,C.sd[C.cur].tex,P.u.uSd);bind(14,C.st[C.cur].tex,P.u.uSt);bind(15,C.field.tex,P.u.uField);if(P.u.uGrid&&C.cell){bind(12,C.cell.tex,P.u.uGrid);gl.uniform3f(P.u.uGc,cs,cn,wide)}gl.activeTexture(gl.TEXTURE0);gl.uniform1f(P.u.uNew,C.fresh?1:0);gl.uniform1f(P.u.uNorm,128*128/(count*40));gl.uniform3f(P.u.uG,cols,count,S);gl.uniform1f(P.u.uR,rows);gl.uniform1f(P.u.uH,gap)})},
       dots=(Q,to,lk,face)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,to.fb);gl.viewport(0,0,to.size,to.size);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(Q.g);bind(2,lk===2?C.pic.smp[0].cur:blackTex(),Q.uPic);bind(1,C.look.tex,Q.uLook);bind(0,C.st[C.cur].tex,Q.uSt);gl.uniform1f(Q.uS,to.size);gl.uniform1f(Q.uMin,1.5);gl.uniform1f(Q.uLk,lk);gl.uniform1f(Q.uFace,face);
-        gl.bindBuffer(gl.ARRAY_BUFFER,C.buf);gl.enableVertexAttribArray(Q.p);gl.vertexAttribPointer(Q.p,2,gl.FLOAT,false,0,0);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,lk?gl.ONE_MINUS_SRC_ALPHA:gl.ONE);gl.drawArrays(gl.POINTS,0,count);gl.disable(gl.BLEND)},Q=dotProgs();
-    const reborn=isDriven(id,'life')||n.p.life>0||isDriven(E.id,'die')||E.p.die>.5;if(!paused||C.fresh){if(C.sees&&!C.fresh)dots(Q.fld,C.field,0,-1);DTDIV=C.steps;for(let i=0;i<C.steps;i++){pass(C.P[0],C.st[1-C.cur]);pass(C.P[1],C.sd[1-C.cur]);/* memories move on once per frame; only when dots can be reborn they must follow every small step */
+        gl.bindBuffer(gl.ARRAY_BUFFER,C.buf);gl.enableVertexAttribArray(Q.p);gl.vertexAttribPointer(Q.p,2,gl.FLOAT,false,0,0);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,lk?gl.ONE_MINUS_SRC_ALPHA:gl.ONE);gl.drawArrays(gl.POINTS,0,count);gl.disable(gl.BLEND)},Q=dotProgs(),
+      /* the table of which dot is where. With one Size a square holds one dot, and the order turns around every step so each gets seen. With several sizes the squares are wider and hold sixteen; which of them a dot takes changes every step */
+      mixed=C.near&&!isFinite(fixedNum(E,'size')),wide=C.near?Math.max(.003,Math.min(.5,widest(C,E,S))):0,cs=wide*(mixed?1:.7),cn=C.near?Math.ceil(2/cs)*(mixed?4:1):0,
+      cells=i=>{if(C.cell?.size!==cn){freeT(C.cell);C.cell=target(cn,F.type)}if(!C.back){const a=new Float32Array(S*S*2);for(let j=0;j<count;j++){const q=count-1-j;a[j*2]=(q%S+.5)/S;a[j*2+1]=(Math.floor(q/S)+.5)/S}C.back=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,C.back);gl.bufferData(gl.ARRAY_BUFFER,a,gl.STATIC_DRAW)}
+        gl.bindFramebuffer(gl.FRAMEBUFFER,C.cell.fb);gl.viewport(0,0,cn,cn);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(Q.cell.g);bind(1,C.look.tex,Q.cell.uLook);bind(0,C.st[C.cur].tex,Q.cell.uSt);gl.uniform1f(Q.cell.uS,cs);gl.uniform1f(Q.cell.uMin,cn);gl.uniform3f(Q.cell.uIx,S,16**(i%4),mixed?4:1);gl.bindBuffer(gl.ARRAY_BUFFER,i%2?C.back:C.buf);gl.enableVertexAttribArray(Q.cell.p);gl.vertexAttribPointer(Q.cell.p,2,gl.FLOAT,false,0,0);gl.drawArrays(gl.POINTS,0,count)};
+    const reborn=isDriven(id,'life')||n.p.life>0||isDriven(E.id,'die')||E.p.die>.5;if(!paused||C.fresh){if(C.sees&&!C.fresh)dots(Q.fld,C.field,0,-1);DTDIV=C.steps;for(let i=0;i<C.steps;i++){if(C.near)cells(i);pass(C.P[0],C.st[1-C.cur]);pass(C.P[1],C.sd[1-C.cur]);/* memories move on once per frame; only when dots can be reborn they must follow every small step */
       if(C.M.size&&(!i||reborn)){DTDIV=reborn?C.steps:1;for(const[k,P]of C.M)if(P)pass(P,C.mem.get(k)[1-C.mc]);DTDIV=C.steps;C.mc=MEMC=1-C.mc}C.cur=1-C.cur;C.fresh=false}DTDIV=1}
     pass(C.P[2],C.look);if(C.pic)prepC(C.pic,E.p.look==='surface'?1024:256,'out');if(grid&&(E.p.look==='lines'||E.p.look==='surface')){drawNet(C,E.p.look,cols,rows,count,size);continue}const lk=C.pic&&E.p.look==='picture'?2:E.p.look==='solid'?1:0;dots(Q.dot,C.out,lk,lk===2?(E.p.face==='forward'?1:0):-1)}
   gl.bindFramebuffer(gl.FRAMEBUFFER,null)}
@@ -6064,34 +6299,139 @@ function runBridges(){const L=bridges.flatMap(B=>[inst.get(B.n),...CPS.get(B.n)|
   L.forEach(({B,I},i)=>{REP=I.rep;prepC(B,64,'out');paint(B,'out',T.fb,64,i%64,i>>6,1,1)});REP=null;
   gl.bindFramebuffer(gl.FRAMEBUFFER,T.fb);gl.readPixels(0,0,64,Math.ceil(L.length/64),gl.RGBA,gl.UNSIGNED_BYTE,T.buf);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   L.forEach(({B,I},i)=>I.outs[B.s].offset.setTargetAtTime(unpackF(T.buf.subarray(i*4,i*4+4)),now(),0.015))}
-function renderImages(){if(!gl||GLOST)return;const outs=G.nodes.filter(n=>n.type==='imgout');
-  if(imgDirty){imgDirty=false;PGEN++;PASSES.clear();progs.clear();samps.forEach(S=>{try{S.an.disconnect()}catch(e){}});samps.clear();
-    bridges=findBridges();
+function drawOut(P,size){if(!P.grid){prepC(P,size,'out');paint(P,'out',null,size);return}
+    /* several pictures share the square, in rows from the top left. Places that are not in use are left out */
+    const L=P.grid.filter(p=>p.reads.every(a=>sampled(...a)!==NIL)),n=Math.ceil(Math.sqrt(L.length)),c=Math.floor(size/n),g=L.length>1?Math.max(1,Math.round(size/256)):0,top=size-Math.floor((size-Math.ceil(L.length/n)*c)/2);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,size,size);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);L.forEach((p,i)=>{prepC(p,c,'out');paint(p,'out',null,c,i%n*c+g,top-(Math.floor(i/n)+1)*c+g,c-2*g,c-2*g)})}
+/* makes the shaders of these Image Outputs, and with all of everything else that looks at pictures */
+function buildPics(outs,all){
+  PGEN++;PASSES.clear();progs.clear();if(all){samps.forEach(S=>{try{S.an.disconnect()}catch(e){}});samps.clear();bridges=findBridges()}
     CACHE.clear();
     for(const o of outs){const l=linkTo(o.id,'color'),W=l&&!o.mute?pw(l):0;if(!W){const P=build(o);if(P)progs.set(o.id,P);continue}
       const L=Array.from({length:W},(_,k)=>{const P=build(null,null,null,{n:l.from.n,s:l.from.s,ln:k+1});if(P)P.reads=readsOf(l,k+1);return P}).filter(Boolean);if(L.length)progs.set(o.id,{...L[0],grid:L})}
-    const PL=[...progs.values()].flatMap(P=>P.grid||[P]),cz=[...PL,...bridges].flatMap(ensC),pz=[...buildPerc(),...buildParts(),...buildVoices()];
-    buildZones([...PL.flatMap(P=>P.zones),...bridges.flatMap(B=>B.zones),...cz,...pz]);freeUnused();sweepProgs()}
+    const PL=[...progs.values()].flatMap(P=>P.grid||[P]),B=all?bridges:[],cz=[...PL,...B].flatMap(ensC),pz=[...all?buildPerc():[],...buildParts(),...all?buildVoices():[]];
+    buildZones([...PL.flatMap(P=>P.zones),...B.flatMap(B=>B.zones),...cz,...pz]);freeUnused();sweepProgs()}
+function renderImages(){if(!gl||GLOST)return;const outs=G.nodes.filter(n=>n.type==='imgout');
+  if(imgDirty){imgDirty=false;buildPics(outs,true)}
   FRAME++;/* copies at sizes no longer drawn */for(const[k,t]of CT)if(FRAME-t.used>3)freeC(k);CAMS.forEach(C=>{C.ok=camFrame(C)});const tn=performance.now();DT=Math.min(0.1,Math.max(0.001,(tn-lastT)/1000));lastT=tn;ATF=AT();if(!paused)VT+=DT;
   const bdc=$('#bd'),bgOn=ed.classList.contains('hasbg'),bw=ed.clientWidth,bh=ed.clientHeight;
   const BS=bgOn?Math.min(2048,Math.round(Math.max(bw,bh)*(devicePixelRatio||1))):512,sz=cv=>Math.max(512,Math.min(2048,cv?.width||0)),need=Math.max(BS,VOICES.length?1024:0,...outs.map(o=>sz(inst.get(o.id)?.cv)));
-  specFill();if(PARTS.size)runParts(need);
-  if(zprogs.length&&(!paused||zprogs.some(Z=>{const z=ZST.get(Z.key);return z&&z.rs!==(ZRS.get(Z.zid)||0)})))runZones(need);
-  if(!paused)runPerc();
-  if(!paused)runVoices();runBridges();
-  if(glc.width!==need){glc.width=glc.height=need}
+  const step=size=>{if(PARTS.size)runParts(size);if(zprogs.length&&(!paused||zprogs.some(Z=>{const z=ZST.get(Z.key);return z?z.rs!==(ZRS.get(Z.zid)||0):VARY})))runZones(size)},feel=()=>{if(!paused){runPerc();runVoices()}runBridges()};
+  specFill();if(glc.width!==need){glc.width=glc.height=need}if(VARY)return varyDraw(need,step,feel);step(need);feel();
   if(bgOn&&(bdc.width!==bw||bdc.height!==bh)){bdc.width=bw;bdc.height=bh}
-  const draw=(P,size)=>{if(!P.grid){prepC(P,size,'out');paint(P,'out',null,size);return}
-    /* several pictures share the square, in rows from the top left. Places that are not in use are left out */
-    const L=P.grid.filter(p=>p.reads.every(a=>sampled(...a)!==NIL)),n=Math.ceil(Math.sqrt(L.length)),c=Math.floor(size/n),g=L.length>1?Math.max(1,Math.round(size/256)):0,top=size-Math.floor((size-Math.ceil(L.length/n)*c)/2);
-    gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,size,size);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);L.forEach((p,i)=>{prepC(p,c,'out');paint(p,'out',null,c,i%n*c+g,top-(Math.floor(i/n)+1)*c+g,c-2*g,c-2*g)})};
+
   const er=ed.getBoundingClientRect();
   for(const o of outs){const P=progs.get(o.id),cv=inst.get(o.id)?.cv;if(!P)continue;
     const el=els.get(o.id),r=el&&vis(o)&&!el.classList.contains('col')?el.getBoundingClientRect():null,seen=cv&&r&&r.right>er.left&&r.left<er.right&&r.bottom>er.top&&r.top<er.bottom;
-    if(bgOn&&o.id===G.bg){draw(P,BS);const side=Math.max(bw,bh);bdc.getContext('2d').drawImage(glc,0,glc.height-BS,BS,BS,(bw-side)/2,(bh-side)/2,side,side);
+    if(bgOn&&o.id===G.bg){drawOut(P,BS);const side=Math.max(bw,bh);bdc.getContext('2d').drawImage(glc,0,glc.height-BS,BS,BS,(bw-side)/2,(bh-side)/2,side,side);
       if(seen)cv.getContext('2d').drawImage(glc,0,glc.height-BS,BS,BS,0,0,cv.width,cv.height);continue}
     if(!seen)continue;
-    const Z=sz(cv);draw(P,Z);cv.getContext('2d').drawImage(glc,0,glc.height-Z,Z,Z,0,0,cv.width,cv.height)}}
+    const Z=sz(cv);drawOut(P,Z);cv.getContext('2d').drawImage(glc,0,glc.height-Z,Z,Z,0,0,cv.width,cv.height)}}
+/* ---------- trying nodes on a wire ----------
+   Variations with a wire selected: the same nine tiles, and each one has another node on that wire. For a picture, every tile is built once: its node is put on the wire, the shaders are made and kept (B), and the node is taken off again before anything is shown. For a sound, the node is on the wire for as long as its tile is heard. TRY: [name, menu entry, settings, inputs that get the wire as well, colors of a ramp] */
+const TRYC=(op,b)=>['Math: '+capw(op),'Math',{type:'color',op,b,fac:facDef(op)}],TRYN=(op,b)=>['Math: '+capw(op)+(b==null?'':' '+b),'Math',{op,b:b??.5}],
+  TRY={col:[['Blur','Blur',{size:.05,sizey:.05}],['Blur: across','Blur',{size:.12,sizey:0}],['Sharpen','Sharpen',{amount:3,size:.01}],['Sort: Right','Sort',{dir:'right'}],['Sort: Up','Sort',{dir:'up'}],['Pixel Sort','Pixel Sort',{}],['Pixel Sort: Up','Pixel Sort',{i1:'up'}],['Emboss','Emboss',{}],['Tile','Tile',{}],['Tile: across','Tile',{i2:6,i3:1}],['Mirror','Mirror',{}],['Mirror: both ways','Mirror',{i2:1,i3:1}],['Kaleidoscope','Kaleidoscope',{}],['Kaleidoscope: 12','Kaleidoscope',{i2:12,i3:15}],['Transform: closer','Transform',{i5:3,i7:3}],['Transform: turned','Transform',{i4:45}],['Transform: stretched','Transform',{i5:6}],
+      ['Warp: Uphill','Warp',{i5:'Uphill',i3:.4},['i2']],['Warp: Around','Warp',{i5:'Around',i3:.4},['i2']],['Warp: By color','Warp',{i3:.3},['i2']],['Hue','Hue / Saturation / Value',{i1:.75}],['Hue: opposite','Hue / Saturation / Value',{i1:0}],['No color','Hue / Saturation / Value',{i2:0}],['More color','Hue / Saturation / Value',{i2:2}],['Color Ramp: Magma','Color Ramp',{},0,'Magma'],['Color Ramp: Rainbow','Color Ramp',{},0,'Rainbow'],['Color Ramp: Viridis','Color Ramp',{},0,'Viridis'],['Color Ramp: Cold to hot','Color Ramp',{},0,'Cold to hot'],['Color Match','Color Match',{i3:.6}],
+      TRYC('difference','#ffffff'),TRYC('difference','#3060ff'),TRYC('multiply','#ff8040'),TRYC('color dodge','#808080'),TRYC('color burn','#808080'),TRYC('overlay','#ff2080')],
+    flt:[TRYN('multiply',2),TRYN('multiply',4),TRYN('multiply',.5),TRYN('multiply',-1),TRYN('add',.5),TRYN('subtract',.5),TRYN('power',2),TRYN('power',.5),TRYN('modulo',.5),TRYN('greater than',.5),TRYN('minimum',.5),TRYN('maximum',.5),TRYN('sine'),TRYN('fraction'),TRYN('absolute'),['Map Range: turned around','Map Range',{i4:1,i5:0}]],
+    num:[TRYN('multiply',.5),TRYN('multiply',.75),TRYN('multiply',1.25),TRYN('multiply',1.5),TRYN('multiply',2),TRYN('multiply',3),TRYN('multiply',4),['Smooth','Smooth',{}],['Smooth: slow','Smooth',{i2:1}],['Delay','Delay',{time:.25}]],
+    sig:[['Filter: Lowpass','Filter',{type:'lowpass',cutoff:700,q:2}],['Filter: Highpass','Filter',{type:'highpass',cutoff:1200}],['Filter: Bandpass','Filter',{type:'bandpass',cutoff:900,q:4}],['Filter: Notch','Filter',{type:'notch',cutoff:900,q:1}],['Echo','Echo',{i3:.6,i4:.5}],['Echo: short','Echo',{i2:.03,i3:.8,i4:.5}],['Echo: long','Echo',{i2:.6,i3:.6,i4:.5}],['Reverb','Reverb',{mix:.5}],['Reverb: huge','Reverb',{size:7,mix:.7}],['Chorus','Chorus',{}],['Chorus: deep','Chorus',{i2:3,i3:.008,i4:.6}],['Distortion: Soft clip','Distortion',{i3:8,i5:.5}],['Distortion: Wavefold','Distortion',{i2:'Wavefold',i3:6,i5:.4}],['Distortion: Tube','Distortion',{i2:'Tube',i3:10,i5:.5}],['Compressor','Compressor',{}]],
+    vec:[['Follow','Follow',{}],['Follow: swirl','Follow',{swirl:1.5}],['Follow: away','Follow',{speed:-.6}],['Crowd','Crowd',{}],['Crowd: together','Crowd',{avoid:-1,copy:1}],['Wander','Wander',{}],['Wander: wild','Wander',{str:2.5,scale:12}],['Push: down','Push',{y:-1}],['Push: up','Push',{y:.8}],['Push: sideways','Push',{x:1,y:0}],['Collide','Collide',{with:'dots'}]]};
+const builtNow=()=>({progs,CACHE,PASSES,FLAT,zprogs}),useBuilt=B=>{({progs,CACHE,PASSES,FLAT,zprogs}=B)};
+/* puts one of them on the wire. Gives its id, or null when it doesn't fit there */
+function tryPut(c,l){const[,en,p,also,ramp]=c,e=ENTRIES.find(e=>e.l===en),A=node(l.from.n),B=node(l.to.n),x=A.x+els.get(A.id).offsetWidth+ROOM,y=(A.y+B.y)/2;let n;
+  if(e.tpl){const g=tplOf(e.tpl),t=g.nodes.find(n=>n.g==null&&n.type==='group');t.p={...t.p,...p};n=node(pasteGraph(g,x,y)[0])}else n=addNode(e.t,{...e.p,...p},x,y);
+  if(ramp){n.stops=rampSet(ramp);rebuildNode(n);rerender(n)}
+  const q=insertPlan(n.id,l);if(!q)return null;rmLink(l);const ok=addTyped(l.from,{n:n.id,s:q.i});for(const s of also||[])addTyped(l.from,{n:n.id,s});return ok&&addTyped({n:n.id,s:q.o},l.to)?n.id:null}
+/* takes it off again: the nodes and wires are the very same as before */
+function tryOff(){const K=VARY.keep,had=new Set(K.nodes);for(const l of[...G.links])if(!K.links.includes(l))rmLink(l);for(const n of[...G.nodes])if(!had.has(n)){const I=inst.get(n.id);if(I)killInst(I);inst.delete(n.id);els.get(n.id)?.remove();els.delete(n.id);SEL.delete(n.id)}
+  const back=K.links.filter(l=>!G.links.includes(l));G.nodes=[...K.nodes];G.links=[...K.links];back.forEach(l=>wire(l,true));G.nid=K.nid;G.lid=K.lid;
+  /* a Math after the wire can have turned to colors */for(const n of G.nodes)if(JSON.stringify(n.p)!==K.p.get(n)){n.p=JSON.parse(K.p.get(n));rebuildNode(n)}refresh()}
+function tryBuild(v){const V=VARY,was=builtNow(),live=memsNow(),dirty=imgDirty;let ok=false;try{if(tryPut(v.c,V.wire)!=null){refresh();useBuilt({progs:new Map(),CACHE:new Map(),PASSES:new Map(),FLAT:new Set(),zprogs:[]});useMems(v.M);buildPics([node(V.out)],false);ok=progs.has(V.out);
+    if(ok)v.B={...builtNow(),nodes:G.nodes,links:G.links,I:new Map(G.nodes.filter(n=>!V.keep.nodes.includes(n)).map(n=>[n.id,inst.get(n.id)]))}}}finally{useBuilt(was);useMems(live);tryOff();imgDirty=dirty}return ok}
+function tryNext(){const V=VARY;if(!V.pile.length){V.pile=[...V.all];for(let i=V.pile.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[V.pile[i],V.pile[j]]=[V.pile[j],V.pile[i]]}}
+  /* not twice the same node on the screen, unless there is nothing else */const on=new Set(V.L.map(v=>v.c?.[1])),names=new Set(V.L.map(v=>v.c?.[0])),i=[V.pile.findIndex(c=>!on.has(c[1])),V.pile.findIndex(c=>!names.has(c[0]))].find(i=>i>=0);return i==null?null:V.pile.splice(i,1)[0]}
+function trySet(j,c){const V=VARY,cell=V.cells[j],old=V.L[j];if(old)dropMems(old.M);V.L[j]=c?{c,M:newMems(),vals:[],at:0,n:0}:{off:1,M:newMems(),vals:[]};cell.classList.toggle('off',!c);cell.classList.toggle('wait',!V.snd);cell.lastChild.textContent=c?c[0]:'';cell.setAttribute('aria-label',c?c[0]:'');const x=cell.firstChild;x.getContext('2d').clearRect(0,0,x.width,x.height)}
+function tryFill(){const V=VARY;varyHear(0);for(let j=1;j<9;j++){if(V.L[j])dropMems(V.L[j].M);V.L[j]=undefined}V.L=V.L.map(v=>v||{M:newMems(),vals:[],off:1});V.tries=0;V.lv=Math.max(0,V.lv-1);V.slow=0;for(let j=1;j<9;j++)trySet(j,tryNext())}
+/* after a few frames: a picture that shows nothing, or no difference, makes way for another node */
+function tryJudge(j){const V=VARY,v=V.L[j],look=c=>{const g=V.tiny.getContext('2d',{willReadFrequently:true});g.drawImage(c,0,0,32,32);return g.getImageData(0,0,32,32).data},a=look(V.cells[0].firstChild).slice(),b=look(V.cells[j].firstChild);let d=0,flat=0,was=0;for(let i=0;i<a.length;i++){d+=Math.abs(a[i]-b[i]);flat=Math.max(flat,Math.abs(b[i]-b[i%4]));was=Math.max(was,Math.abs(a[i]-a[i%4]))}
+  if((d/3072<.8||flat<6&&was>=6)&&V.tries<24){V.tries++;const c=tryNext();if(c)return trySet(j,c)}V.cells[j].classList.remove('wait')}
+function tryOpen(l){const S=srcOf(l.to.n,l.to.s)||l,k=sdesc(l.from.n,l.from.s,'o').k,snd0=isSound(S.from.n,S.from.s),pics=G.nodes.filter(n=>n.type==='imgout'&&progs.has(n.id)&&(n.id===l.to.n||reaches(l.to.n,null,'imgout'))),o=pics.find(n=>n.id===l.to.n)||pics.find(n=>n.id===G.bg)||pics.find(vis)||pics[0],snd=snd0||!o&&(l.to.n!=null&&(node(l.to.n).type==='output'||reaches(l.to.n,null,'output'))),
+    all=k==='vec'?TRY.vec:snd0?TRY.sig:k==='col'?TRY.col:snd?TRY.num:picNum(S)?[...TRY.flt,...TRY.col]:TRY.flt;
+  if(k==='menu'||k==='trig'||!snd&&!o)return toast('Nothing to see or hear after this wire yet');
+  const was={vals:[],M:memsNow(),at:0};varyShell({T:[],was,out:snd?null:o.id,snd,wire:l,all,pile:[],tiny:Object.assign(document.createElement('canvas'),{width:32,height:32}),keep:{nodes:G.nodes,links:G.links,nid:G.nid,lid:G.lid}});VARY.keep.nodes=[...G.nodes];VARY.keep.links=[...G.links];VARY.keep.p=new Map(G.nodes.map(n=>[n,JSON.stringify(n.p)]));tryFill()}
+function tryPick(j){const V=VARY,v=V.L[j],l=V.wire;if(!j)return tryFill();if(!v?.c)return;varyClose(false);pushUndo();const id=tryPut(v.c,l);if(id==null)return undo();refresh();makeRoom([id],l.from.n,l.to.n);bridgeKinds(id);selL=null;SEL.clear();SEL.add(id);paintSel();drawWires();commit()}
+/* a sound: the node of the tile that is heard sits on the wire */
+function tryHear(j){const V=VARY;if(!V.snd||V.on===j)return;if(V.on)tryOff();V.on=0;if(j&&V.L[j].c){if(tryPut(V.L[j].c,V.wire)==null)tryOff();else{refresh();V.on=j}}}
+/* ---------- Variations ----------
+   Nine versions of the patch at once: the patch as it is in the middle, and eight with some of their numbers and colors moved. All nine share the same nodes and shaders. For each one its values are put in, its picture is drawn, and its own memories (loops, particles, delays, copies) are used. L: the versions, the middle one first. T: the settings that may change. hear: the version whose values the sound uses */
+let VARY=null;
+const memsNow=()=>({ZST,PAST,PARTS,PH,CT}),useMems=M=>{({ZST,PAST,PARTS,PH,CT}=M)},newMems=()=>({ZST:new Map(),PAST:new Map(),PARTS:new Map(),PH:new Map(),CT:new Map()});
+function dropMems(M){const was=memsNow();useMems(M);if(gl&&!GLOST){ZST.forEach(freeZ);PAST.forEach(dropPast);PARTS.forEach(freePart);for(const k of[...CT.keys()])freeC(k)}useMems(was)}
+/* a new version goes on from what the one in the middle has drawn, so a loop that grew from the mouse isn't empty */
+function memsFrom(A,size){for(const[k,a]of A.ZST){const z=zstate(k,FLAT.has(k)?1:Math.min(size,a.size));for(let i=0;i<2;i++)copyTo(z.fb[i],z.size,a.tex[i]);z.cur=a.cur;z.frames=a.frames;z.rs=a.rs;z.ran=a.ran}
+  for(const[k,a]of A.PAST){const R=pastSheet(Math.min(size,a.s),a.sec);pastInto(R,a);PAST.set(k,Object.assign(R,{at:a.at,on:a.on,T:a.T,ask:size}))}
+  for(const[k,a]of A.PH)PH.set(k,{...a});
+  for(const[id,a]of A.PARTS){const D=PARTS.get(id)||{};PARTS.set(id,D);if(!a.st||a.fresh)continue;const F=zfmt(),twin=(L,s=a.S)=>L.map(t=>{const u=target(s,F.type);copyTo(u.fb,s,t.tex);return u});D.S=a.S;D.shape=a.shape;D.rs=a.rs;D.cur=a.cur;D.mc=a.mc;D.wide=a.wide;D.fresh=false;D.st=twin(a.st);D.sd=twin(a.sd);D.look=target(a.S,cfmt().type);copyTo(D.look.fb,a.S,a.look.tex);D.field=target(128,cfmt().type,true);copyTo(D.field.fb,128,a.field.tex);
+    D.mem=new Map([...a.mem||[]].map(([k,L])=>[k,twin(L)]));D.buf=dotSpots(a.S)}
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null)}
+/* the settings that reach this picture as plain numbers or colors, or that the sound comes from. Menus, wires, text, files and how loud the speakers are stay */
+function varySlots(out){const T=[],by=new Map(),mine=n=>{if(!SEL.size)return true;for(let m=n;m;m=node(m.g))if(SEL.has(m.id))return true;return false},
+    add=(n,p,k)=>{if(!n||!p||p.sel||n.type==='output'||!mine(n))return;const id=n.id+'.'+p.id,t=by.get(id);if(t){t[k]=1;return}const v=n.p[p.id];if(p.col?!/^#/.test(v):!isFinite(v))return;const o={n,p,get:()=>n.p[p.id],set:v=>{n.p[p.id]=v},[k]:1};by.set(id,o);T.push(o)},
+    ramp=(id,i)=>{const n=node(id),s=n?.stops?.[i],k=id+'.stop'+i;if(!s||by.has(k)||!mine(n))return;const o={n,ramp:1,p:{id:'stop'+i,label:'Color '+(i+1),col:true},get:()=>n.stops[i].c,set:v=>{n.stops[i].c=v},pic:1};by.set(k,o);T.push(o)};
+  const seen=new Set(),q=[...out?.grid||[out]];while(q.length){const P=q.pop();if(!P||seen.has(P))continue;seen.add(P);for(const x of P.uni||[])if(x.p&&!x.samp&&!x.alive)add(x.n,x.p,'pic');
+    for(const x of P.smp||[]){if(x.kind==='cache')q.push(CACHE.get(x.key));else if(x.kind==='stop')(node(x.nid)?.stops||[]).forEach((_,i)=>ramp(x.nid,i));else if(x.kind==='phase'&&!x.src.samp)add(x.src.n,x.src.p,'pic');else if(x.kind==='dots'){const C=PARTS.get(node(x.nid)?.pair);if(C)q.push(...C.P,...C.M.values(),C.pic)}}
+    for(const z of P.zones||[])for(const Z of zprogs)if(Z.zid===z)q.push(Z.P);q.push(...P.tm||[],...P.first||[],...P.next||[],...(P.more||[]).flat())}
+  for(const n of G.nodes)if(DEFS[n.type].build&&!n.mute&&reaches(n.id,null,'output'))for(const p of paramsOf(n))if(!p.sel&&!p.col&&!p.int&&!isDriven(n.id,p.id)&&shown(n,p))add(n,p,'snd');
+  return T}
+/* moves a value by g (about -2 to 2) times s. A small number moves a little and a large one more, so each stays in the range it was used in */
+function nudge(p,v,g,s){if(!s)return v;if(p.col){const[r,b,c]=hex(v),mx=Math.max(r,b,c),mn=Math.min(r,b,c),d=mx-mn,l=(mx+mn)/2,sat=d?d/(1-Math.abs(2*l-1)||1):0;let h=d?(mx===r?((b-c)/d+6)%6:mx===b?(c-r)/d+2:(r-b)/d+4)/6:Math.abs(g*7.3)%1;h=(h+g*s*.35+1)%1;const S=clamp(sat+(sat<.05?.5:.2)*Math.abs(g)*s*(sat>.7?-1:1),0,1),L=clamp(l+(l>.5?-1:1)*Math.abs(g)*s*.12,0,1),
+      a=S*Math.min(L,1-L),f=k=>{const j=(k+h*12)%12;return Math.round(255*(L-a*Math.max(-1,Math.min(j-3,9-j,1)))).toString(16).padStart(2,'0')};return'#'+f(0)+f(8)+f(4)}
+  v=+v;const inside=v>=p.min&&v<=p.max;let w;if(!inside||p.sym||p.max-p.min>1e3&&!p.log&&!(p.curve>1))w=v*(1+.8*g*s)+(v?0:g*s*.12);else{const t=toT(p,v),z=p.log?0:toT(p,clamp(0,p.min,p.max));w=toV(p,t+g*s*(.05+.6*Math.min(p.log?.3:Math.abs(t-z),.4)))}
+  if(inside)w=clamp(w,p.min,p.max);if(p.int){w=Math.round(w);if(w===Math.round(v))w=clamp(v+Math.sign(g),p.min,p.max)}return w}
+const gauss=()=>{const r=Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(2*Math.PI*Math.random());return clamp(Math.abs(r)<.35?Math.sign(r||1)*.35:r,-2,2)};
+function varyNew(){const V=VARY,k=new Map();for(const w of['pic','snd']){const I=V.T.map((t,i)=>t[w]?i:-1).filter(i=>i>=0);for(let i=I.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[I[i],I[j]]=[I[j],I[i]]}I.slice(0,clamp(Math.ceil(I.length*.35),2,10)).forEach(i=>k.set(i,gauss()))}return{g:k,vals:null,M:newMems(),at:0}}
+function varyMix(){const V=VARY,m=V.L[0].vals;for(const v of V.L.slice(1))v.vals=m.map((x,i)=>v.g.has(i)?nudge(V.T[i].p,x,v.g.get(i),V.s):x);V.L.forEach((v,j)=>{const c=V.cells[j];c.title=j?V.T.map((t,i)=>v.vals[i]===m[i]?'':ttl(t.n)+' '+t.p.label+' '+(t.p.col?v.vals[i]:fmt(v.vals[i],t.p.u))).filter(Boolean).join('\n'):''});varyHear(V.hear)}
+const varyPut=v=>VARY.T.forEach((t,i)=>t.set(v.vals[i]));
+function varyHear(j){const V=VARY,v=V.L[j];V.hear=V.wire&&!V.snd?0:j;V.cells.forEach((c,i)=>c.classList.toggle('on',i===j));if(V.wire)return tryHear(j);varyPut(v);varySnd(v.vals)}
+/* puts values in as if their sliders were dragged there */
+const varySnd=vals=>VARY.T.forEach((t,i)=>{const I=t.snd&&inst.get(t.n.id);if(I)setP(t.n,I,t.p,vals[i])});
+function varyFill(){const V=VARY;for(const v of V.L.slice(1))dropMems(v.M);V.L.length=1;for(let i=0;i<8;i++)V.L.push(varyNew());V.cells.forEach(c=>{const x=c.firstChild;x.getContext('2d').clearRect(0,0,x.width,x.height)});V.lv=Math.max(0,V.lv-1);V.slow=0;varyMix()}
+/* the memories of a version that is left behind go, except the ones the patch came with */
+const varyLeave=v=>{if(v.M!==VARY.was.M)dropMems(v.M)};
+function varyPick(j){const V=VARY,v=V.L[j];if(V.wire)return tryPick(j);if(j){V.back.push(V.L[0].vals);varyLeave(V.L[0]);V.L[0]=v;V.L[j]={M:newMems()};useMems(v.M);v.M.PAST.forEach(R=>{R.full=0})}V.hear=0;V.hold=true;varyFill();V.cells[0].animate?.([{transform:'scale(.92)'},{transform:'none'}],{duration:160,easing:'ease-out'})}
+function varyBack(){const V=VARY;if(!V.back.length)return;const vals=V.back.pop();varyLeave(V.L[0]);V.L[0]=V.back.length?{vals,M:newMems()}:V.was;useMems(V.L[0].M);V.hear=0;varyFill()}
+function varyOpen(){if(VARY)return;if(LOOK)closeLook();if(imgDirty)renderImages();const w=selL!=null&&G.links.find(l=>l.id===selL);if(w)return tryOpen(w);const outs=G.nodes.filter(n=>n.type==='imgout'&&progs.has(n.id)),o=outs.find(n=>n.id===G.bg)||outs.find(n=>SEL.has(n.id))||outs.find(vis)||outs[0],T=varySlots(progs.get(o?.id));if(!T.length)return toast('There are no numbers or colors here to change');
+  varyShell({T,was:{vals:T.map(t=>t.get()),M:memsNow(),at:0},out:T.some(t=>t.pic)?o.id:null});varyFill()}
+function varyShell(more){const el=$('#vary');el.hidden=false;el.classList.toggle('try',!!more.wire);el.setAttribute('aria-label',more.wire?'Try nodes':'Variations');const box=el.querySelector('.vg');box.innerHTML='<button type="button" class="vt"><canvas></canvas><span></span></button>'.repeat(9);const B=[...box.children],cells=[4,0,1,2,3,5,6,7,8].map(i=>B[i]);cells.forEach((c,i)=>{c.dataset.i=i;c.setAttribute('aria-label',i?'Variation '+i:'Current version')});cells[0].classList.add('mid');
+  VARY={...more,L:[more.was],cells,s:.5,lv:0,slow:0,next:1,hear:0,back:[],an:null,focus:document.activeElement};if(VARY.out==null){VARY.an=ctx.createAnalyser();VARY.an.fftSize=1024;master.connect(VARY.an)}varyBar();cells[0].focus({preventScroll:true})}
+function varyClose(keep){const V=VARY;if(!V)return;if(V.on)tryOff();const v=V.L[0],end=keep?v:V.was,changed=keep&&v!==V.was;V.T.forEach((t,i)=>t.set(V.was.vals[i]));if(changed)pushUndo();
+  if(keep!==null){V.T.forEach((t,i)=>t.set(end.vals[i]));varySnd(end.vals)}
+  const all=new Set([V.was.M,...V.L.map(v=>v.M)]);all.delete(end.M);useMems(end.M);all.forEach(dropMems);if(V.an)try{master.disconnect(V.an)}catch(e){}
+  VARY=null;$('#vary').hidden=true;$('#vary .vg').innerHTML='';imgDirty=true;if(keep===null)return;commit();
+  if(changed){for(const t of V.T){if(t.ramp)RAMPS.get(t.n.id)?.();else if(t.p.col){const c=els.get(t.n.id)?.querySelector(`input[data-c="${t.p.id}"]`);if(c)c.value=t.get()}else showP(t.n,t.p)}refresh();commit()}V.focus?.focus?.({preventScroll:true})}
+const varyBar=()=>{const f=$('#vary .fld');f.querySelector('b').style.width=VARY.s*100+'%';f.querySelector('em').textContent=Math.round(VARY.s*100)+'%';f.setAttribute('aria-valuenow',Math.round(VARY.s*100))};
+/* When nine take too long they get smaller first, and then take turns. The one in the middle and the one that is heard are drawn every time */
+const VLV=[[512,8],[384,8],[256,8],[256,4],[256,2]];
+function varyDraw(need,step,feel){const V=VARY,P=V.out!=null&&progs.get(V.out),ms=(lastT-(V.t||lastT));V.t=lastT;if(ms>0&&ms<250){V.slow=V.slow*.95+(ms>30?1:0)*.05;if(V.slow>.6&&V.lv<VLV.length-1){V.lv++;V.slow=0}}
+  if(!P){feel();const c=V.cells[V.hear].firstChild;varyWave(c);return}
+  const[px,n]=VLV[V.lv],css=Math.ceil(V.cells[0].clientWidth*(devicePixelRatio||1)),Z=Math.max(64,Math.min(px,Math.ceil(css/32)*32)),dt0=DT,live=V.L[0].M,todo=new Set([0,V.hear]);for(let i=0;i<n;i++){todo.add(V.next);V.next=V.next%8+1}
+  let judge=0;const base=V.wire&&{...builtNow(),nodes:G.nodes,links:G.links};
+  for(const i of todo){const v=V.L[i],W=i?v.B:null;if(V.wire&&i&&!W)continue;useMems(v.M);varyPut(v);if(W){useBuilt(W);G.nodes=W.nodes;G.links=W.links;W.I.forEach((I,k)=>inst.set(k,I));if(!v.at)memsFrom(live,px)}else if(i){if(!v.at)memsFrom(live,px);/* the same particle programs, with dots of their own */for(const[id,C]of live.PARTS){const D=PARTS.get(id)||{};PARTS.set(id,D);for(const k of['P','M','on','sees','steps','near','pic'])D[k]=C[k]}for(const[id,D]of PARTS)if(!live.PARTS.has(id)){freePart(D);PARTS.delete(id)}for(const[k,t]of CT)if(FRAME-t.used>30)freeC(k)}
+    DT=v.at?Math.min(.1,Math.max(.001,(lastT-v.at)/1000)):dt0;v.at=lastT;step(i?px:need);if(i===V.hear)feel();drawOut(W?progs.get(V.out):P,Z);const c=V.cells[i].firstChild;if(c.width!==Z)c.width=c.height=Z;c.getContext('2d').drawImage(glc,0,glc.height-Z,Z,Z,0,0,Z,Z);if(W){useBuilt(base);G.nodes=base.nodes;G.links=base.links;W.I.forEach((_,k)=>inst.delete(k));if(++v.n===8)judge=i}}
+  if(judge)tryJudge(judge);DT=dt0;useMems(live);varyPut(V.L[V.hear]);if(V.wire){const i=V.L.findIndex(v=>v.c&&!v.B);if(i>0&&!tryBuild(V.L[i]))trySet(i,V.tries++<24?tryNext():null)}}
+/* a patch without a picture shows the sound that is heard */
+function varyWave(c){const W=Math.max(64,Math.round(c.clientWidth*dpr)),g=c.getContext('2d'),b=new Float32Array(1024);if(c.width!==W)c.width=c.height=W;VARY.an.getFloatTimeDomainData(b);let z=0;while(z<500&&!(b[z]<=0&&b[z+1]>0))z++;if(z===500)z=0;g.clearRect(0,0,W,W);g.beginPath();for(let i=0;i<512;i++)g.lineTo(i/511*W,W/2-clamp(b[z+i],-1,1)*W*.42);g.strokeStyle='#6fd3a8';g.lineWidth=2*dpr;g.stroke()}
+{const el=$('#vary'),f=el.querySelector('.fld'),cell=e=>{const c=e.target.closest?.('.vt');return c?+c.dataset.i:-1},set=s=>{VARY.s=clamp(s,0,1);varyBar();varyMix()};
+  el.addEventListener('pointerover',e=>{const i=cell(e);if(VARY&&!VARY.hold&&i!==VARY.hear)varyHear(Math.max(0,i))});el.addEventListener('pointermove',e=>{if(!VARY?.hold||Math.abs(e.movementX)+Math.abs(e.movementY)<2)return;VARY.hold=false;const i=Math.max(0,cell(e));if(i!==VARY.hear)varyHear(i)});el.addEventListener('focusin',e=>{const i=cell(e);if(VARY&&i>=0&&e.target.matches(':focus-visible'))varyHear(i)});
+  el.addEventListener('click',e=>{const i=cell(e),b=e.target.closest('[data-v]')?.dataset.v;if(b==='keep'||b==='cancel')return varyClose(b==='keep');if(i<0&&!b)return;varyPick(Math.max(0,i));/* after a click, Enter keeps */if(e.detail&&VARY)VARY.cells[0].focus({preventScroll:true})});
+  f.addEventListener('pointerdown',e=>{if(e.button)return;e.preventDefault();f.focus();f.setPointerCapture(e.pointerId);const x0=e.clientX,s0=VARY.s,w=f.clientWidth,mv=ev=>set(s0+(ev.clientX-x0)/w*(ev.shiftKey?.1:1)),up=()=>{f.removeEventListener('pointermove',mv);f.removeEventListener('pointerup',up);f.removeEventListener('pointercancel',up)};f.addEventListener('pointermove',mv);f.addEventListener('pointerup',up);f.addEventListener('pointercancel',up)});
+  addEventListener('keydown',e=>{const V=VARY;if(!V)return;const k=e.key.toLowerCase(),mod=e.metaKey||e.ctrlKey,a=document.activeElement;if(!mod&&k===' '&&!a?.closest('#vary button:focus-visible')){e.preventDefault();a?.blur?.();return}e.stopImmediatePropagation();if(k==='tab')return;
+    const at=[...el.querySelectorAll('.vt')],i=at.indexOf(a),d={arrowleft:-1,arrowright:1,arrowup:-3,arrowdown:3}[k];
+    if(mod){if(k==='z'){e.preventDefault();varyBack()}else if(k==='s'||k==='o')e.preventDefault();return}
+    if(a===f&&d){e.preventDefault();set(VARY.s+(d===1||d===-3?.05:-.05))}else if(d&&i>=0){e.preventDefault();at[clamp(i+d,0,8)].focus({focusVisible:true})}
+    else if(k==='r'){for(const v of V.L.slice(1)){v.M.PAST.forEach(dropPast);v.M.PAST.clear()}resetTime()}else if(k==='escape'||k==='v'){e.preventDefault();varyClose(false)}else if(k==='enter'&&!(a?.matches('#vary button:focus-visible')&&+a.dataset.i!==0)){e.preventDefault();varyClose(true)}},true);
+  for(const t of['copy','cut','paste'])addEventListener(t,e=>{if(VARY)e.stopImmediatePropagation()},true)}
 let lastErr='';const guard=f=>{try{f()}catch(e){if(String(e)!==lastErr){lastErr=String(e);console.error(e)}}};
 (function loop(){requestAnimationFrame(loop);guard(()=>inst.forEach(I=>I.draw?.()));guard(renderImages)})();
 ```

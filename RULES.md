@@ -17,6 +17,7 @@ What Procedural Studio should be, as decided by its author. Check every change a
 - One node for every kind of data. Don't make a sound version and a picture version of the same thing.
 - Merge nodes only when they do the same job. A shared name isn't enough: Noise and Noise Texture stay separate.
 - One node does one job. Don't hide several jobs behind a menu.
+- Name a setting after what it does everywhere, never after the one effect it was made for. Collide has With: Picture, Dots or Both, and sand is one of the things that come out of it.
 - Every setting can be wired, unless changing it live makes no sense.
 - Show only the settings that matter in the current mode.
 - Every node can be muted. A muted node passes its input through.
